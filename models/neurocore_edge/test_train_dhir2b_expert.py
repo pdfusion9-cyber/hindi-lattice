@@ -8,6 +8,7 @@ import train_dhir2b_expert as trainer
 from pathlib import Path
 
 from train_dhir2b_expert import (
+    assert_validation_disjoint,
     DEFAULT_DATASET_ID,
     DEFAULT_DATASET_REVISION,
     contains_pii_pattern,
@@ -316,6 +317,44 @@ class TrainingApprovalGateTests(unittest.TestCase):
         self.assertEqual(input_ids.tolist(), [[1, 4, 5, 8, 2], [1, 6, 7, 9, 2]])
         self.assertEqual(labels.tolist(), [[-100, -100, -100, 8, 2], [-100, -100, -100, 9, 2]])
         self.assertEqual(attention_mask.tolist(), [[1, 1, 1, 1, 1], [1, 1, 1, 1, 1]])
+
+    def test_validation_split_rejects_exact_training_leakage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train = root / "train.jsonl"
+            validation = root / "validation.jsonl"
+            pair = {"prompt": "एक प्रश्न", "response": "एक उत्तर"}
+            train.write_text(json.dumps(pair, ensure_ascii=False) + "\n", encoding="utf-8")
+            validation.write_text(json.dumps(pair, ensure_ascii=False) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "leaks 1 exact"):
+                assert_validation_disjoint(train, validation)
+
+    def test_validation_split_rejects_duplicate_heldout_pairs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train = root / "train.jsonl"
+            validation = root / "validation.jsonl"
+            train.write_text(
+                json.dumps({"prompt": "train", "response": "train answer"}) + "\n",
+                encoding="utf-8",
+            )
+            pair = json.dumps({"prompt": "heldout", "response": "heldout answer"})
+            validation.write_text(pair + "\n" + pair + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                assert_validation_disjoint(train, validation)
+
+    def test_validation_split_requires_structured_prompt_response_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            train = root / "train.jsonl"
+            validation = root / "validation.jsonl"
+            train.write_text(
+                json.dumps({"prompt": "train", "response": "train answer"}) + "\n",
+                encoding="utf-8",
+            )
+            validation.write_text(json.dumps({"text": "not structured"}) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "requires a prompt"):
+                assert_validation_disjoint(train, validation)
 
     def test_validation_loss_is_token_weighted_and_read_only(self):
         class ConstantModel:
