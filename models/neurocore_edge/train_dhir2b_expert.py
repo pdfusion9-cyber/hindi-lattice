@@ -271,6 +271,41 @@ def batch_rows(rows, indices, pad_id):
     return input_ids, labels, attention_mask
 
 
+def validation_completion_loss(model, tokenizer, validation_path, max_length, pad_id):
+    """Token-weighted assistant-completion loss; validation never enters the optimizer."""
+    rows = read_rows(validation_path, tokenizer, max_length, max_rows=5000)
+    model.eval()
+    total_loss = 0.0
+    total_targets = 0
+    with torch.inference_mode():
+        for index in range(len(rows)):
+            input_ids, labels, attention_mask = batch_rows(rows, [index], pad_id)
+            output = model(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                expert_id=16,
+                use_cache=False,
+            )
+            targets = labels[:, 1:].reshape(-1)
+            count = int((targets != -100).sum().item())
+            if count < 1:
+                raise ValueError("validation row has no supervised completion tokens")
+            loss_sum = F.cross_entropy(
+                output.logits[:, :-1, :].float().reshape(-1, model.vocab_size),
+                targets,
+                ignore_index=-100,
+                reduction="sum",
+            )
+            if not bool(torch.isfinite(loss_sum)):
+                raise FloatingPointError("non-finite validation loss")
+            total_loss += float(loss_sum.detach().cpu())
+            total_targets += count
+    model.train()
+    if total_targets == 0:
+        raise ValueError("validation split contains no supervised targets")
+    return total_loss / total_targets, len(rows), total_targets
+
+
 def expert_state(model, expert_id: int):
     return {
         f"layer_{layer_index}.{key}": value.detach().cpu().clone()
@@ -345,6 +380,11 @@ def main():
     parser.add_argument("--lr", type=float, default=2e-4)
     parser.add_argument("--output", required=True)
     parser.add_argument("--resume-from", default=None)
+    parser.add_argument("--validation-data", default=None)
+    parser.add_argument("--eval-every", type=int, default=10)
+    parser.add_argument("--early-stopping-patience", type=int, default=3)
+    parser.add_argument("--min-delta", type=float, default=0.001)
+    parser.add_argument("--best-checkpoint-output", default=None)
     parser.add_argument("--threads", type=int, default=2)
     args = parser.parse_args()
 
@@ -354,10 +394,24 @@ def main():
         parser.error("steps, batch-size, max-length, max-rows and threads must be positive")
     if args.max_length < 2 or args.lr <= 0:
         parser.error("max-length must be >= 2 and learning rate positive")
+    if args.eval_every < 1 or args.early_stopping_patience < 1 or args.min_delta < 0:
+        parser.error("eval-every/patience must be positive and min-delta non-negative")
+    if args.expert_id == 16 and not args.validation_data:
+        parser.error("Expert 16 training requires --validation-data for overfit monitoring")
+    best_output = args.best_checkpoint_output or (args.output + ".best")
 
     torch.set_num_threads(args.threads)
     data_sha = sha_file(args.data)
     tokenizer_sha = sha_dir(Path(args.model_dir) / "tokenizer")
+
+    # Read only the resume step counter before approval so resumed runs cannot bypass
+    # the approved TOTAL-step ceiling. The base model and optimizer remain unloaded.
+    resume_start_step = 0
+    if args.resume_from:
+        resume_header = torch.load(args.resume_from, map_location="cpu", weights_only=True)
+        resume_start_step = int(resume_header.get("steps_completed", -1))
+        if resume_start_step < 0:
+            raise ValueError("resume checkpoint has an invalid steps_completed value")
 
     # Fail closed before loading the 2B model, tokenizing data or creating an optimizer.
     require_approval(
@@ -367,7 +421,7 @@ def main():
         tokenizer_sha,
         dataset_id=args.dataset_id,
         dataset_revision=args.dataset_revision,
-        requested_steps=args.steps,
+        requested_steps=args.steps + resume_start_step,
     )
 
     model, tokenizer, manifest = Dhir2BNeuroCore.load_checkpoint(args.model_dir)
@@ -414,7 +468,18 @@ def main():
     if pad_id is None:
         raise ValueError("tokenizer must define pad or EOS token")
 
+    if args.validation_data:
+        validation_rows = read_rows(args.validation_data, tokenizer, args.max_length, max_rows=5000)
+        if len(validation_rows) < 2:
+            raise ValueError("validation split must contain at least two usable rows")
+    else:
+        validation_rows = None
+
     final_step = start_step + args.steps
+    best_validation_loss = float("inf")
+    best_step = None
+    stale_evaluations = 0
+    stopped_early = False
     for step in range(start_step + 1, final_step + 1):
         start_index = ((step - 1) * args.batch_size) % len(rows)
         indices = [
@@ -456,7 +521,41 @@ def main():
             learning_rate=args.lr,
             training_objective=training_objective,
         )
-        if step == 1 or step % 10 == 0 or step == final_step:
+        should_evaluate = validation_rows is not None and (
+            step % args.eval_every == 0 or step == final_step
+        )
+        validation_loss = None
+        if should_evaluate:
+            validation_loss, validation_count, validation_targets = validation_completion_loss(
+                model, tokenizer, args.validation_data, args.max_length, int(pad_id)
+            )
+            improved = validation_loss < best_validation_loss - args.min_delta
+            if improved:
+                best_validation_loss = validation_loss
+                best_step = step
+                stale_evaluations = 0
+                save_checkpoint(
+                    best_output, model, args.expert_id, optimizer, step, cursor,
+                    data_sha, tokenizer_sha, batch_size=args.batch_size,
+                    max_length=args.max_length, learning_rate=args.lr,
+                    training_objective=training_objective,
+                )
+            else:
+                stale_evaluations += 1
+            print(json.dumps({
+                "step": step,
+                "training_loss": float(loss.detach()),
+                "validation_loss": validation_loss,
+                "validation_rows": validation_count,
+                "validation_targets": validation_targets,
+                "best_step": best_step,
+                "stale_evaluations": stale_evaluations,
+                "status": "EXPERT_ADAPTER_VALIDATION_MONITORING",
+            }, ensure_ascii=False))
+            if stale_evaluations >= args.early_stopping_patience:
+                stopped_early = True
+                break
+        elif step == 1 or step % 10 == 0 or step == final_step:
             print(json.dumps({
                 "step": step,
                 "loss": float(loss.detach()),
@@ -466,12 +565,30 @@ def main():
                 "status": "EXPERT_ADAPTER_TRAINING",
             }, ensure_ascii=False))
 
+    completed_step = step if "step" in locals() else start_step
+    if validation_rows is not None:
+        if best_step is None:
+            raise RuntimeError("validation monitoring did not produce a best checkpoint")
+        best_payload = torch.load(best_output, map_location="cpu", weights_only=True)
+        model.load_expert_state_dict(args.expert_id, best_payload["expert_state_dict"])
+        optimizer.load_state_dict(best_payload["optimizer_state_dict"])
+        save_checkpoint(
+            args.output, model, args.expert_id, optimizer, best_step,
+            best_step * args.batch_size, data_sha, tokenizer_sha,
+            batch_size=args.batch_size, max_length=args.max_length,
+            learning_rate=args.lr, training_objective=training_objective,
+        )
     print(json.dumps({
-        "status": "EXPERT_ADAPTER_TRAINED_UNVALIDATED",
+        "status": "EXPERT_ADAPTER_TRAINED_VALIDATED" if validation_rows is not None else "EXPERT_ADAPTER_TRAINED_UNVALIDATED",
         "expert_id": args.expert_id,
         "training_objective": training_objective,
-        "steps_completed": final_step,
+        "steps_attempted": completed_step - start_step,
+        "steps_completed": best_step if validation_rows is not None else completed_step,
+        "best_validation_step": best_step,
+        "best_validation_loss": best_validation_loss if validation_rows is not None else None,
+        "early_stopped": stopped_early,
         "checkpoint": args.output,
+        "best_checkpoint": best_output if validation_rows is not None else None,
         "base_revision": manifest["base_revision"],
         "gpu_used": False,
     }, ensure_ascii=False, indent=2))
