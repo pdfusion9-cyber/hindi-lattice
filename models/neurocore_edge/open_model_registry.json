@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "registry_id": "neurocore_omie_candidate_sources_v1",
+  "purpose": "Candidate catalog only; every source is blocked until an immutable revision, source-specific licence/access review and weight hashes are recorded.",
+  "default_policy": {
+    "download_enabled": false,
+    "training_enabled": false,
+    "commercial_training_allowed": false,
+    "public_weight_redistribution_allowed": false,
+    "require_immutable_revision_sha": true,
+    "require_weight_shard_sha256": true,
+    "require_config_and_tokenizer_sha256": true,
+    "never_load_untrusted_remote_code_by_default": true
+  },
+  "transfer_paths": ["DIRECT_IMPORT", "ADAPTER_IMPORT", "SEQUENCE_DISTILLATION", "REJECT"],
+  "sources": [
+    {
+      "source_key": "dhir_5b",
+      "repo_id": "zenteiq-ai/Dhir-5B-A1.7B",
+      "intended_specialist": "Hindi and Indic documents",
+      "candidate_modalities": ["text"],
+      "revision": null, "license_id": null, "license_terms_url": "https://www.zenteiq.ai/dhir/",
+      "license_reviewed": false, "internal_research_allowed": false, "commercial_training_allowed": false,
+      "access": "unknown", "readiness": "BLOCKED_PENDING_REVISION_AND_TERMS_REVIEW",
+      "transfer_preference": "SEQUENCE_DISTILLATION"
+    },
+    {
+      "source_key": "sarvam_30b",
+      "repo_id": "sarvamai/sarvam-30b",
+      "intended_specialist": "Indic reasoning and writing",
+      "candidate_modalities": ["text"],
+      "revision": null, "license_id": null, "license_terms_url": null,
+      "license_reviewed": false, "internal_research_allowed": false, "commercial_training_allowed": false,
+      "access": "unknown", "readiness": "BLOCKED_PENDING_REVISION_AND_TERMS_REVIEW",
+      "transfer_preference": "SEQUENCE_DISTILLATION",
+      "hardware_note": "Large teacher; require an actual memory/accelerator preflight."
+    },
+    {
+      "source_key": "qwen_35b_a3b",
+      "repo_id": "Qwen/Qwen3.5-35B-A3B",
+      "intended_specialist": "Document QA and OCR text supervision",
+      "candidate_modalities": ["text", "image"],
+      "revision": null, "license_id": null, "license_terms_url": null,
+      "license_reviewed": false, "internal_research_allowed": false, "commercial_training_allowed": false,
+      "access": "unknown", "readiness": "BLOCKED_PENDING_REVISION_AND_TERMS_REVIEW",
+      "transfer_preference": "SEQUENCE_DISTILLATION",
+      "modality_note": "A text-only student learns text outputs only; image input needs a separate vision student path."
+    },
+    {
+      "source_key": "gpt_oss_20b",
+      "repo_id": "openai/gpt-oss-20b",
+      "intended_specialist": "Self-correction and reasoning",
+      "candidate_modalities": ["text"],
+      "revision": null, "license_id": null, "license_terms_url": null,
+      "license_reviewed": false, "internal_research_allowed": false, "commercial_training_allowed": false,
+      "access": "unknown", "readiness": "BLOCKED_PENDING_REVISION_AND_TERMS_REVIEW",
+      "transfer_preference": "SEQUENCE_DISTILLATION",
+      "hardware_note": "Verify teacher runtime memory and supported chat format before scheduling."
+    },
+    {
+      "source_key": "indictrans2_indic_indic",
+      "repo_id": "ai4bharat/indictrans2-indic-indic-1B",
+      "intended_specialist": "Indic translation",
+      "candidate_modalities": ["text"],
+      "revision": null, "license_id": null, "license_terms_url": null,
+      "license_reviewed": false, "internal_research_allowed": false, "commercial_training_allowed": false,
+      "access": "gated", "access_terms_accepted": false,
+      "readiness": "BLOCKED_PENDING_ACCESS_AND_TERMS_REVIEW",
+      "transfer_preference": "SEQUENCE_DISTILLATION",
+      "model_class_note": "Seq2seq teacher requires an encoder-decoder loader, not a causal-LM loader."
+    },
+    {
+      "source_key": "indic_parler_tts",
+      "repo_id": "ai4bharat/indic-parler-tts",
+      "intended_specialist": "Indic speech generation",
+      "candidate_modalities": ["text", "audio"],
+      "revision": null, "license_id": null, "license_terms_url": null,
+      "license_reviewed": false, "internal_research_allowed": false, "commercial_training_allowed": false,
+      "access": "gated", "access_terms_accepted": false,
+      "readiness": "BLOCKED_PENDING_ACCESS_AND_TERMS_REVIEW",
+      "transfer_preference": "REJECT_UNTIL_AUDIO_STUDENT_EXISTS",
+      "modality_note": "Speech generation requires an audio decoder/codec/vocoder student."
+    }
+  ]
+}
