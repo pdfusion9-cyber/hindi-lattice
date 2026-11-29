@@ -250,6 +250,36 @@ def read_rows(path: str | Path, tokenizer, max_length: int, max_rows: int = 5000
     return rows
 
 
+def assert_validation_disjoint(training_path: str | Path, validation_path: str | Path) -> None:
+    """Reject exact prompt/response overlap and duplicate rows across the held-out split."""
+    def read_pairs(path):
+        pairs = []
+        with Path(path).open(encoding="utf-8") as stream:
+            for line_number, line in enumerate(stream, 1):
+                if not line.strip():
+                    continue
+                item = json.loads(line)
+                prompt, response = item.get("prompt"), item.get("response")
+                if not isinstance(prompt, str) or not prompt.strip():
+                    raise ValueError(f"structured split row {line_number} requires a prompt")
+                if not isinstance(response, str) or not response.strip():
+                    raise ValueError(f"structured split row {line_number} requires a response")
+                pairs.append((prompt.strip(), response.strip()))
+        if not pairs:
+            raise ValueError(f"structured split is empty: {path}")
+        return pairs
+
+    train_pairs = set(read_pairs(training_path))
+    validation_pairs = read_pairs(validation_path)
+    if len(set(validation_pairs)) != len(validation_pairs):
+        raise ValueError("validation split contains duplicate prompt/response pairs")
+    overlap = train_pairs.intersection(validation_pairs)
+    if overlap:
+        raise ValueError(
+            f"validation split leaks {len(overlap)} exact prompt/response pair(s) from training"
+        )
+
+
 def batch_rows(rows, indices, pad_id):
     length = max(len(rows[index]["input_ids"]) for index in indices)
     input_ids = torch.full((len(indices), length), pad_id, dtype=torch.long)
@@ -273,34 +303,45 @@ def batch_rows(rows, indices, pad_id):
 
 def validation_completion_loss(model, tokenizer, validation_path, max_length, pad_id, expert_id=16):
     """Token-weighted assistant-completion loss; validation never enters the optimizer."""
+    raw_rows = [
+        line for line in Path(validation_path).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
     rows = read_rows(validation_path, tokenizer, max_length, max_rows=5000)
+    if len(rows) != len(raw_rows):
+        raise ValueError(
+            f"validation rows must all be usable: raw={len(raw_rows)}, usable={len(rows)}"
+        )
+    was_training = model.training
     model.eval()
     total_loss = 0.0
     total_targets = 0
-    with torch.inference_mode():
-        for index in range(len(rows)):
-            input_ids, labels, attention_mask = batch_rows(rows, [index], pad_id)
-            output = model(
-                input_ids=input_ids,
-                attention_mask=attention_mask,
-                expert_id=expert_id,
-                use_cache=False,
-            )
-            targets = labels[:, 1:].reshape(-1)
-            count = int((targets != -100).sum().item())
-            if count < 1:
-                raise ValueError("validation row has no supervised completion tokens")
-            loss_sum = F.cross_entropy(
-                output.logits[:, :-1, :].float().reshape(-1, model.vocab_size),
-                targets,
-                ignore_index=-100,
-                reduction="sum",
-            )
-            if not bool(torch.isfinite(loss_sum)):
-                raise FloatingPointError("non-finite validation loss")
-            total_loss += float(loss_sum.detach().cpu())
-            total_targets += count
-    model.train()
+    try:
+        with torch.inference_mode():
+            for index in range(len(rows)):
+                input_ids, labels, attention_mask = batch_rows(rows, [index], pad_id)
+                output = model(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    expert_id=expert_id,
+                    use_cache=False,
+                )
+                targets = labels[:, 1:].reshape(-1)
+                count = int((targets != -100).sum().item())
+                if count < 1:
+                    raise ValueError("validation row has no supervised completion tokens")
+                loss_sum = F.cross_entropy(
+                    output.logits[:, :-1, :].float().reshape(-1, model.vocab_size),
+                    targets,
+                    ignore_index=-100,
+                    reduction="sum",
+                )
+                if not bool(torch.isfinite(loss_sum)):
+                    raise FloatingPointError("non-finite validation loss")
+                total_loss += float(loss_sum.detach().cpu())
+                total_targets += count
+    finally:
+        model.train(was_training)
     if total_targets == 0:
         raise ValueError("validation split contains no supervised targets")
     return total_loss / total_targets, len(rows), total_targets
@@ -328,13 +369,15 @@ def save_checkpoint(
     max_length,
     learning_rate,
     training_objective,
+    status="EXPERT_ADAPTER_TRAINED_UNVALIDATED",
+    validation_metadata=None,
 ):
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "schema_version": 3,
         "training_objective": training_objective,
-        "status": "EXPERT_ADAPTER_TRAINED_UNVALIDATED",
+        "status": status,
         "architecture_version": "0.4.0-dhir2b-adapters",
         "expert_id": expert_id,
         "base_model_id": model.base_model_id,
@@ -353,6 +396,8 @@ def save_checkpoint(
         "optimizer_state_dict": optimizer.state_dict(),
         "torch_rng_state": torch.get_rng_state(),
     }
+    if validation_metadata is not None:
+        payload["validation_metadata"] = validation_metadata
     descriptor, temporary_path = tempfile.mkstemp(
         prefix=target.name + ".", suffix=".tmp", dir=str(target.parent)
     )
@@ -423,6 +468,11 @@ def main():
     )
     if args.expert_id == 16 and not args.validation_data:
         parser.error("Expert 16 training requires --validation-data for overfit monitoring")
+
+    if args.validation_data:
+        if Path(args.data).resolve() == Path(args.validation_data).resolve():
+            raise ValueError("training and validation paths must be different")
+        assert_validation_disjoint(args.data, args.validation_data)
 
     model, tokenizer, manifest = Dhir2BNeuroCore.load_checkpoint(args.model_dir)
     rows = read_rows(args.data, tokenizer, args.max_length, args.max_rows)
@@ -539,6 +589,15 @@ def main():
                     data_sha, tokenizer_sha, batch_size=args.batch_size,
                     max_length=args.max_length, learning_rate=args.lr,
                     training_objective=training_objective,
+                    status="EXPERT_ADAPTER_TRAINED_VALIDATED",
+                    validation_metadata={
+                        "validation_source_sha256": sha_file(args.validation_data),
+                        "validation_loss": validation_loss,
+                        "validation_rows": validation_count,
+                        "validation_targets": validation_targets,
+                        "selected_step": step,
+                        "selection_metric": "token_weighted_assistant_completion_loss",
+                    },
                 )
             else:
                 stale_evaluations += 1
@@ -577,6 +636,8 @@ def main():
             best_step * args.batch_size, data_sha, tokenizer_sha,
             batch_size=args.batch_size, max_length=args.max_length,
             learning_rate=args.lr, training_objective=training_objective,
+            status="EXPERT_ADAPTER_TRAINED_VALIDATED",
+            validation_metadata=best_payload.get("validation_metadata"),
         )
     print(json.dumps({
         "status": "EXPERT_ADAPTER_TRAINED_VALIDATED" if validation_rows is not None else "EXPERT_ADAPTER_TRAINED_UNVALIDATED",
