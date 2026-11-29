@@ -86,9 +86,9 @@ def evaluate(model, tokenizer, validation_path: Path) -> dict:
         if line.strip()
     ]
     tokenized = read_rows(validation_path, tokenizer, MAX_LENGTH, max_rows=100)
-    if len(raw_rows) != 4 or len(tokenized) != 4:
+    if not raw_rows or len(raw_rows) != len(tokenized):
         raise ValueError(
-            f"expected exactly four held-out validation rows, found raw={len(raw_rows)}, "
+            f"validation rows must all be usable; found raw={len(raw_rows)}, "
             f"usable={len(tokenized)}"
         )
 
@@ -204,7 +204,7 @@ def main() -> None:
         "dataset_revision": DATASET_REVISION,
         "training_dataset_sha256_expected": TRAIN_SHA256,
         "validation_source_sha256": sha_file(validation_path),
-        "validation_source_rows": 4,
+        "validation_source_rows": len(metrics["rows"]),
         "tokenizer_directory_sha256": tokenizer_sha,
         "tokenizer_vocab_sha256": tokenizer.neurocore_manifest["tokenizer_vocab_sha256"],
         "trained_adapter_provenance": trained_adapter,
@@ -214,8 +214,8 @@ def main() -> None:
         "optimizer_steps": 0,
         "validation_used_for_training": False,
         "interpretation_limit": (
-            "Four held-out examples are a small diagnostic set, not a reliable generalization estimate. "
-            "Loss measures token prediction, not factual or semantic correctness; human review of responses remains required."
+            "Validation loss is a token-prediction diagnostic, not proof of factual or semantic correctness. "
+            "Small validation splits can be noisy; human review and a larger representative held-out set remain required."
         ),
     }
     output_path = Path(args.output)
