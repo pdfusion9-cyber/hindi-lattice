@@ -143,9 +143,44 @@ Expected outcome is one real CPU forward/backward pass on the shortest retained 
 
 **Interpretation:** The real Dhīr-2B Expert 16 forward/backward gradient path is verified. This is an execution/gradient-path result, not evidence of learning quality, validation improvement, or training completion. No optimizer update or model training has occurred. The human approval gate remains closed.
 
+## Expert 16 internal research training results — 2026-11-29
+
+### Approval scope
+- Dataset: `local/neurocore_synthetic_sft/expert16_self_correction`, revision `e1b7824cccdc32004f4cfcd5acf91a2c76acfec9`.
+- Exact training corpus SHA-256: `ce148fd31b2850b18f0b398dd55cda12f30a33844b315c98dc8a16847ed23e66`.
+- Exact Dhīr tokenizer directory SHA-256: `84dba4df7e54dddadd907939abbee248b181753ae97523a5407b48db7eabf990`.
+- Owner-attested approval ID: `owner-attested-expert16-internal-research-2026-11-27`.
+- Scope: internal research only, capped at 100 optimizer steps; commercial training and public redistribution remain `false`.
+- Expert 17 and all other datasets remain denied. Trainer enforces `max_approved_steps=100` before model loading or optimizer construction.
+
+### 10-step pilot — Run #4
+- Workflow: [Dhīr-2B Expert 16 Internal Research Training #4](https://github.com/pdfusion9-cyber/hindi-lattice/actions/runs/45992415992), completed successfully.
+- Steps: 10, batch size 2, CPU, assistant-completion-only objective.
+- Training loss: step 1 `3.69403958`; step 10 `1.47661185`.
+- Untouched validation: 4 rows, 206 assistant targets; base Dhīr loss `3.38913827`, Expert 16 loss `1.69306186`.
+- Per-row Expert 16 validation losses: `1.98495722`, `1.80922282`, `1.55464399`, `1.37584221`.
+- Adapter checkpoint SHA-256: `6cedfa54cdf3e045d7bf7852093bb2dd80f48fbb438966183460badc01bfbffe`.
+- Metrics/provenance artifact: `15194228017`; temporary model and adapter weights were deleted from the runner.
+
+### 100-step internal research run — Run #5
+- Workflow: [Dhīr-2B Expert 16 100-Step Internal Research Training #5](https://github.com/pdfusion9-cyber/hindi-lattice/actions/runs/46241949643), completed successfully.
+- Canonical CI for the same commit: [Run #336](https://github.com/pdfusion9-cyber/hindi-lattice/actions/runs/46241949639), completed successfully.
+- Steps: 100, batch size 2, learning rate `0.0002`, max sequence length 256, CPU; base model revision `7cbe444cd1e45e25197cfa0f683b2cb575858169`.
+- Logged training loss: step 1 `3.69403958`; 10 `1.47661185`; 20 `1.27455223`; 30 `0.97822905`; 40 `0.74651259`; 50 `0.53034484`; 60 `0.28657919`; 70 `0.09379110`; 80 `0.03283682`; 90 `0.07144167`; 100 `0.03489424`.
+- Untouched validation: 4 rows, 206 targets; base Dhīr loss `3.38913827`; 100-step Expert 16 loss `2.97055305`; delta `-0.41858523` (12.35% lower than base).
+- Compared with the 10-step model, 100-step validation loss is 75.45% higher. Per-row losses at 100 steps: `3.16343474`, `4.33594751`, `2.55888891`, `1.37597239`. Row 2 regressed from base `2.90236616` to `4.33594751`; the other three improved over base.
+- Trained adapter checkpoint SHA-256 in the evaluation report: `b429ee0dd2751f88bb12fbe3ab2627e97522e2869a97a722833e11c31b9ee010`.
+- Metrics/provenance artifact: `15302507085`, ZIP SHA-256 `b300ad1b9a4b6835f50f8c2981ef22086af7f8fe6b49b74e054fee255b9feb56`. It contains baseline and trained evaluation JSON only; the adapter weights were not uploaded and were deleted from the runner.
+
+### Interpretation and next gate
+- Training loss approached zero while validation deteriorated between 10 and 100 steps. This is a substantial overfitting warning; four validation rows are too few for a generalization claim.
+- Do not exceed the current approved 100-step cap or treat this adapter as production-ready.
+- Next engineering task: add held-out validation monitoring/checkpoint selection and broaden evaluation; then compare generated responses and obtain human review. Any further optimizer run requires a new bounded approval.
+- The 10-step and 100-step weights were not retained in public artifacts. Reproduction requires a new approved run in a controlled environment; do not claim a deployment-ready adapter is available.
+
 ## Rights, privacy and approval boundary
-- Synthetic examples are newly authored, but the repository has no root LICENSE file and synthetic registry rows have no license ID or terms URL.
-- Commercial-training and public-redistribution permissions remain false. A yes in chat does not itself supply the missing rights-holder/license record, reviewer identity/date, or exact-hash approvals.
-- No dataset, privacy, consent, corpus or tokenizer approval is granted by this report.
-- Registry status must remain \`ALL_DATASETS_PENDING_REVIEW\`; the trainer's default-deny gate remains in force.
-- No model training or optimizer step has been performed.
+- Expert 16 synthetic examples are owner-attested as newly authored project content. The owner-approved scope recorded in the registry is internal research only and capped at 100 steps.
+- Commercial training and public redistribution remain false; Expert 17 and every other dataset remain unapproved.
+- Visible-row pattern review did not find direct email, phone, Aadhaar or PAN patterns; this is not a guarantee that all personal data or rights issues are absent.
+- A chat approval is recorded as an owner attestation, not independent legal advice or third-party rights clearance.
+- Public workflow artifacts retain metrics/provenance only, not trained adapter weights.
