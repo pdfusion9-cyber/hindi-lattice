@@ -396,8 +396,6 @@ def main():
         parser.error("max-length must be >= 2 and learning rate positive")
     if args.eval_every < 1 or args.early_stopping_patience < 1 or args.min_delta < 0:
         parser.error("eval-every/patience must be positive and min-delta non-negative")
-    if args.expert_id == 16 and not args.validation_data:
-        parser.error("Expert 16 training requires --validation-data for overfit monitoring")
     best_output = args.best_checkpoint_output or (args.output + ".best")
 
     torch.set_num_threads(args.threads)
@@ -423,6 +421,8 @@ def main():
         dataset_revision=args.dataset_revision,
         requested_steps=args.steps + resume_start_step,
     )
+    if args.expert_id == 16 and not args.validation_data:
+        parser.error("Expert 16 training requires --validation-data for overfit monitoring")
 
     model, tokenizer, manifest = Dhir2BNeuroCore.load_checkpoint(args.model_dir)
     rows = read_rows(args.data, tokenizer, args.max_length, args.max_rows)
