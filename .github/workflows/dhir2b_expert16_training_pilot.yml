@@ -104,6 +104,11 @@ jobs:
             --batch-size 2 \
             --max-length 256 \
             --lr 0.0002 \
+            --validation-data synthetic_sft/expert16_self_correction_validation.jsonl \
+            --eval-every 5 \
+            --early-stopping-patience 3 \
+            --min-delta 0.001 \
+            --best-checkpoint-output "${{ runner.temp }}/expert16-pilot/expert16-best-adapter.pt" \
             --output "${{ runner.temp }}/expert16-pilot/expert16-adapter.pt" \
             --threads 2
 
@@ -130,7 +135,7 @@ jobs:
           from pathlib import Path
           p = json.loads(Path("${{ runner.temp }}/expert16-pilot/trained-evaluation.json").read_text())
           assert p["evaluation_mode"] == "trained_expert16_vs_base_dhir"
-          assert p["trained_adapter_provenance"]["steps_completed"] == 100
+          assert 1 <= p["trained_adapter_provenance"]["steps_completed"] <= 100
           assert p["optimizer_steps"] == 0 and p["validation_used_for_training"] is False
           print(json.dumps({"status": p["status"], "metrics": p["metrics"], "trained_adapter_provenance": p["trained_adapter_provenance"]}, indent=2))
           PY
