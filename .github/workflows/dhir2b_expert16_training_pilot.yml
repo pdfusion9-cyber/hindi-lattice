@@ -1,15 +1,6 @@
 name: Dhīr-2B Expert 16 100-Step Internal Research Training
 
 on:
-  push:
-    branches: [neurocore-v0.3.2-canonical-20261122]
-    paths:
-      - '.github/workflows/dhir2b_expert16_training_pilot.yml'
-      - 'models/neurocore_edge/train_dhir2b_expert.py'
-      - 'models/neurocore_edge/test_train_dhir2b_expert.py'
-      - 'models/neurocore_edge/dataset_approval.json'
-      - 'models/neurocore_edge/synthetic_sft/expert16_self_correction_train.jsonl'
-      - 'models/neurocore_edge/synthetic_sft/expert16_self_correction_validation.jsonl'
   workflow_dispatch:
 
 permissions:
