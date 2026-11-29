@@ -49,7 +49,6 @@ def load_trained_expert(model, checkpoint_path: str | Path, *, tokenizer_sha: st
     payload = torch.load(path, map_location="cpu", weights_only=True)
     expected = {
         "schema_version": 3,
-        "status": "EXPERT_ADAPTER_TRAINED_UNVALIDATED",
         "architecture_version": ARCHITECTURE_VERSION,
         "expert_id": EXPERT_ID,
         "base_model_id": MODEL_ID,
@@ -59,6 +58,11 @@ def load_trained_expert(model, checkpoint_path: str | Path, *, tokenizer_sha: st
         "data_sha256": TRAIN_SHA256,
         "tokenizer_sha256": tokenizer_sha,
     }
+    if payload.get("status") not in (
+        "EXPERT_ADAPTER_TRAINED_UNVALIDATED",
+        "EXPERT_ADAPTER_TRAINED_VALIDATED",
+    ):
+        raise ValueError("trained Expert 16 checkpoint status is not recognized")
     mismatches = {
         key: {"expected": value, "observed": payload.get(key)}
         for key, value in expected.items()
@@ -71,6 +75,8 @@ def load_trained_expert(model, checkpoint_path: str | Path, *, tokenizer_sha: st
     model.load_expert_state_dict(EXPERT_ID, payload["expert_state_dict"])
     return {
         "checkpoint_sha256": sha_file(path),
+        "checkpoint_status": payload["status"],
+        "validation_metadata": payload.get("validation_metadata"),
         "steps_completed": int(payload["steps_completed"]),
         "training_objective": payload.get("training_objective"),
         "data_sha256": payload["data_sha256"],
