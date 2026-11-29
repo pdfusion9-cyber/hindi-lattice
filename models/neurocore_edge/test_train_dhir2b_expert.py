@@ -336,7 +336,7 @@ class TrainingApprovalGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "validation.jsonl"
             path.write_text(
-                '{"text":"पहला परीक्षण"}\\n{"text":"दूसरा परीक्षण"}\\n',
+                '{"text":"पहला परीक्षण"}\n{"text":"दूसरा परीक्षण"}\n',
                 encoding="utf-8",
             )
             loss, rows, targets = validation_completion_loss(
