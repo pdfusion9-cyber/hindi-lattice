@@ -145,6 +145,7 @@ class TrainingApprovalGateTests(unittest.TestCase):
                     "expert_id": 16, "dataset_id": dataset_id, "revision": revision,
                     "internal_research_allowed": True,
                     "approval_scope": "internal_research_only",
+                    "max_approved_steps": 100,
                     "commercial_training_allowed": False,
                     "public_redistribution_allowed": False,
                     "pii_reviewed": True, "consent_reviewed": True,
@@ -168,8 +169,16 @@ class TrainingApprovalGateTests(unittest.TestCase):
             result = require_approval(
                 path, 16, data_sha, tokenizer_sha,
                 dataset_id=dataset_id, dataset_revision=revision,
+                requested_steps=100,
             )
             self.assertTrue(result["datasets"][0]["internal_research_allowed"])
+            self.assertEqual(result["datasets"][0]["max_approved_steps"], 100)
+            with self.assertRaisesRegex(PermissionError, "exceeds owner-approved internal limit"):
+                require_approval(
+                    path, 16, data_sha, tokenizer_sha,
+                    dataset_id=dataset_id, dataset_revision=revision,
+                    requested_steps=101,
+                )
 
     def test_internal_research_approval_cannot_enable_commercial_or_public_use(self):
         approval_path = Path(__file__).parent / "dataset_approval.json"

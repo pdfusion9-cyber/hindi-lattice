@@ -1,4 +1,4 @@
-name: Dhīr-2B Expert 16 Internal Research Training Pilot
+name: Dhīr-2B Expert 16 100-Step Internal Research Training
 
 on:
   push:
@@ -55,6 +55,7 @@ jobs:
           r = rows[0]
           assert r["approved"] is True and r["internal_research_allowed"] is True
           assert r["approval_scope"] == "internal_research_only"
+          assert r["max_approved_steps"] == 100
           assert r["commercial_training_allowed"] is False
           assert r["public_redistribution_allowed"] is False
           assert len([x for x in p["approved_training_artifacts"] if x.get("expert_id") == 16 and x.get("sha256") == "ce148fd31b2850b18f0b398dd55cda12f30a33844b315c98dc8a16847ed23e66" and x.get("approved") is True]) == 1
@@ -89,7 +90,7 @@ jobs:
             --output "${{ runner.temp }}/expert16-pilot/baseline.json" \
             --threads 2
 
-      - name: Run approved 10-step Expert 16 adapter training
+      - name: Run approved 100-step Expert 16 adapter training
         working-directory: models/neurocore_edge
         env:
           PYTHONPATH: .
@@ -108,7 +109,7 @@ jobs:
             --dataset-id local/neurocore_synthetic_sft/expert16_self_correction \
             --dataset-revision e1b7824cccdc32004f4cfcd5acf91a2c76acfec9 \
             --expert-id 16 \
-            --steps 10 \
+            --steps 100 \
             --batch-size 2 \
             --max-length 256 \
             --lr 0.0002 \
@@ -138,7 +139,7 @@ jobs:
           from pathlib import Path
           p = json.loads(Path("${{ runner.temp }}/expert16-pilot/trained-evaluation.json").read_text())
           assert p["evaluation_mode"] == "trained_expert16_vs_base_dhir"
-          assert p["trained_adapter_provenance"]["steps_completed"] == 10
+          assert p["trained_adapter_provenance"]["steps_completed"] == 100
           assert p["optimizer_steps"] == 0 and p["validation_used_for_training"] is False
           print(json.dumps({"status": p["status"], "metrics": p["metrics"], "trained_adapter_provenance": p["trained_adapter_provenance"]}, indent=2))
           PY
@@ -147,7 +148,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dhir2b-expert16-internal-pilot-report
+          name: dhir2b-expert16-100-step-internal-report
           path: |
             ${{ runner.temp }}/expert16-pilot/baseline.json
             ${{ runner.temp }}/expert16-pilot/trained-evaluation.json

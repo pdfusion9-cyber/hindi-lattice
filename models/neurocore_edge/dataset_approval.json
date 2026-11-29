@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "status": "PARTIAL_APPROVAL_EXPERT16_INTERNAL_RESEARCH_ONLY",
   "repository_visibility": "public",
-  "warning": "Only the owner-attested Expert 16 synthetic corpus is approved for a 10-step internal research pilot. All third-party datasets, commercial training, public redistribution and all other experts remain denied.",
+  "warning": "Only the owner-attested Expert 16 synthetic corpus is approved for up to 100 optimizer steps of internal research adapter training. This does not authorize base-model pretraining, commercial use or public redistribution. All third-party datasets and all other experts remain denied.",
   "datasets": [
     {
       "expert_id": 0,
@@ -570,12 +570,15 @@
       "split_reviewed": true,
       "approved": true,
       "origin": "newly authored synthetic examples committed in the pinned repository revision; not imported from third-party datasets",
-      "review_note": "OWNER-ATTESTED INTERNAL RESEARCH ONLY. Project owner confirmed the 20 repository-authored synthetic training examples are original project content and authorized a 10-step Expert 16 internal research pilot. Assistant reviewed all 20 training and 4 held-out validation rows for content, schema, split separation and common email/phone/Aadhaar/PAN patterns; no such direct patterns were observed. This is not legal advice or a guarantee against all personal data. Commercial training and public redistribution remain explicitly prohibited. Exact training corpus and Dhīr tokenizer hashes are pinned in approved_training_artifacts and approved_tokenizers.",
+      "review_note": "OWNER-ATTESTED INTERNAL RESEARCH ONLY. Project owner confirmed the 20 repository-authored synthetic training examples are original project content and authorized a 10-step Expert 16 internal research pilot. Assistant reviewed all 20 training and 4 held-out validation rows for content, schema, split separation and common email/phone/Aadhaar/PAN patterns; no such direct patterns were observed. This is not legal advice or a guarantee against all personal data. Commercial training and public redistribution remain explicitly prohibited. Exact training corpus and Dhīr tokenizer hashes are pinned in approved_training_artifacts and approved_tokenizers. On 2026-11-29, the project owner explicitly extended the internal-research authorization to a maximum of 100 optimizer steps on this exact corpus/tokenizer and Dhīr-2B base checkpoint. This is adapter fine-tuning only; it does not authorize base-model pretraining, Expert 17, third-party datasets, commercial use or public redistribution.",
       "approval_scope": "internal_research_only",
       "internal_research_allowed": true,
       "approval_id": "owner-attested-expert16-internal-research-2026-11-27",
       "reviewer": "project-owner declaration confirmed in conversation; content and pattern review recorded",
-      "reviewed_at": "2026-11-27"
+      "reviewed_at": "2026-11-27",
+      "max_approved_steps": 100,
+      "scope_amendment_id": "owner-attested-expert16-100-step-internal-research-extension-2026-11-29",
+      "scope_amendment_at": "2026-11-29"
     },
     {
       "expert_id": 17,

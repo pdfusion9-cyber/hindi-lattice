@@ -54,6 +54,7 @@ def require_approval(
     *,
     dataset_id: str = DEFAULT_DATASET_ID,
     dataset_revision: str = DEFAULT_DATASET_REVISION,
+    requested_steps: int | None = None,
 ) -> dict:
     """Require matching human approvals at dataset, corpus-artifact and tokenizer levels."""
     document = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -66,8 +67,19 @@ def require_approval(
     ), None)
     if dataset_row is None:
         raise PermissionError("training blocked: exact dataset ID/revision is not registered")
-    # Expert 16's owner-attested internal pilot is narrower than commercial
-    # use. Preserve the existing commercial-approval contract for every other expert.
+    # Expert 16 is approved only for a bounded owner-attested internal research run.
+    # Enforce its step cap before checkpoint loading or optimizer creation.
+    if expert_id == 16:
+        approved_steps = dataset_row.get("max_approved_steps")
+        if not isinstance(approved_steps, int) or isinstance(approved_steps, bool) or approved_steps < 1:
+            raise PermissionError("training blocked: internal research step limit is missing")
+        if requested_steps is None or requested_steps < 1:
+            raise PermissionError("training blocked: requested step count is required")
+        if requested_steps > approved_steps:
+            raise PermissionError(
+                f"training blocked: requested {requested_steps} steps exceeds owner-approved internal limit {approved_steps}"
+            )
+    # Preserve the existing commercial-approval contract for every other expert.
     scope_checks = (
         ("internal_research_allowed",) if expert_id == 16
         else ("commercial_training_allowed",)
@@ -355,6 +367,7 @@ def main():
         tokenizer_sha,
         dataset_id=args.dataset_id,
         dataset_revision=args.dataset_revision,
+        requested_steps=args.steps,
     )
 
     model, tokenizer, manifest = Dhir2BNeuroCore.load_checkpoint(args.model_dir)
