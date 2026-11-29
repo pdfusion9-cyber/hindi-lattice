@@ -13,6 +13,7 @@ from train_dhir2b_expert import (
     contains_pii_pattern,
     read_rows,
     require_approval,
+    validation_completion_loss,
 )
 
 
@@ -315,6 +316,35 @@ class TrainingApprovalGateTests(unittest.TestCase):
         self.assertEqual(input_ids.tolist(), [[1, 4, 5, 8, 2], [1, 6, 7, 9, 2]])
         self.assertEqual(labels.tolist(), [[-100, -100, -100, 8, 2], [-100, -100, -100, 9, 2]])
         self.assertEqual(attention_mask.tolist(), [[1, 1, 1, 1, 1], [1, 1, 1, 1, 1]])
+
+    def test_validation_loss_is_token_weighted_and_read_only(self):
+        class ConstantModel:
+            vocab_size = 32
+
+            def eval(self):
+                return self
+
+            def train(self):
+                return self
+
+            def __call__(self, **kwargs):
+                import torch
+                from types import SimpleNamespace
+                batch, length = kwargs["input_ids"].shape
+                return SimpleNamespace(logits=torch.zeros((batch, length, self.vocab_size)))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "validation.jsonl"
+            path.write_text(
+                '{"text":"पहला परीक्षण"}\\n{"text":"दूसरा परीक्षण"}\\n',
+                encoding="utf-8",
+            )
+            loss, rows, targets = validation_completion_loss(
+                ConstantModel(), FakeTokenizer(), path, 8, 0
+            )
+            self.assertEqual(rows, 2)
+            self.assertEqual(targets, 4)
+            self.assertAlmostEqual(loss, 3.4657359, places=5)
 
     def test_invalid_row_limit_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
