@@ -1,0 +1,43 @@
+name: NeuroCore OMIE compatibility tests
+
+on:
+  pull_request:
+    paths:
+      - "models/neurocore_edge/open_model_ingestion.py"
+      - "models/neurocore_edge/test_open_model_ingestion.py"
+      - "models/neurocore_edge/open_model_registry.json"
+      - "models/neurocore_edge/OPEN_MODEL_INGESTION.md"
+      - ".github/workflows/neurocore_omie_tests.yml"
+  push:
+    branches:
+      - "feat/neurocore-omie-canonical-20261129"
+    paths:
+      - "models/neurocore_edge/open_model_ingestion.py"
+      - "models/neurocore_edge/test_open_model_ingestion.py"
+      - "models/neurocore_edge/open_model_registry.json"
+      - ".github/workflows/neurocore_omie_tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neurocore-omie-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatibility-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate registry JSON
+        run: python -m json.tool models/neurocore_edge/open_model_registry.json > /dev/null
+      - name: Compile ingestion module
+        run: python -m py_compile models/neurocore_edge/open_model_ingestion.py
+      - name: Run fail-closed compatibility tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_open_model_ingestion.py
