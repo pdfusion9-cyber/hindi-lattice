@@ -271,7 +271,7 @@ def batch_rows(rows, indices, pad_id):
     return input_ids, labels, attention_mask
 
 
-def validation_completion_loss(model, tokenizer, validation_path, max_length, pad_id):
+def validation_completion_loss(model, tokenizer, validation_path, max_length, pad_id, expert_id=16):
     """Token-weighted assistant-completion loss; validation never enters the optimizer."""
     rows = read_rows(validation_path, tokenizer, max_length, max_rows=5000)
     model.eval()
@@ -283,7 +283,7 @@ def validation_completion_loss(model, tokenizer, validation_path, max_length, pa
             output = model(
                 input_ids=input_ids,
                 attention_mask=attention_mask,
-                expert_id=16,
+                expert_id=expert_id,
                 use_cache=False,
             )
             targets = labels[:, 1:].reshape(-1)
@@ -527,7 +527,7 @@ def main():
         validation_loss = None
         if should_evaluate:
             validation_loss, validation_count, validation_targets = validation_completion_loss(
-                model, tokenizer, args.validation_data, args.max_length, int(pad_id)
+                model, tokenizer, args.validation_data, args.max_length, int(pad_id), args.expert_id
             )
             improved = validation_loss < best_validation_loss - args.min_delta
             if improved:
