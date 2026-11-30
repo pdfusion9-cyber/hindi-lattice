@@ -360,10 +360,15 @@ class TrainingApprovalGateTests(unittest.TestCase):
         class ConstantModel:
             vocab_size = 32
 
+            def __init__(self):
+                self.training = True
+
             def eval(self):
+                self.training = False
                 return self
 
-            def train(self):
+            def train(self, mode=True):
+                self.training = bool(mode)
                 return self
 
             def __call__(self, **kwargs):
@@ -378,12 +383,14 @@ class TrainingApprovalGateTests(unittest.TestCase):
                 '{"text":"पहला परीक्षण"}\n{"text":"दूसरा परीक्षण"}\n',
                 encoding="utf-8",
             )
+            model = ConstantModel()
             loss, rows, targets = validation_completion_loss(
-                ConstantModel(), FakeTokenizer(), path, 8, 0
+                model, FakeTokenizer(), path, 8, 0
             )
             self.assertEqual(rows, 2)
             self.assertEqual(targets, 4)
             self.assertAlmostEqual(loss, 3.4657359, places=5)
+            self.assertTrue(model.training, "validation must restore the model's prior training mode")
 
     def test_invalid_row_limit_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import torch
 
@@ -12,6 +12,7 @@ from evaluate_dhir2b_expert import (
     MODEL_REVISION,
     TRAIN_SHA256,
     completion_loss,
+    evaluate,
     load_trained_expert,
 )
 
@@ -38,6 +39,55 @@ class HeldoutEvaluatorTests(unittest.TestCase):
     def test_completion_loss_rejects_shape_mismatch(self):
         with self.assertRaisesRegex(ValueError, "dimensions"):
             completion_loss(torch.zeros((1, 3, 8)), torch.zeros((1, 2), dtype=torch.long))
+
+    def test_evaluation_report_redacts_prompt_and_reference_text(self):
+        from types import SimpleNamespace
+
+        class FakeTokenizer:
+            pad_token_id = 0
+            eos_token_id = 2
+
+        class FakeExpert:
+            def __init__(self):
+                self.weight = torch.nn.Parameter(torch.ones(1))
+
+            def parameters(self):
+                return [self.weight]
+
+        class FakeModel:
+            def __init__(self):
+                expert = FakeExpert()
+                self.adapter_layers = [SimpleNamespace(experts={EXPERT_ID: expert})]
+
+            def eval(self):
+                return self
+
+            def forward_base(self, **kwargs):
+                return SimpleNamespace(logits=torch.zeros((1, 3, 2)))
+
+            def __call__(self, **kwargs):
+                return SimpleNamespace(logits=torch.zeros((1, 3, 2)))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "validation.jsonl"
+            path.write_text(
+                '{"prompt":"PRIVATE PROMPT A","response":"PRIVATE ANSWER A"}\n'
+                '{"prompt":"PRIVATE PROMPT B","response":"PRIVATE ANSWER B"}\n',
+                encoding="utf-8",
+            )
+            inputs = torch.tensor([[1, 2, 3]])
+            labels = torch.tensor([[-100, -100, 1]])
+            mask = torch.ones_like(inputs)
+            with patch("evaluate_dhir2b_expert.read_rows", return_value=[{}, {}]):
+                with patch("evaluate_dhir2b_expert.batch_rows", return_value=(inputs, labels, mask)):
+                    metrics = evaluate(FakeModel(), FakeTokenizer(), path)
+
+        self.assertEqual(metrics["validation_rows"], 2)
+        self.assertEqual(len(metrics["rows"]), 2)
+        for row in metrics["rows"]:
+            self.assertNotIn("prompt", row)
+            self.assertNotIn("reference_response", row)
+        self.assertTrue(metrics["adapter_weights_unchanged_during_evaluation"])
 
     def make_payload(self, **overrides):
         payload = {
