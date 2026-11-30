@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,8 @@ from evaluate_dhir2b_expert import (
     completion_loss,
     evaluate,
     load_trained_expert,
+    assert_independent_test_disjoint,
+    validate_independent_test_approval,
 )
 
 
@@ -144,6 +147,109 @@ class HeldoutEvaluatorTests(unittest.TestCase):
             torch.save(self.make_payload(steps_completed=0), path)
             with self.assertRaisesRegex(ValueError, "at least one optimizer step"):
                 load_trained_expert(Mock(), path, tokenizer_sha="tokenizer-directory-hash")
+
+
+    def test_independent_test_requires_exact_owner_approval_and_sha256(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = root / "independent.jsonl"
+            data.write_text(
+                '{"prompt":"नया हिंदी प्रश्न","response":"सत्यापित उत्तर"}\n',
+                encoding="utf-8",
+            )
+            sha = hashlib.sha256(data.read_bytes()).hexdigest()
+            approval = root / "approval.json"
+            document = {
+                "schema_version": 1,
+                "status": "APPROVED_FOR_INDEPENDENT_EVALUATION",
+                "evaluation_role": "independent_test",
+                "approved": True,
+                "use_scope": "internal_research_only",
+                "dataset_id": "local/neurocore_independent_test",
+                "dataset_revision": "reviewed-immutable-revision-01",
+                "dataset_sha256": sha,
+                "approval_id": "OWNER-TEST-APPROVAL-001",
+                "reviewer": "project-owner",
+                "reviewed_at": "2026-11-30",
+            }
+            approval.write_text(json.dumps(document), encoding="utf-8")
+            result = validate_independent_test_approval(approval, data)
+            self.assertEqual(result["dataset_sha256"], sha)
+            document["approved"] = False
+            approval.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(PermissionError, "not been explicitly approved"):
+                validate_independent_test_approval(approval, data)
+
+    def test_independent_test_rejects_wrong_dataset_hash_and_mutable_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = root / "test.jsonl"
+            data.write_text('{"prompt":"प्रश्न","response":"उत्तर"}\n', encoding="utf-8")
+            approval = root / "approval.json"
+            document = {
+                "schema_version": 1,
+                "status": "APPROVED_FOR_INDEPENDENT_EVALUATION",
+                "evaluation_role": "independent_test",
+                "approved": True,
+                "use_scope": "internal_research_only",
+                "dataset_id": "local/test",
+                "dataset_revision": "main",
+                "dataset_sha256": "0" * 64,
+                "approval_id": "A-1",
+                "reviewer": "reviewer",
+                "reviewed_at": "2026-11-30",
+            }
+            approval.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(PermissionError, "immutable"):
+                validate_independent_test_approval(approval, data)
+            document["dataset_revision"] = "immutable-rev-1"
+            approval.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaisesRegex(PermissionError, "SHA-256"):
+                validate_independent_test_approval(approval, data)
+
+    def test_independent_test_overlap_check_uses_normalized_prompts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = root / "train.jsonl"
+            selection = root / "selection.jsonl"
+            test = root / "test.jsonl"
+            train.write_text(
+                '{"prompt":"  SAME   Prompt ","response":"उत्तर 1"}\n',
+                encoding="utf-8",
+            )
+            selection.write_text(
+                '{"prompt":"दूसरा प्रश्न","response":"उत्तर 2"}\n',
+                encoding="utf-8",
+            )
+            test.write_text(
+                '{"prompt":"same prompt","response":"बदला हुआ उत्तर"}\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "overlaps training"):
+                assert_independent_test_disjoint(train, selection, test)
+
+    def test_independent_test_rejects_duplicate_test_prompts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = root / "train.jsonl"
+            selection = root / "selection.jsonl"
+            test = root / "test.jsonl"
+            train.write_text(
+                '{"prompt":"प्रशिक्षण प्रश्न","response":"उत्तर"}\n',
+                encoding="utf-8",
+            )
+            selection.write_text(
+                '{"prompt":"चयन प्रश्न","response":"उत्तर"}\n',
+                encoding="utf-8",
+            )
+            test.write_text(
+                '{"prompt":"अलग प्रश्न","response":"उत्तर 1"}\n'
+                '{"prompt":" अलग   प्रश्न ","response":"उत्तर 2"}\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "duplicate normalized prompt"):
+                assert_independent_test_disjoint(train, selection, test)
 
 
 if __name__ == "__main__":
