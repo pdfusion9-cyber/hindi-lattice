@@ -71,16 +71,16 @@ class HeldoutEvaluatorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "validation.jsonl"
             path.write_text(
-                '{"prompt":"PRIVATE PROMPT A","response":"PRIVATE ANSWER A"}\\n'
-                '{"prompt":"PRIVATE PROMPT B","response":"PRIVATE ANSWER B"}\\n',
+                '{"prompt":"PRIVATE PROMPT A","response":"PRIVATE ANSWER A"}\n'
+                '{"prompt":"PRIVATE PROMPT B","response":"PRIVATE ANSWER B"}\n',
                 encoding="utf-8",
             )
             inputs = torch.tensor([[1, 2, 3]])
             labels = torch.tensor([[-100, -100, 1]])
             mask = torch.ones_like(inputs)
-            with patch("evaluate_dhir2b_expert.read_rows", return_value=[{}, {}]), \\
-                 patch("evaluate_dhir2b_expert.batch_rows", return_value=(inputs, labels, mask)):
-                metrics = evaluate(FakeModel(), FakeTokenizer(), path)
+            with patch("evaluate_dhir2b_expert.read_rows", return_value=[{}, {}]):
+                with patch("evaluate_dhir2b_expert.batch_rows", return_value=(inputs, labels, mask)):
+                    metrics = evaluate(FakeModel(), FakeTokenizer(), path)
 
         self.assertEqual(metrics["validation_rows"], 2)
         self.assertEqual(len(metrics["rows"]), 2)
