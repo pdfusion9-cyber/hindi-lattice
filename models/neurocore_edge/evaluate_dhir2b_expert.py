@@ -85,16 +85,15 @@ def load_trained_expert(model, checkpoint_path: str | Path, *, tokenizer_sha: st
 
 
 def evaluate(model, tokenizer, validation_path: Path) -> dict:
-    """Evaluate each held-out row once against pure Dhīr and fixed Expert 16."""
-    raw_rows = [
-        json.loads(line)
-        for line in validation_path.read_text(encoding="utf-8").splitlines()
+    """Evaluate each validation row once against pure Dhīr and fixed Expert 16."""
+    raw_count = sum(
+        1 for line in validation_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
-    ]
+    )
     tokenized = read_rows(validation_path, tokenizer, MAX_LENGTH, max_rows=100)
-    if not raw_rows or len(raw_rows) != len(tokenized):
+    if raw_count < 1 or raw_count != len(tokenized):
         raise ValueError(
-            f"validation rows must all be usable; found raw={len(raw_rows)}, "
+            f"validation rows must all be usable; found raw={raw_count}, "
             f"usable={len(tokenized)}"
         )
 
@@ -117,7 +116,7 @@ def evaluate(model, tokenizer, validation_path: Path) -> dict:
         raise ValueError("checkpoint tokenizer has neither pad nor EOS token")
 
     with torch.inference_mode():
-        for index, (raw, row) in enumerate(zip(raw_rows, tokenized, strict=True)):
+        for index, row in enumerate(tokenized):
             input_ids, labels, attention_mask = batch_rows([row], [0], int(pad_id))
             base_output = model.forward_base(
                 input_ids=input_ids,
@@ -139,10 +138,9 @@ def evaluate(model, tokenizer, validation_path: Path) -> dict:
             total_base_loss += base_loss * target_count
             total_expert_loss += expert_loss * target_count
             total_targets += target_count
+            # Keep raw prompt/reference text out of artifacts and workflow logs.
             rows.append({
                 "validation_row": index + 1,
-                "prompt": raw["prompt"],
-                "reference_response": raw["response"],
                 "supervised_assistant_tokens": target_count,
                 "base_dhir_completion_loss": base_loss,
                 "expert16_completion_loss": expert_loss,
@@ -215,13 +213,19 @@ def main() -> None:
         "tokenizer_vocab_sha256": tokenizer.neurocore_manifest["tokenizer_vocab_sha256"],
         "trained_adapter_provenance": trained_adapter,
         "metrics": metrics,
+        "evaluation_split_role": (
+            "validation_split_also_used_for_checkpoint_selection_not_an_independent_test"
+            if trained_adapter else "validation_split_not_an_independent_test"
+        ),
         "training_performed": False,
         "optimizer_created": False,
         "optimizer_steps": 0,
         "validation_used_for_training": False,
         "interpretation_limit": (
-            "Validation loss is a token-prediction diagnostic, not proof of factual or semantic correctness. "
-            "Small validation splits can be noisy; human review and a larger representative held-out set remain required."
+            "Loss is a token-prediction diagnostic, not proof of factual or semantic correctness. "
+            "For trained adapters, this same validation split was used for best-checkpoint selection, "
+            "so this report is not an independent final-test estimate. The currently approved split is "
+            "small; human review and a separately approved, larger test set remain required."
         ),
     }
     output_path = Path(args.output)
