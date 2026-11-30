@@ -2,9 +2,12 @@
 
 - Repository visibility: public.
 - Runner target: GitHub-hosted `ubuntu-24.04` standard runners only; no private/self-hosted runner.
-- Preflight: 20-job matrix, CPU-only; measures CPU/RAM/disk and performs a tiny PyTorch backward/optimizer step.
-- Requested session target for future training: 280 minutes; checkpoint cadence target: every 250 optimizer steps plus the session-boundary checkpoint.
-- Training: **disabled**. This branch's current model scaffold does not yet have the full trainer/strict merger required for a safe 20-expert continuous cycle.
-- Dataset approval: `models/neurocore_edge/dataset_approval.json` is default-deny; every HF source needs immutable revision/config/splits and license, commercial training, redistribution, PII, consent and schema review.
-- Architecture mismatch: current main config reports 2,869,448,704 parameters; the previously discussed v0.3.2 local bundle reported 3,074,885,656. Do not mix their checkpoints. Reconcile and implement one canonical model before training.
-- Important: a passing preflight proves runner availability and basic CPU PyTorch operation only. It does not prove model convergence, professional accuracy or mobile readiness.
+- General multi-expert and continuous training: **disabled**. The bounded Expert 16 pilot below is a separate, narrowly scoped exception and does not authorize other experts or datasets.
+- Expert 16 internal research pilot: GitHub Actions Run #5 completed on 2026-11-29 with 100/100 CPU optimizer steps. The exact approval in `dataset_approval.json` authorizes a maximum of 100 steps; that allowance has been consumed. Do not launch another optimizer run unless the owner records a new explicit approval/scope amendment.
+- Run #5 validation diagnostic: base Dhīr-2B token-weighted completion loss 3.389138; trained Expert 16 2.970553 over four validation rows. The same four-row validation split was used for best-checkpoint selection and evaluation, so these figures are validation diagnostics, not an independent final-test result or proof of semantic correctness.
+- Checkpoint retention: Run #5 uploaded metrics/provenance only. The runner deleted its base-model copy and trained adapter during cleanup. No reusable trained adapter checkpoint is currently retained by that run.
+- Distribution restriction: the exact Expert 16 approval is internal-research-only and explicitly sets public redistribution and commercial training to false. Never upload plaintext adapter/base weights to this public repository, public Actions artifacts, caches, releases or commits. Any future retention path must be private, access-controlled and separately reviewed before another run.
+- Validation reporting: workflow artifacts must contain metrics/provenance only; raw prompts and reference answers must not be copied into public artifacts or workflow logs. The current four-row validation set is too small for final generalization claims. A larger, independently held-out set requires its own review and approval.
+- Dataset approval: `models/neurocore_edge/dataset_approval.json` is default-deny; every external source needs an immutable revision/config/split and license, commercial-use, redistribution, PII, consent and schema review.
+- Architecture mismatch: current main config reports 2,869,448,704 parameters; the previously discussed v0.3.2 local bundle reported 3,074,885,656. Do not mix their checkpoints. Reconcile and implement one canonical model before integration.
+- Important: a passing preflight or unit test proves only the tested behavior. It does not prove model convergence, factual accuracy, broad generalization or mobile readiness.
