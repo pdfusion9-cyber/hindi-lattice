@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "status": "PENDING_HUMAN_REVIEW",
+  "evaluation_role": "independent_test",
+  "approved": false,
+  "use_scope": "internal_research_only",
+  "dataset_id": "",
+  "dataset_revision": "",
+  "dataset_sha256": "",
+  "approval_id": "",
+  "reviewer": "",
+  "reviewed_at": "",
+  "review_notes": "Do not set approved=true until a human has reviewed the complete test corpus, split provenance, PII/privacy, and prompt/response quality. dataset_sha256 must match the exact JSONL file."
+}
