@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import unicodedata
 from pathlib import Path
 
 import torch
@@ -41,6 +42,132 @@ def completion_loss(logits: torch.Tensor, labels: torch.Tensor) -> tuple[float, 
     if not bool(torch.isfinite(total)):
         raise FloatingPointError("non-finite validation completion loss")
     return float((total / count).detach().cpu()), count
+
+
+
+MAX_EVAL_ROWS = 500
+
+
+def _read_structured_prompt_rows(path: str | Path) -> list[tuple[str, str]]:
+    """Read prompt/response pairs without exposing content in errors or reports."""
+    pairs = []
+    with Path(path).open(encoding="utf-8") as stream:
+        for line_number, line in enumerate(stream, 1):
+            if not line.strip():
+                continue
+            item = json.loads(line)
+            prompt, response = item.get("prompt"), item.get("response")
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise ValueError(
+                    f"independent-test row {line_number} requires a non-empty prompt"
+                )
+            if not isinstance(response, str) or not response.strip():
+                raise ValueError(
+                    f"independent-test row {line_number} requires a non-empty response"
+                )
+            pairs.append((prompt, response))
+    if not pairs:
+        raise ValueError(f"independent-test split is empty: {path}")
+    return pairs
+
+
+def _normalize_prompt_for_leak_check(prompt: str) -> str:
+    normalized = unicodedata.normalize("NFKC", prompt).casefold()
+    return " ".join(normalized.split())
+
+
+def assert_independent_test_disjoint(
+    training_path: str | Path,
+    selection_validation_path: str | Path,
+    independent_test_path: str | Path,
+) -> dict:
+    """Fail closed on duplicate/overlapping prompts across all three splits."""
+    train_pairs = _read_structured_prompt_rows(training_path)
+    validation_pairs = _read_structured_prompt_rows(selection_validation_path)
+    test_pairs = _read_structured_prompt_rows(independent_test_path)
+
+    train_prompts = {_normalize_prompt_for_leak_check(prompt) for prompt, _ in train_pairs}
+    validation_prompts = {
+        _normalize_prompt_for_leak_check(prompt) for prompt, _ in validation_pairs
+    }
+    test_prompts = [_normalize_prompt_for_leak_check(prompt) for prompt, _ in test_pairs]
+
+    train_validation_overlap = train_prompts.intersection(validation_prompts)
+    if train_validation_overlap:
+        raise ValueError(
+            "training and checkpoint-selection validation contain "
+            f"{len(train_validation_overlap)} overlapping normalized prompt(s)"
+        )
+
+    duplicate_test_prompts = len(test_prompts) - len(set(test_prompts))
+    if duplicate_test_prompts:
+        raise ValueError(
+            f"independent test contains {duplicate_test_prompts} duplicate normalized prompt(s)"
+        )
+
+    reserved_prompts = train_prompts.union(validation_prompts)
+    test_overlap = reserved_prompts.intersection(set(test_prompts))
+    if test_overlap:
+        raise ValueError(
+            "independent test overlaps training/checkpoint-selection validation by "
+            f"{len(test_overlap)} normalized prompt(s)"
+        )
+
+    return {
+        "training_rows_checked": len(train_pairs),
+        "checkpoint_selection_validation_rows_checked": len(validation_pairs),
+        "independent_test_rows_checked": len(test_pairs),
+        "normalized_prompt_overlap_count": 0,
+        "check_scope": "exact prompt overlap after NFKC, casefold and whitespace normalization",
+    }
+
+
+def validate_independent_test_approval(
+    approval_path: str | Path, test_data_path: str | Path
+) -> dict:
+    """Require explicit owner approval bound to the exact test-file SHA-256."""
+    approval = json.loads(Path(approval_path).read_text(encoding="utf-8"))
+    required_text = (
+        "dataset_id",
+        "dataset_revision",
+        "dataset_sha256",
+        "approval_id",
+        "reviewer",
+        "reviewed_at",
+    )
+    if approval.get("schema_version") != 1:
+        raise PermissionError("independent-test approval schema_version must be 1")
+    if approval.get("status") != "APPROVED_FOR_INDEPENDENT_EVALUATION":
+        raise PermissionError("independent-test approval status is not approved")
+    if approval.get("evaluation_role") != "independent_test":
+        raise PermissionError("approval is not scoped to independent_test")
+    if approval.get("approved") is not True:
+        raise PermissionError("independent-test dataset has not been explicitly approved")
+    if approval.get("use_scope") != "internal_research_only":
+        raise PermissionError("independent-test use_scope must be internal_research_only")
+    missing = [
+        key for key in required_text
+        if not isinstance(approval.get(key), str) or not approval.get(key).strip()
+    ]
+    if missing:
+        raise PermissionError(
+            "independent-test approval is incomplete: " + ", ".join(missing)
+        )
+    if approval["dataset_revision"].strip().lower() in ("main", "master", "latest", "head"):
+        raise PermissionError("independent-test dataset_revision must be immutable")
+    actual_sha = sha_file(test_data_path)
+    if approval["dataset_sha256"] != actual_sha:
+        raise PermissionError("independent-test dataset SHA-256 does not match the approval")
+    return {
+        "dataset_id": approval["dataset_id"],
+        "dataset_revision": approval["dataset_revision"],
+        "dataset_sha256": actual_sha,
+        "approval_id": approval["approval_id"],
+        "reviewer": approval["reviewer"],
+        "reviewed_at": approval["reviewed_at"],
+        "use_scope": approval["use_scope"],
+    }
+
 
 
 def load_trained_expert(model, checkpoint_path: str | Path, *, tokenizer_sha: str) -> dict:
@@ -84,13 +211,13 @@ def load_trained_expert(model, checkpoint_path: str | Path, *, tokenizer_sha: st
     }
 
 
-def evaluate(model, tokenizer, validation_path: Path) -> dict:
+def evaluate(model, tokenizer, validation_path: Path, *, max_rows: int = MAX_EVAL_ROWS) -> dict:
     """Evaluate each validation row once against pure Dhīr and fixed Expert 16."""
     raw_count = sum(
         1 for line in validation_path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     )
-    tokenized = read_rows(validation_path, tokenizer, MAX_LENGTH, max_rows=100)
+    tokenized = read_rows(validation_path, tokenizer, MAX_LENGTH, max_rows=max_rows)
     if raw_count < 1 or raw_count != len(tokenized):
         raise ValueError(
             f"validation rows must all be usable; found raw={raw_count}, "
@@ -171,16 +298,61 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model-dir", required=True)
     parser.add_argument("--validation-data", required=True)
+    parser.add_argument("--evaluation-role", choices=("checkpoint_selection_validation", "independent_test"), default="checkpoint_selection_validation")
+    parser.add_argument("--independent-test-approval", default=None)
+    parser.add_argument("--training-data-for-leak-check", default=None)
+    parser.add_argument("--checkpoint-selection-validation-data", default=None)
+    parser.add_argument("--max-evaluation-rows", type=int, default=MAX_EVAL_ROWS)
     parser.add_argument("--output", required=True)
     parser.add_argument("--expert-checkpoint", default=None)
     parser.add_argument("--threads", type=int, default=2)
     args = parser.parse_args()
-    if args.threads < 1:
-        parser.error("--threads must be positive")
+    if args.threads < 1 or args.max_evaluation_rows < 1:
+        parser.error("--threads and --max-evaluation-rows must be positive")
     torch.set_num_threads(args.threads)
 
     model_dir = Path(args.model_dir)
     validation_path = Path(args.validation_data)
+    independent_test_approval = None
+    independent_test_leakage = None
+    if args.evaluation_role == "independent_test":
+        required = {
+            "--independent-test-approval": args.independent_test_approval,
+            "--training-data-for-leak-check": args.training_data_for_leak_check,
+            "--checkpoint-selection-validation-data": args.checkpoint_selection_validation_data,
+            "--expert-checkpoint": args.expert_checkpoint,
+        }
+        missing = [name for name, value in required.items() if not value]
+        if missing:
+            parser.error(
+                "independent_test requires " + ", ".join(missing)
+                + "; the trained Expert 16 checkpoint is mandatory"
+            )
+        training_path = Path(args.training_data_for_leak_check)
+        selection_validation_path = Path(args.checkpoint_selection_validation_data)
+        if sha_file(training_path) != TRAIN_SHA256:
+            raise PermissionError(
+                "leak-check training corpus SHA-256 is not the exact approved Expert 16 corpus"
+            )
+        independent_test_approval = validate_independent_test_approval(
+            args.independent_test_approval, validation_path
+        )
+        independent_test_leakage = assert_independent_test_disjoint(
+            training_path, selection_validation_path, validation_path
+        )
+        test_sha = sha_file(validation_path)
+        if test_sha in (TRAIN_SHA256, sha_file(selection_validation_path)):
+            raise ValueError("independent-test file is byte-identical to a training/validation file")
+    elif any((
+        args.independent_test_approval,
+        args.training_data_for_leak_check,
+        args.checkpoint_selection_validation_data,
+    )):
+        parser.error(
+            "independent-test approval/leak-check arguments may only be used with "
+            "--evaluation-role independent_test"
+        )
+
     model, tokenizer, manifest = Dhir2BNeuroCore.load_checkpoint(str(model_dir))
     if manifest.get("status") != "IMPORTED_BASE_UNTRAINED_EXPERTS":
         raise ValueError("baseline must start from the verified imported Dhīr base checkpoint")
@@ -196,9 +368,13 @@ def main() -> None:
             model, args.expert_checkpoint, tokenizer_sha=tokenizer_sha
         )
 
-    metrics = evaluate(model, tokenizer, validation_path)
+    metrics = evaluate(model, tokenizer, validation_path, max_rows=args.max_evaluation_rows)
     report = {
-        "status": "DHIR2B_EXPERT16_HELDOUT_BASELINE_EVALUATION_COMPLETE",
+        "status": (
+            "DHIR2B_EXPERT16_INDEPENDENT_TEST_COMPLETE"
+            if args.evaluation_role == "independent_test"
+            else "DHIR2B_EXPERT16_HELDOUT_BASELINE_EVALUATION_COMPLETE"
+        ),
         "evaluation_mode": "trained_expert16_vs_base_dhir" if trained_adapter else "untrained_expert16_initialization_vs_base_dhir",
         "base_model_id": MODEL_ID,
         "base_revision": MODEL_REVISION,
@@ -207,15 +383,26 @@ def main() -> None:
         "dataset_id": DATASET_ID,
         "dataset_revision": DATASET_REVISION,
         "training_dataset_sha256_expected": TRAIN_SHA256,
-        "validation_source_sha256": sha_file(validation_path),
-        "validation_source_rows": len(metrics["rows"]),
+        "evaluation_source_sha256": sha_file(validation_path),
+        "evaluation_source_rows": len(metrics["rows"]),
+        "independent_test_approval": independent_test_approval,
+        "independent_test_leakage_checks": independent_test_leakage,
+        "training_source_sha256_for_leak_check": (
+            sha_file(args.training_data_for_leak_check)
+            if args.evaluation_role == "independent_test" else None
+        ),
+        "checkpoint_selection_validation_sha256_for_leak_check": (
+            sha_file(args.checkpoint_selection_validation_data)
+            if args.evaluation_role == "independent_test" else None
+        ),
         "tokenizer_directory_sha256": tokenizer_sha,
         "tokenizer_vocab_sha256": tokenizer.neurocore_manifest["tokenizer_vocab_sha256"],
         "trained_adapter_provenance": trained_adapter,
         "metrics": metrics,
         "evaluation_split_role": (
-            "validation_split_also_used_for_checkpoint_selection_not_an_independent_test"
-            if trained_adapter else "validation_split_not_an_independent_test"
+            "independent_test_not_used_for_training_or_checkpoint_selection"
+            if args.evaluation_role == "independent_test"
+            else "checkpoint_selection_validation_not_an_independent_test"
         ),
         "training_performed": False,
         "optimizer_created": False,
@@ -223,9 +410,11 @@ def main() -> None:
         "validation_used_for_training": False,
         "interpretation_limit": (
             "Loss is a token-prediction diagnostic, not proof of factual or semantic correctness. "
-            "For trained adapters, this same validation split was used for best-checkpoint selection, "
-            "so this report is not an independent final-test estimate. The currently approved split is "
-            "small; human review and a separately approved, larger test set remain required."
+            "A validation report is not an independent final-test estimate because those rows "
+            "participated in checkpoint selection. An independent_test report additionally requires "
+            "an exact-SHA owner approval manifest, the exact approved training corpus, a separate "
+            "checkpoint-selection validation file, normalized prompt-overlap checks, and a trained "
+            "Expert 16 checkpoint. Prompt-overlap checks do not detect paraphrases or semantic leakage."
         ),
     }
     output_path = Path(args.output)
