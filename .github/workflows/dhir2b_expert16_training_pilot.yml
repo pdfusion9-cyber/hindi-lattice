@@ -112,7 +112,7 @@ jobs:
             --output "${{ runner.temp }}/expert16-pilot/expert16-adapter.pt" \
             --threads 2
 
-      - name: Evaluate trained adapter on untouched held-out rows
+      - name: Evaluate trained adapter on checkpoint-selection validation rows (not an independent test)
         working-directory: models/neurocore_edge
         env:
           PYTHONPATH: .
