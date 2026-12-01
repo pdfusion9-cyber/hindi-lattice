@@ -7,6 +7,7 @@ ROOT = Path(__file__).parent / "synthetic_sft"
 FILES = (
     "expert16_self_correction_train.jsonl",
     "expert16_self_correction_validation.jsonl",
+    "expert16_self_correction_test.jsonl",
     "expert17_planning_train.jsonl",
     "expert17_planning_validation.jsonl",
 )
@@ -30,8 +31,9 @@ class SyntheticHindiSFTTests(unittest.TestCase):
                 self.assertGreater(len(row["response"]), 60)
         self.assertEqual(len(load_rows(FILES[0])), 20)
         self.assertEqual(len(load_rows(FILES[1])), 24)
-        self.assertEqual(len(load_rows(FILES[2])), 15)
-        self.assertEqual(len(load_rows(FILES[3])), 4)
+        self.assertEqual(len(load_rows(FILES[2])), 20)
+        self.assertEqual(len(load_rows(FILES[3])), 15)
+        self.assertEqual(len(load_rows(FILES[4])), 4)
 
     def test_hindi_and_common_pii_patterns(self):
         for name in FILES:
@@ -53,6 +55,12 @@ class SyntheticHindiSFTTests(unittest.TestCase):
             self.assertTrue(train)
             self.assertTrue(validation)
             self.assertFalse(train & validation)
+        train = {row["prompt"] for row in load_rows("expert16_self_correction_train.jsonl")}
+        validation = {row["prompt"] for row in load_rows("expert16_self_correction_validation.jsonl")}
+        test = {row["prompt"] for row in load_rows("expert16_self_correction_test.jsonl")}
+        self.assertEqual(len(test), 20)
+        self.assertFalse(train & test)
+        self.assertFalse(validation & test)
 
     def test_expert16_every_training_example_is_explicitly_prior_answer_based(self):
         rows = load_rows("expert16_self_correction_train.jsonl")
