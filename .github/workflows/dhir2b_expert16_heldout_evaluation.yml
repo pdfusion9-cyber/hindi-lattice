@@ -5,6 +5,7 @@ on:
     branches: [neurocore-v0.3.2-canonical-20261122]
     paths:
       - 'models/neurocore_edge/evaluate_dhir2b_expert.py'
+      - 'models/neurocore_edge/synthetic_sft/expert16_self_correction_validation.jsonl'
       - '.github/workflows/dhir2b_expert16_heldout_evaluation.yml'
   workflow_dispatch:
     inputs:
