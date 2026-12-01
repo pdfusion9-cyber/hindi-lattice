@@ -127,7 +127,7 @@ jobs:
           python evaluate_dhir2b_expert.py \
             --model-dir "$MODEL_DIR" \
             --validation-data synthetic_sft/expert16_self_correction_validation.jsonl \
-            --expert-checkpoint "${{ runner.temp }}/expert16-pilot/expert16-adapter.pt" \
+            --expert-checkpoint "${{ runner.temp }}/expert16-pilot/expert16-best-adapter.pt" \
             --output "${{ runner.temp }}/expert16-pilot/trained-evaluation.json" \
             --threads 2
           python - <<'PY'
@@ -140,6 +140,40 @@ jobs:
           print(json.dumps({"status": p["status"], "metrics": p["metrics"], "trained_adapter_provenance": p["trained_adapter_provenance"]}, indent=2))
           PY
 
+      - name: Evaluate independent Expert 16 final-test split (read-only, after checkpoint selection)
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+          HF_HUB_OFFLINE: '1'
+          TRANSFORMERS_OFFLINE: '1'
+        run: |
+          MANIFEST="$(find "${{ runner.temp }}/dhir2b-base-artifact" -name manifest.json -type f -print -quit)"
+          test -n "$MANIFEST"
+          MODEL_DIR="$(dirname "$MANIFEST")"
+          python evaluate_dhir2b_expert.py \
+            --model-dir "$MODEL_DIR" \
+            --test-data synthetic_sft/expert16_self_correction_test.jsonl \
+            --training-data synthetic_sft/expert16_self_correction_train.jsonl \
+            --selection-validation-data synthetic_sft/expert16_self_correction_validation.jsonl \
+            --expert-checkpoint "${{ runner.temp }}/expert16-pilot/expert16-best-adapter.pt" \
+            --output "${{ runner.temp }}/expert16-pilot/final-test.json" \
+            --threads 2
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = json.loads(Path("${{ runner.temp }}/expert16-pilot/final-test.json").read_text())
+          assert p["status"] == "DHIR2B_EXPERT16_INDEPENDENT_FINAL_TEST_COMPLETE"
+          assert p["final_test_is_independent"] is True
+          assert p["optimizer_steps"] == 0 and p["training_performed"] is False
+          assert p["final_test_split_isolation"]["final_test_prompts"] == 20
+          assert p["final_test_split_isolation"]["train_overlap"] == 0
+          assert p["final_test_split_isolation"]["validation_overlap"] == 0
+          assert p["trained_adapter_provenance"]["checkpoint_status"] == "EXPERT_ADAPTER_TRAINED_VALIDATED"
+          print(json.dumps({"status": p["status"], "metrics": p["metrics"], "checkpoint_selection_validation": p["checkpoint_selection_validation"]}, indent=2))
+          PY
+
       - name: Retain metrics and provenance only
         if: always()
         uses: actions/upload-artifact@v4
@@ -148,6 +182,7 @@ jobs:
           path: |
             ${{ runner.temp }}/expert16-pilot/baseline.json
             ${{ runner.temp }}/expert16-pilot/trained-evaluation.json
+            ${{ runner.temp }}/expert16-pilot/final-test.json
           if-no-files-found: ignore
           retention-days: 7
 
