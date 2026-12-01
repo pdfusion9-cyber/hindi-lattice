@@ -153,6 +153,14 @@ Expected outcome is one real CPU forward/backward pass on the shortest retained 
 - These 24 rows are used for validation-based checkpoint selection and are not an independent final test set. Repeated selection against them can overfit to validation. Create a separate, untouched test set and obtain human review before claiming generalization or authorizing another optimizer run.
 - The new examples have passed automated schema, duplication, prompt-separation and pattern checks. Their factual accuracy, Hindi quality, rights and privacy still require human review. This update does not expand training approval or authorize a new training run.
 
+## Expert 16 independent final-test split — 2026-12-01
+
+- Added a separate 20-row final-test JSONL at `synthetic_sft/expert16_self_correction_test.jsonl`. Its prompts are disjoint from both the 20-row training split and the 24-row validation/checkpoint-selection split.
+- The final-test split covers percentage arithmetic, LCM/HCF, right triangles, rectangle perimeter, combined average speed, Celsius/Fahrenheit conversion, sound pitch/loudness, water chemistry, Earth's rotation, evaporative cooling, energy units, bytes/bits, parallelogram area, simple interest, factorials, exterior angles, Hindi agreement and English contractions, and decimal time conversion.
+- Automated dataset checks cover schema, minimum text lengths, Hindi-script presence, common email/phone/Aadhaar/PAN-like patterns, and prompt separation. These checks are not a human factual/quality/privacy/legal review.
+- The final-test file is not approved as training data and must never be passed to the trainer or used for early stopping, hyperparameter selection, or best-checkpoint selection. Only use it once for the final read-only comparison after a checkpoint has been selected using the 24-row validation split.
+- No model training was run as part of this change. The existing Expert 16 training approval remains scoped to the exact 20-row training corpus and internal research only. Human review of test references and a dedicated final evaluation workflow are still required before making generalization claims.
+
 ## Expert 16 internal research training results — 2026-11-29
 
 ### Approval scope
