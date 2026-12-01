@@ -1,8 +1,7 @@
-"""One-call end-to-end inference runner for the native Dhīr-NeuroCore model.
+"""One-call inference runner using the complete dense Dhīr base as NeuroCore's default engine.
 
-This composes the existing NeuroCore tokenizer metadata, task-to-expert mapping,
-fixed-expert adapters, native Top-2 path and autoregressive generation.
-It performs inference only; it does not train or calibrate experts/router.
+The default path bypasses all experimental NeuroCore expert adapters and routing.
+Those legacy modes remain opt-in only; this function performs inference, never training.
 """
 from __future__ import annotations
 
@@ -20,7 +19,7 @@ def run_neurocore_inference(
     *,
     task: str,
     language_tag: str,
-    mode: str = "task_expert",
+    mode: str = "base_dhir",
     max_new_tokens: int = 32,
     do_sample: bool = False,
 ) -> dict[str, Any]:
@@ -105,6 +104,8 @@ def run_neurocore_inference(
     return {
         "status": "INFERENCE_COMPLETED",
         "mode": mode,
+        "core_profile": "dhir_dense_full_base" if mode == "base_dhir" else "experimental_adapter_path",
+        "neural_experts_used": mode != "base_dhir",
         "task": task,
         "language_tag": language_tag,
         "detected_script": text_meta.get("dominant_script"),
