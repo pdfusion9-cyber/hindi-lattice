@@ -5,7 +5,7 @@
 Audit basis: all four synthetic JSONL files were re-reviewed row-by-row after the latest content revision.
 
 ## Inventory
-- Expert 16 / self-correction: 20 train, 4 held-out validation.
+- Expert 16 / self-correction: 20 train, 24 held-out validation (expanded 2026-12-01).
 - Expert 17 / planning: 15 train, 4 held-out validation.
 - Total: 35 training and 8 held-out validation examples.
 - Exact train/validation prompt strings are disjoint.
@@ -14,7 +14,7 @@ Audit basis: all four synthetic JSONL files were re-reviewed row-by-row after th
 ## Expert 16 — self-correction
 - All 20 training prompts now explicitly refer to a previous assistant answer, rather than merely asking to fix an unrelated statement.
 - Training topics include arithmetic order, rectangle area, discount, weather versus climate, seasons, photosynthesis, magnetism, common-denominator addition, speed/time, mass conversion, successive percentage change, mean/median and triangle area.
-- Validation includes two correction cases, one case where the earlier answer is correct and should be retained, and one case where the earlier answer is unsupported because the map scale is missing.
+- The original four validation examples remain unchanged. Twenty additional repository-authored cases broaden checkpoint-selection coverage across fractions, ratios, unit conversion, geometry, algebra, sequences, averages, probability, density, Ohm's law, Newton's second law, fungi, bacteria, the water cycle, sound in vacuum, prime numbers, English/Hindi grammar and decimal comparison.
 - This improves task identity and calibration, but four validation examples remain too few for a reliable generalization estimate. The held-out skills still overlap broad training concepts.
 
 ## Machine-assisted content review — 2026-11-27 (not independent sign-off)
@@ -142,6 +142,16 @@ Expected outcome is one real CPU forward/backward pass on the shortest retained 
 - `approval_gate_bypassed=false`; `training_performed=false`.
 
 **Interpretation:** The real Dhīr-2B Expert 16 forward/backward gradient path is verified. This is an execution/gradient-path result, not evidence of learning quality, validation improvement, or training completion. No optimizer update or model training has occurred. The human approval gate remains closed.
+
+## Expert 16 expanded validation checkpoint-selection set — 2026-12-01
+
+- The original four validation rows were retained byte-for-byte and 20 new, repository-authored prompt/response rows were added. The resulting Expert 16 validation split contains 24 rows; the 20-row training split was not edited.
+- New topics include fractions, ratios, unit conversion, circle geometry, triangle angles, algebra, number sequences, averages, probability, density, Ohm's law, Newton's second law, fungi, bacteria, the water cycle, sound in vacuum, prime-number definitions, English/Hindi grammar and decimal comparison.
+- Machine checks on the new file: 24 rows; 24 unique prompts; no exact prompt overlap with the 20 training prompts; no detected email, phone, Aadhaar or PAN-like patterns; all prompts refer to a prior answer; all rows pass the two-field schema and minimum text-length checks.
+- New validation file SHA-256: `2ee5289a954983cf4c2e2d2621621769cc8d52d4bd5082f1544d8b139ee3c3f2`.
+- Expert 16 training file SHA-256 remains `ce148fd31b2850b18f0b398dd55cda12f30a33844b315c98dc8a16847ed23e66`; the existing training-data approval is therefore unchanged.
+- These 24 rows are used for validation-based checkpoint selection and are not an independent final test set. Repeated selection against them can overfit to validation. Create a separate, untouched test set and obtain human review before claiming generalization or authorizing another optimizer run.
+- The new examples have passed automated schema, duplication, prompt-separation and pattern checks. Their factual accuracy, Hindi quality, rights and privacy still require human review. This update does not expand training approval or authorize a new training run.
 
 ## Expert 16 internal research training results — 2026-11-29
 
