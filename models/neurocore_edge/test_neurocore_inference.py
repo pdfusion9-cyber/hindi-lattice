@@ -50,6 +50,18 @@ class FakeModel:
 
 
 class NeuroCoreInferenceRunnerTests(unittest.TestCase):
+    def test_default_mode_uses_full_dense_dhir_without_experts(self):
+        model = FakeModel()
+        result = run_neurocore_inference(
+            model, FakeTokenizer(), "नमस्ते",
+            task="hindi_indic_docs", language_tag="hi",
+        )
+        self.assertEqual(model.calls[-1]["method"], "base_dhir")
+        self.assertIsNone(model.calls[-1]["expert_id"])
+        self.assertEqual(result["core_profile"], "dhir_dense_full_base")
+        self.assertFalse(result["neural_experts_used"])
+        self.assertEqual(result["mode"], "base_dhir")
+
     def test_task_metadata_dispatches_fixed_expert(self):
         model = FakeModel()
         result = run_neurocore_inference(
