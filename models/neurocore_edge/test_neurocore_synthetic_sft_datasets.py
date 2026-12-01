@@ -29,7 +29,7 @@ class SyntheticHindiSFTTests(unittest.TestCase):
                 self.assertGreater(len(row["prompt"]), 20)
                 self.assertGreater(len(row["response"]), 60)
         self.assertEqual(len(load_rows(FILES[0])), 20)
-        self.assertEqual(len(load_rows(FILES[1])), 4)
+        self.assertEqual(len(load_rows(FILES[1])), 24)
         self.assertEqual(len(load_rows(FILES[2])), 15)
         self.assertEqual(len(load_rows(FILES[3])), 4)
 
@@ -81,6 +81,17 @@ class SyntheticHindiSFTTests(unittest.TestCase):
         self.assertIn("60 वर्ग मीटर", rectangle["response"])
         self.assertIn("90 किलोमीटर", journey["response"])
         self.assertIn("3 घंटे", journey["response"])
+
+    def test_expert16_validation_is_expanded_and_topic_diverse(self):
+        rows = load_rows("expert16_self_correction_validation.jsonl")
+        self.assertEqual(len(rows), 24)
+        prompts = [row["prompt"] for row in rows]
+        self.assertEqual(len(set(prompts)), 24)
+        joined = "\\n".join(row["prompt"] + " " + row["response"] for row in rows)
+        for marker in ("3/5", "2:5", "72 किलोमीटर", "7 सेमी", "48°", "3x + 7",
+                       "प्रायिकता", "घनत्व", "ओम के नियम", "कवक", "बैक्टीरिया",
+                       "जलचक्र", "निर्वात", "अभाज्य", "She don't", "0.4"):
+            self.assertIn(marker, joined)
 
     def test_expert16_validation_tests_correction_calibration(self):
         rows = load_rows("expert16_self_correction_validation.jsonl")
