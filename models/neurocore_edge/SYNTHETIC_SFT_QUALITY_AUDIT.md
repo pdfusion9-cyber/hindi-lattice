@@ -7,7 +7,7 @@ Audit basis: all four synthetic JSONL files were re-reviewed row-by-row after th
 ## Inventory
 - Expert 16 / self-correction: 20 train, 24 held-out validation (expanded 2026-12-01).
 - Expert 17 / planning: 15 train, 4 held-out validation.
-- Total: 35 training and 8 held-out validation examples.
+- Total: 35 training and 28 held-out validation examples across Expert 16 and Expert 17 (Expert 16 expanded to 24 validation rows on 2026-12-01).
 - Exact train/validation prompt strings are disjoint.
 - Every row uses the two-field \`prompt\` / \`response\` schema.
 
