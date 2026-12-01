@@ -27,24 +27,24 @@ class HeldoutEvaluatorTests(unittest.TestCase):
             train = root / "train.jsonl"
             validation = root / "validation.jsonl"
             test = root / "test.jsonl"
-            train.write_text('{"prompt":"train A","response":"answer"}\\n', encoding="utf-8")
-            validation.write_text('{"prompt":"validation A","response":"answer"}\\n', encoding="utf-8")
+            train.write_text('{"prompt":"train A","response":"answer"}\n', encoding="utf-8")
+            validation.write_text('{"prompt":"validation A","response":"answer"}\n', encoding="utf-8")
             test.write_text("".join(
-                json.dumps({"prompt": f"test {i}", "response": "answer"}) + "\\n"
+                json.dumps({"prompt": f"test {i}", "response": "answer"}) + "\n"
                 for i in range(10)
             ), encoding="utf-8")
             result = assert_final_test_isolated(train, validation, test)
             self.assertEqual(result["final_test_prompts"], 10)
             self.assertEqual(result["train_overlap"], 0)
             self.assertEqual(result["validation_overlap"], 0)
-            test.write_text('{"prompt":"validation A","response":"answer"}\\n', encoding="utf-8")
+            test.write_text('{"prompt":"validation A","response":"answer"}\n', encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "overlap checkpoint-selection validation"):
                 assert_final_test_isolated(train, validation, test)
 
     def test_final_test_checkpoint_requires_validated_matching_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:
             validation = Path(directory) / "validation.jsonl"
-            validation.write_text('{"prompt":"validation","response":"answer"}\\n', encoding="utf-8")
+            validation.write_text('{"prompt":"validation","response":"answer"}\n', encoding="utf-8")
             metadata = {
                 "checkpoint_status": "EXPERT_ADAPTER_TRAINED_VALIDATED",
                 "steps_completed": 10,
