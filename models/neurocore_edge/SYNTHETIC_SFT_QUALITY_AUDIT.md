@@ -153,6 +153,17 @@ Expected outcome is one real CPU forward/backward pass on the shortest retained 
 - These 24 rows are used for validation-based checkpoint selection and are not an independent final test set. Repeated selection against them can overfit to validation. Create a separate, untouched test set and obtain human review before claiming generalization or authorizing another optimizer run.
 - The new examples have passed automated schema, duplication, prompt-separation and pattern checks. Their factual accuracy, Hindi quality, rights and privacy still require human review. This update does not expand training approval or authorize a new training run.
 
+## Expert 16 read-only final-test evaluator wiring — 2026-12-01
+
+- Added an explicit `--test-data` mode to `evaluate_dhir2b_expert.py`. It requires a trained checkpoint, the exact checkpoint-selection validation file, and the training file.
+- Before model loading/evaluation, the evaluator checks that each split has unique prompts and that final-test prompts have zero exact prompt overlap with both training and checkpoint-selection validation; the final-test split must contain at least 10 prompts.
+- Before final-test inference, the checkpoint must carry `EXPERT_ADAPTER_TRAINED_VALIDATED` status and validation metadata whose validation-file SHA-256 matches the supplied selection-validation file. The selected step must match the checkpoint step, and validation loss/count metadata must be present.
+- The final-test evaluator is read-only: no optimizer is created, no training occurs, and evaluation asserts Expert 16 adapter parameters remain unchanged. Aggregate per-row losses/token counts are reported without prompt/reference text.
+- The manual-only Expert 16 research workflow now evaluates the best validation-selected checkpoint (not the last-step checkpoint) and then evaluates the independent 20-row final-test split. It retains metrics/provenance reports only and deletes model/adapter weights at job end.
+- Canonical CI run `46628391309` passed all 31 steps, including evaluator isolation and selected-checkpoint provenance tests. The preceding run `46628327560` failed on a test-fixture newline issue; the fixture was corrected and the subsequent run passed.
+- No training workflow was dispatched and no optimizer step was run for this wiring change. The final-test evaluation has not yet run on a trained adapter; it will occur only during a future manually dispatched, separately authorized training workflow.
+- Automated disjointness checks do not establish reference-answer factual accuracy. Human review of all 20 final-test answers remains outstanding, and the final-test split must not be used for tuning or checkpoint selection.
+
 ## Expert 16 independent final-test split — 2026-12-01
 
 - Added a separate 20-row final-test JSONL at `synthetic_sft/expert16_self_correction_test.jsonl`. Its prompts are disjoint from both the 20-row training split and the 24-row validation/checkpoint-selection split.
