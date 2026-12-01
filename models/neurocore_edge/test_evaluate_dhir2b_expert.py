@@ -1,4 +1,5 @@
 import tempfile
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -14,10 +15,53 @@ from evaluate_dhir2b_expert import (
     completion_loss,
     evaluate,
     load_trained_expert,
+    assert_final_test_isolated,
+    validate_final_test_checkpoint,
 )
 
 
 class HeldoutEvaluatorTests(unittest.TestCase):
+    def test_final_test_split_must_be_disjoint_and_unique(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            train = root / "train.jsonl"
+            validation = root / "validation.jsonl"
+            test = root / "test.jsonl"
+            train.write_text('{"prompt":"train A","response":"answer"}\\n', encoding="utf-8")
+            validation.write_text('{"prompt":"validation A","response":"answer"}\\n', encoding="utf-8")
+            test.write_text("".join(
+                json.dumps({"prompt": f"test {i}", "response": "answer"}) + "\\n"
+                for i in range(10)
+            ), encoding="utf-8")
+            result = assert_final_test_isolated(train, validation, test)
+            self.assertEqual(result["final_test_prompts"], 10)
+            self.assertEqual(result["train_overlap"], 0)
+            self.assertEqual(result["validation_overlap"], 0)
+            test.write_text('{"prompt":"validation A","response":"answer"}\\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "overlap checkpoint-selection validation"):
+                assert_final_test_isolated(train, validation, test)
+
+    def test_final_test_checkpoint_requires_validated_matching_checkpoint(self):
+        with tempfile.TemporaryDirectory() as directory:
+            validation = Path(directory) / "validation.jsonl"
+            validation.write_text('{"prompt":"validation","response":"answer"}\\n', encoding="utf-8")
+            metadata = {
+                "checkpoint_status": "EXPERT_ADAPTER_TRAINED_VALIDATED",
+                "steps_completed": 10,
+                "validation_metadata": {
+                    "validation_source_sha256": __import__("hashlib").sha256(validation.read_bytes()).hexdigest(),
+                    "selected_step": 10,
+                    "validation_loss": 1.2,
+                    "validation_rows": 24,
+                    "validation_targets": 100,
+                },
+            }
+            checked = validate_final_test_checkpoint(metadata, validation)
+            self.assertEqual(checked["selected_step"], 10)
+            metadata["validation_metadata"]["validation_source_sha256"] = "wrong"
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                validate_final_test_checkpoint(metadata, validation)
+
     def test_completion_loss_ignores_prompt_and_counts_only_assistant_targets(self):
         # Two next-token positions: first masked as prompt, second supervised.
         logits = torch.tensor([[
