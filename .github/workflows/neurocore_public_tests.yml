@@ -47,6 +47,15 @@ jobs:
         run: |
           python -m py_compile neurocore_inference.py test_neurocore_inference.py
           python -m unittest -v test_neurocore_inference
+      - name: Compile and test NeuroCore ternary conversion, CPU operator and checkpoint
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+        run: |
+          python -m py_compile neurocore_ternary.py test_neurocore_ternary.py
+          python -m unittest -v test_neurocore_ternary
       - name: Run Dhīr NeuroCore CPU adapter tests
         working-directory: models/neurocore_edge
         env:
