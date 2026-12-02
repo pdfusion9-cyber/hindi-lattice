@@ -31,7 +31,7 @@ def sha256_file(path: Path) -> str:
 def _tokens(tokenizer, prompt: str):
     lang = "hi" if any("\u0900" <= c <= "\u097f" for c in prompt) else "en"
     encoded = tokenizer.encode_with_metadata(
-        prompt, role="user", task="reasoning", language_tag=lang, return_tensors="pt"
+        prompt, role="user", language_tag=lang, return_tensors="pt"
     )
     return encoded["encoding"], encoded
 
