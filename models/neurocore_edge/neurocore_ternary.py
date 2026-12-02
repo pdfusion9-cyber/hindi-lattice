@@ -290,7 +290,7 @@ def _replace_submodule(root: nn.Module, dotted_path: str, replacement: nn.Module
         setattr(parent, name, replacement)
 
 
-def _target_linear_paths(backbone: nn.Module) -> tuple[str, list[tuple[str, nn.Linear]]]:
+def _target_linear_paths(backbone: nn.Module, allow_ternary: bool = False) -> tuple[str, list[tuple[str, nn.Module]]]:
     layers_path, layers = _find_decoder_layers(backbone)
     if len(layers) != 28:
         raise ValueError(f"expected 28 Dhīr decoder layers, found {len(layers)}")
@@ -305,8 +305,9 @@ def _target_linear_paths(backbone: nn.Module) -> tuple[str, list[tuple[str, nn.L
                 module = layer.get_submodule(suffix)
             except (AttributeError, KeyError):
                 raise ValueError(f"missing required Dhīr linear projection: layer {layer_index} {suffix}")
-            if not isinstance(module, nn.Linear):
-                raise TypeError(f"Dhīr projection is not nn.Linear: layer {layer_index} {suffix}")
+            allowed = (nn.Linear, NeuroCoreTernaryLinear) if allow_ternary else (nn.Linear,)
+            if not isinstance(module, allowed):
+                raise TypeError(f"Dhīr projection has unsupported type: layer {layer_index} {suffix}")
             full_path = f"{layers_path}.{layer_index}.{suffix}"
             targets.append((full_path, module))
     if len(targets) != 28 * len(EXPECTED_DHIR_PROJECTIONS):
@@ -365,7 +366,7 @@ def save_ternary_checkpoint(
     """Write a complete ternary backbone state plus manifest and optional tokenizer."""
     if not source_model_id or len(source_revision) != 40:
         raise ValueError("source model id and immutable 40-character revision are required")
-    _, targets = _target_linear_paths(backbone)
+    _, targets = _target_linear_paths(backbone, allow_ternary=True)
     non_ternary = [path for path, module in targets if not isinstance(module, NeuroCoreTernaryLinear)]
     if non_ternary:
         raise ValueError("backbone still has unconverted Dhīr projections; convert before saving")
@@ -490,7 +491,7 @@ def load_ternary_checkpoint(
     if not state_path.is_file() or _file_sha256(state_path) != manifest.get("state_sha256"):
         raise ValueError("ternary checkpoint state file is missing or has a SHA-256 mismatch")
 
-    _, targets = _target_linear_paths(backbone)
+    _, targets = _target_linear_paths(backbone, allow_ternary=True)
     entry_by_path = {item["module_path"]: item for item in manifest.get("converted_modules", [])}
     target_paths = {path for path, _ in targets}
     if set(entry_by_path) != target_paths:
