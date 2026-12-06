@@ -230,6 +230,9 @@ class PackedTernaryLinear(nn.Module):
         self.out_features = packed_weight.rows
         self.output_dtype = output_dtype
         self.output_chunk_rows = int(output_chunk_rows)
+        # Runtime-only cache: never registered as a buffer or serialized.
+        self._cache_dense_weights = False
+        self._cached_weight: torch.Tensor | None = None
         if bias is None:
             self.register_buffer("bias", None)
         else:
@@ -240,8 +243,28 @@ class PackedTernaryLinear(nn.Module):
         packed = PackedTernaryWeight.from_tensor(module.weight, **kwargs)
         return cls(packed, module.bias, module.weight.dtype)
 
+    def enable_dense_cache(self, enabled: bool = True) -> None:
+        """Enable/disable a runtime-only dense weight cache for repeated CPU inference.
+
+        The cache trades RAM for speed, is not part of state_dict/checkpoints, and is
+        rebuilt lazily in the input dtype/device on first use.
+        """
+        self._cache_dense_weights = bool(enabled)
+        if not self._cache_dense_weights:
+            self._cached_weight = None
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """Compute in bounded output chunks; never materialize the full dense matrix."""
+        """Compute in streaming mode, or reuse a runtime-only dense weight cache."""
+        if self._cache_dense_weights:
+            cached = self._cached_weight
+            if (cached is None or cached.dtype != x.dtype or cached.device != x.device):
+                cached = self.packed_weight.unpack(dtype=x.dtype, device=x.device)
+                self._cached_weight = cached
+            bias = None if self.bias is None else self.bias.to(
+                device=x.device, dtype=x.dtype
+            )
+            return F.linear(x, cached, bias)
+
         outputs = []
         for row_start in range(0, self.out_features, self.output_chunk_rows):
             row_end = min(self.out_features, row_start + self.output_chunk_rows)
