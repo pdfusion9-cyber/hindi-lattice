@@ -33,6 +33,39 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Compare vendored Dhīr sources with immutable upstream revision
+        working-directory: models/neurocore_edge
+        run: |
+          python - <<'PY'
+          import difflib, hashlib, json
+          from pathlib import Path
+          from huggingface_hub import hf_hub_download
+          model_id = "zenteiq-ai/Dhir-2B"
+          revision = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
+          vendor = Path("dhir_vendor")
+          for name in ("configuration_dhir.py", "modeling_dhir.py"):
+              remote = Path(hf_hub_download(model_id, filename=name, revision=revision)).read_bytes()
+              local = (vendor / name).read_bytes()
+              record = {
+                  "file": name,
+                  "upstream_sha256": hashlib.sha256(remote).hexdigest(),
+                  "vendored_sha256": hashlib.sha256(local).hexdigest(),
+                  "byte_identical": remote == local,
+                  "upstream_bytes": len(remote),
+                  "vendored_bytes": len(local),
+              }
+              print(json.dumps(record), flush=True)
+              if remote != local:
+                  diff = difflib.unified_diff(
+                      remote.decode("utf-8", "replace").splitlines(),
+                      local.decode("utf-8", "replace").splitlines(),
+                      fromfile="pinned-upstream/" + name,
+                      tofile="repository-vendor/" + name,
+                      n=2,
+                  )
+                  print("\\n".join(list(diff)[:160]), flush=True)
+          PY
       - name: Compile and run no-Experts architecture and ternary structural tests
         working-directory: models/neurocore_edge
         run: |
