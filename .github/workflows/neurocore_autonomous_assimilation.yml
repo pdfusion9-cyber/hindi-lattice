@@ -1,0 +1,38 @@
+name: NeuroCore Autonomous Model Assimilation Tests
+
+on:
+  push:
+    branches: [feat/neurocore-autonomous-assimilation-20261206]
+    paths:
+      - 'models/neurocore_edge/neurocore_model_assimilator.py'
+      - 'models/neurocore_edge/inspect_open_model.py'
+      - 'models/neurocore_edge/test_neurocore_model_assimilator.py'
+      - '.github/workflows/neurocore_autonomous_assimilation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-align-expand:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-autonomous-assimilation-20261206
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU PyTorch
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+      - name: Run safe model assimilation tests
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile neurocore_model_assimilator.py inspect_open_model.py test_neurocore_model_assimilator.py
+          python -m unittest -v test_neurocore_model_assimilator.py
