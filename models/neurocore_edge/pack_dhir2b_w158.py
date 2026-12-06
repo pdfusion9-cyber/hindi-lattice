@@ -46,7 +46,7 @@ def _cosine_and_top1(a: torch.Tensor, b: torch.Tensor):
 
 def _normalise_answer(value: str) -> str:
     import re
-    return " ".join(re.sub(r"[^\\w\\s]+", " ", value.casefold()).split())
+    return " ".join(re.sub(r"[^\w\s]+", " ", value.casefold()).split())
 
 
 def _matches_expected(value: str, aliases: list[str]) -> bool:
