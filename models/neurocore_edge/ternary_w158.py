@@ -366,7 +366,7 @@ def save_ternary_checkpoint(model: nn.Module, tokenizer: Any, output_dir: str | 
     tokenizer.save_pretrained(str(tokenizer_dir))
     config = model.backbone.config.to_dict()
     facts = getattr(model, "facts", {})
-    from dhir2b_neurocore import REVIEWED_UPSTREAM_SHA256
+    from dhir2b_neurocore import ARCHITECTURE_VERSION, REVIEWED_UPSTREAM_SHA256
     source_root = Path(__file__).resolve().parent / "dhir_vendor"
     observed_source_hashes = {}
     for filename, expected in REVIEWED_UPSTREAM_SHA256.items():
@@ -376,14 +376,15 @@ def save_ternary_checkpoint(model: nn.Module, tokenizer: Any, output_dir: str | 
         observed_source_hashes[filename] = expected
     manifest = {
         "format": PACK_FORMAT,
-        "architecture_version": "0.4.0-dhir2b-adapters-ternary",
+        "architecture_version": ARCHITECTURE_VERSION,
         "base_model_id": model.base_model_id,
         "base_revision": model.base_revision,
         "dhir_config": config,
         "source_facts": facts,
-        "num_experts": int(model.num_experts),
-        "adapter_rank": int(model.rank),
-        "experts_per_token": int(model.adapter_layers[0].top_k),
+        "runtime": "direct_pretrained_transformer",
+        "experts": False,
+        "router": False,
+        "additional_training_required_for_inference": False,
         "module_specs": packing_report["module_specs"],
         "packing_report": {k: v for k, v in packing_report.items() if k != "module_specs"},
         "model_state_sha256": _sha256_file(state_path),
@@ -405,7 +406,7 @@ def load_ternary_checkpoint(directory: str | Path):
         raise ValueError("packed model state SHA-256 mismatch")
     from dhir_vendor.configuration_dhir import DhirConfig
     from dhir_vendor.modeling_dhir import DhirForCausalLM
-    from dhir2b_neurocore import Dhir2BNeuroCore, REVIEWED_UPSTREAM_SHA256
+    from dhir2b_neurocore import Dhir2BNeuroCore, REVIEWED_UPSTREAM_SHA256, ARCHITECTURE_VERSION
     from neurocore_tokenizer import NeuroCoreTokenizer, REVIEWED_DHIR2B_TOKENIZER_FILES_SHA256
 
     expected_source_hashes = dict(REVIEWED_UPSTREAM_SHA256)
@@ -421,11 +422,10 @@ def load_ternary_checkpoint(directory: str | Path):
     with torch.device("meta"):
         backbone = DhirForCausalLM(config)
     replace_backbone_with_empty_packed(backbone, manifest["module_specs"])
+    if manifest.get("architecture_version") != ARCHITECTURE_VERSION:
+        raise ValueError("ternary checkpoint architecture version mismatch")
     model = Dhir2BNeuroCore(
         backbone, manifest["base_model_id"], manifest["base_revision"],
-        num_experts=int(manifest["num_experts"]),
-        top_k=int(manifest["experts_per_token"]),
-        rank=int(manifest["adapter_rank"]),
         source_facts=manifest.get("source_facts"),
     )
     state = torch.load(state_path, map_location="cpu", weights_only=True)
