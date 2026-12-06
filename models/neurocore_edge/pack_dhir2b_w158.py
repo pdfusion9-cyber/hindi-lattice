@@ -72,7 +72,7 @@ def _run_inference(model, tokenizer, prompts, max_new_tokens):
         with torch.inference_mode():
             output = model(
                 input_ids=inputs["input_ids"], attention_mask=inputs.get("attention_mask"),
-                use_cache=False, expert_id=11,
+                use_cache=False,
             )
         forward_seconds = max(time.perf_counter() - start, 1e-9)
         logits = output.logits.detach().cpu()
@@ -82,32 +82,23 @@ def _run_inference(model, tokenizer, prompts, max_new_tokens):
 
         start = time.perf_counter()
         with torch.inference_mode():
-            fixed = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False, expert_id=11)
-        fixed_seconds = max(time.perf_counter() - start, 1e-9)
+            generated = model.generate(
+                **inputs, max_new_tokens=max_new_tokens, do_sample=False
+            )
+        generation_seconds = max(time.perf_counter() - start, 1e-9)
         prompt_len = int(inputs["input_ids"].shape[-1])
-        fixed_new = fixed[0, prompt_len:]
-
-        start = time.perf_counter()
-        with torch.inference_mode():
-            automatic = model.generate(**inputs, max_new_tokens=max_new_tokens, do_sample=False)
-        top2_seconds = max(time.perf_counter() - start, 1e-9)
-        top2_new = automatic[0, prompt_len:]
-        if fixed_new.numel() < 1 or top2_new.numel() < 1:
+        new_tokens = generated[0, prompt_len:]
+        if new_tokens.numel() < 1:
             raise RuntimeError(f"generation returned no tokens for {name}")
         reports.append({
             "case": name,
             "prompt_tokens": prompt_len,
             "metadata_token_ids_unchanged": bool(metadata["token_ids_unchanged"]),
-            "metadata_suggested_expert_id": metadata["control_metadata"].get("suggested_expert_id"),
-            "fixed_expert_id": 11,
             "finite_logits": True,
             "forward_seconds": round(forward_seconds, 4),
-            "fixed_expert_generated_tokens": int(fixed_new.numel()),
-            "fixed_expert_seconds": round(fixed_seconds, 4),
-            "fixed_expert_text": tokenizer.decode(fixed_new, skip_special_tokens=True),
-            "top2_generated_tokens": int(top2_new.numel()),
-            "top2_seconds": round(top2_seconds, 4),
-            "top2_text": tokenizer.decode(top2_new, skip_special_tokens=True),
+            "generated_tokens": int(new_tokens.numel()),
+            "generation_seconds": round(generation_seconds, 4),
+            "generated_text": tokenizer.decode(new_tokens, skip_special_tokens=True),
         })
     return reports, logits_for_roundtrip
 
@@ -133,7 +124,7 @@ def main():
 
     started = time.perf_counter()
     model, tokenizer, loading_info = Dhir2BNeuroCore.import_pretrained(
-        model_id=MODEL_ID, revision=REVISION, rank=8, dtype=dtype
+        model_id=MODEL_ID, revision=REVISION, dtype=dtype
     )
     loading_problems = {
         key: loading_info.get(key, [])
@@ -190,7 +181,7 @@ def main():
         with torch.inference_mode():
             packed = model(
                 input_ids=inputs["input_ids"], attention_mask=inputs.get("attention_mask"),
-                use_cache=False, expert_id=11,
+                use_cache=False,
             ).logits.detach().cpu()
         cosine, top1, rmse = _cosine_and_top1(baseline[name], packed)
         fidelity.append({
@@ -198,7 +189,7 @@ def main():
             "cosine_similarity_to_bf16_dhir": cosine,
             "top1_token_agreement_to_bf16_dhir": top1,
             "logits_rmse": rmse,
-            "comparison": "BF16 Dhīr forward_base vs ternary NeuroCore fixed expert 11",
+            "comparison": "BF16 Dhīr baseline vs ternary direct NeuroCore",
         })
 
     inference_reports, packed_logits = _run_inference(model, tokenizer, prompts, args.max_new_tokens)
@@ -210,24 +201,22 @@ def main():
             "case": case,
             "accepted_answers": aliases,
             "bf16_baseline_correct": _matches_expected(baseline_generation[case], aliases),
-            "ternary_fixed_expert_11_correct": _matches_expected(item["fixed_expert_text"], aliases),
-            "ternary_top2_correct": _matches_expected(item["top2_text"], aliases),
+            "ternary_direct_neurocore_correct": _matches_expected(item["generated_text"], aliases),
             "bf16_baseline_text": baseline_generation[case],
-            "ternary_fixed_expert_11_text": item["fixed_expert_text"],
-            "ternary_top2_text": item["top2_text"],
-            "fixed_expert_output_exactly_matches_bf16": (
-                _normalise_answer(item["fixed_expert_text"]) ==
+            "ternary_direct_neurocore_text": item["generated_text"],
+            "output_exactly_matches_bf16": (
+                _normalise_answer(item["generated_text"]) ==
                 _normalise_answer(baseline_generation[case])
             ),
         })
     def accuracy_summary(key):
         correct = sum(bool(item[key]) for item in qa_cases)
-        return {"correct": correct, "total": len(qa_cases), "percent": round(100.0 * correct / max(1, len(qa_cases)), 2)}
+        return {"correct": correct, "total": len(qa_cases),
+                "percent": round(100.0 * correct / max(1, len(qa_cases)), 2)}
     qa_summary = {
         "benchmark": "4-item deterministic QA smoke test; not a general capability score",
         "bf16_baseline": accuracy_summary("bf16_baseline_correct"),
-        "ternary_fixed_expert_11": accuracy_summary("ternary_fixed_expert_11_correct"),
-        "ternary_top2": accuracy_summary("ternary_top2_correct"),
+        "ternary_direct_neurocore": accuracy_summary("ternary_direct_neurocore_correct"),
         "cases": qa_cases,
     }
     print("PRE-CHECKPOINT GENERATION AND QA METRICS")
@@ -242,19 +231,18 @@ def main():
         "status": "DHIR2B_NEUROCORE_W158_CPU_INFERENCE_PASS",
         "base_model_id": MODEL_ID,
         "base_revision": REVISION,
-        "architecture_version": "0.4.0-dhir2b-adapters-ternary",
+        "architecture_version": "0.5.0-dhir-native-noexperts-ternary",
         "device": "cpu",
         "gpu_used": False,
         "source_weight_loading_clean": True,
         "source_dtype": str(next(model.backbone.parameters()).dtype),
         "tokenizer_vocab_size": len(tokenizer),
         "tokenizer_ids_unchanged": True,
-        "num_decoder_layers": len(model.adapter_layers),
-        "num_neurocore_experts": model.num_experts,
-        "experts_per_token": model.adapter_layers[0].top_k,
-        "adapter_rank": model.rank,
-        "adapters_trained": False,
-        "router_quality_status": "UNTRAINED_NOT_QUALITY_VALIDATED",
+        "num_decoder_layers": model.num_decoder_layers,
+        "num_neurocore_experts": 0,
+        "experts_enabled": False,
+        "router_enabled": False,
+        "additional_training_required_for_inference": False,
         "packing": {k: v for k, v in packing_report.items() if k != "module_specs"},
         "packing_execution_boundary": {
             "checkpoint_storage": "five base-3 trits per uint8 plus FP16 per-row-group scales",
@@ -288,7 +276,7 @@ def main():
         with torch.inference_mode():
             after = loaded(
                 input_ids=inputs["input_ids"], attention_mask=inputs.get("attention_mask"),
-                use_cache=False, expert_id=11,
+                use_cache=False,
             ).logits.detach().cpu()
         exact = torch.equal(packed_logits[name], after)
         roundtrip.append({
@@ -302,13 +290,13 @@ def main():
         generated = loaded.generate(**inputs, max_new_tokens=args.max_new_tokens, do_sample=False)
     new_tokens = generated[0, inputs["input_ids"].shape[-1]:]
     if new_tokens.numel() < 1:
-        raise RuntimeError("reloaded packed checkpoint failed Top-2 generation")
+        raise RuntimeError("reloaded packed checkpoint failed direct generation")
 
     report["checkpoint_roundtrip"] = {
         "status": "PASS",
         "logits": roundtrip,
-        "top2_generation_tokens": int(new_tokens.numel()),
-        "top2_generation_text": loaded_tokenizer.decode(new_tokens, skip_special_tokens=True),
+        "direct_generation_tokens": int(new_tokens.numel()),
+        "direct_generation_text": loaded_tokenizer.decode(new_tokens, skip_special_tokens=True),
         "manifest_format": loaded_manifest["format"],
     }
     report["runtime_dense_compute_cache_bytes_after_reload_inference"] = _runtime_cache_bytes(loaded)
@@ -317,11 +305,10 @@ def main():
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
     assert report["tokenizer_vocab_size"] == 131072
-    assert report["num_decoder_layers"] == 28 and report["num_neurocore_experts"] == 20
+    assert report["num_decoder_layers"] == 28 and report["num_neurocore_experts"] == 0
     assert all(x["logits_finite"] for x in fidelity)
     assert all(x["logits_exact_after_reload"] for x in roundtrip)
-    assert all(x["fixed_expert_generated_tokens"] > 0 and x["top2_generated_tokens"] > 0
-               for x in inference_reports)
+    assert all(x["generated_tokens"] > 0 for x in inference_reports)
 
 
 if __name__ == "__main__":
