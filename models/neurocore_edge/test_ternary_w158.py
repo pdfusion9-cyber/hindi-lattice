@@ -62,15 +62,28 @@ class TernaryPackingTests(unittest.TestCase):
         self.assertGreater(packed.effective_bits_per_weight, 1.58)
         self.assertLess(packed.effective_bits_per_weight, 1.8)
 
-    def test_packed_linear_finite_cache_is_nonpersistent(self):
+    def test_packed_linear_streaming_matches_full_unpack_reference(self):
         source = nn.Linear(512, 37, bias=False).to(dtype=torch.bfloat16)
         packed = PackedTernaryLinear.from_linear(source, group_size=256)
         x = torch.randn(2, 5, 512, dtype=torch.bfloat16)
         out = packed(x)
         self.assertEqual(tuple(out.shape), (2, 5, 37))
         self.assertTrue(torch.isfinite(out).all())
-        self.assertIsNotNone(packed._cached_weight)
+        self.assertFalse(hasattr(packed, "_cached_weight"))
         self.assertNotIn("_cached_weight", packed.state_dict())
+        reference_weight = packed.packed_weight.unpack(dtype=x.dtype, device=x.device)
+        reference = torch.nn.functional.linear(x, reference_weight)
+        self.assertTrue(torch.allclose(out, reference, atol=1e-2, rtol=1e-2))
+
+    def test_unpack_rows_matches_full_unpack(self):
+        source = torch.randn(29, 513)
+        packed = PackedTernaryWeight.from_tensor(source, group_size=256, row_chunk=5)
+        full = packed.unpack(dtype=torch.float32)
+        chunked = torch.cat([
+            packed.unpack_rows(start, min(29, start + 7), dtype=torch.float32)
+            for start in range(0, 29, 7)
+        ], dim=0)
+        self.assertTrue(torch.equal(full, chunked))
 
     def test_packed_embedding_row_lookup(self):
         source = nn.Embedding(64, 32)
