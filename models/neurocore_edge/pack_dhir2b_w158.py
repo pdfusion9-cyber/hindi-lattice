@@ -55,12 +55,14 @@ def _matches_expected(value: str, aliases: list[str]) -> bool:
 
 
 def _runtime_cache_bytes(model) -> int:
+    """Return dense weight-cache bytes; chunked kernels should keep this at zero."""
     total, seen = 0, set()
     for module in model.backbone.modules():
-        if isinstance(module, PackedTernaryLinear) and module._cached_weight is not None:
-            if id(module._cached_weight) not in seen:
-                seen.add(id(module._cached_weight))
-                total += module._cached_weight.numel() * module._cached_weight.element_size()
+        cached = getattr(module, "_cached_weight", None)
+        if isinstance(module, PackedTernaryLinear) and cached is not None:
+            if id(cached) not in seen:
+                seen.add(id(cached))
+                total += cached.numel() * cached.element_size()
     return total
 
 
