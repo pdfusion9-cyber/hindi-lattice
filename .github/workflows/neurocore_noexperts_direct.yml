@@ -18,10 +18,13 @@ permissions:
 jobs:
   noexperts-structural:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 330
     env:
       OMP_NUM_THREADS: '2'
-      MKL_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '4'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_ENABLE_HF_TRANSFER: '0'
+      TOKENIZERS_PARALLELISM: 'false'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,3 +74,56 @@ jobs:
         run: |
           python -m py_compile dhir2b_neurocore.py ternary_w158.py pack_dhir2b_w158.py test_dhir2b_neurocore.py test_ternary_w158.py
           python -m unittest -v test_dhir2b_neurocore.py test_ternary_w158.py
+      - name: Import real Dhīr-2B, ternary-pack direct NeuroCore, and test CPU inference
+        working-directory: models/neurocore_edge
+        run: |
+          python pack_dhir2b_w158.py \
+            --output-dir /tmp/neurocore-noexperts-w158 \
+            --dtype bfloat16 \
+            --group-size 256 \
+            --threshold-factor 0.70 \
+            --row-chunk 256 \
+            --max-new-tokens 6 \
+            --cpu-threads 4
+      - name: Verify no-Experts checkpoint and quality report
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("/tmp/neurocore-noexperts-w158")
+          report = json.loads((root / "ternary_inference_report.json").read_text())
+          manifest = json.loads((root / "manifest.json").read_text())
+          assert report["status"] == "DHIR2B_NEUROCORE_W158_CPU_INFERENCE_PASS"
+          assert report["source_weight_loading_clean"] is True
+          assert report["tokenizer_vocab_size"] == 131072
+          assert report["num_decoder_layers"] == 28
+          assert report["num_neurocore_experts"] == 0
+          assert report["experts_enabled"] is False and report["router_enabled"] is False
+          assert report["packing"]["matrix_parameters_unique"] > 0
+          assert report["packing"]["effective_bits_per_matrix_weight"] < 2.0
+          assert report["packing_execution_boundary"]["native_ternary_integer_gemm"] is False
+          assert all(x["logits_finite"] for x in report["logit_fidelity"])
+          assert all(x["generated_tokens"] > 0 for x in report["inference"])
+          assert report["checkpoint_roundtrip"]["status"] == "PASS"
+          assert all(x["logits_exact_after_reload"] for x in report["checkpoint_roundtrip"]["logits"])
+          assert manifest["format"] == "neurocore-w158-trit5-v1"
+          assert manifest["experts"] is False and manifest["router"] is False
+          assert (root / "model_state.pt").is_file()
+          assert (root / "tokenizer").is_dir()
+          print(json.dumps({
+              "status": report["status"],
+              "no_experts": True,
+              "qa_smoke_test": report["qa_smoke_test"],
+              "logit_fidelity": report["logit_fidelity"],
+              "checkpoint_roundtrip": report["checkpoint_roundtrip"],
+              "packing": report["packing"],
+              "checkpoint_total_bytes": report["checkpoint_total_bytes"],
+          }, ensure_ascii=False, indent=2))
+          PY
+      - name: Upload verified packed NeuroCore checkpoint and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-noexperts-dhir2b-w158
+          path: /tmp/neurocore-noexperts-w158/
+          if-no-files-found: error
+          retention-days: 14
