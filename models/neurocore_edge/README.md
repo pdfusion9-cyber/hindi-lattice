@@ -1,31 +1,40 @@
-# NeuroCore-Edge v0.3.2 — canonical reference source
+# NeuroCore — direct pretrained runtime (No-Experts)
 
-**State: untrained architecture/reference implementation. No trained checkpoint exists. Training, dataset approval, continuous training and quantization remain disabled.**
+**Design target:** use an imported, architecture-compatible pretrained transformer directly as NeuroCore's inference backbone. There is no Expert bank, no Top-2 router, and no Expert-training stage.
 
-## Canonical architecture contract
+## Runtime contract
 
-- 3,074,921,472 unique parameters, verified by PyTorch meta-device counting in GitHub Actions run #124 (shared: 225,088,512; experts: 2,849,832,960), with tied embedding/output weights counted once.
-- 20 distinct sparse experts per unique block; normal inference/training routes Top-2.
-- Sandwich execution: 2 prelude + 4 unique core blocks repeated 5 times + 2 coda = 24 effective operations over 8 unique parameterized blocks.
-- RoPE grouped-query causal attention (16 query heads / 4 KV heads), sliding-window mask, recurrent reference memory cell, gated ReLU-squared expert MLPs.
+- The Dhīr-compatible pretrained transformer is the model used for inference; this wrapper adds only provenance, validation, tokenizer handling and checkpoint management.
+- Imported pretrained weights are frozen for the no-training inference path.
+- No adapter modules, Expert modules, routing hooks or Expert checkpoint are created.
+- `forward()` and `generate()` delegate directly to the imported pretrained backbone.
+- Inference is available immediately after a complete compatible checkpoint is loaded. This is not a claim that the model has learned capabilities beyond its pretrained weights.
+- Direct tensor transfer is permitted only when architecture, tensor names/shapes, tensor semantics, tied weights and vocabulary IDs are verified. Similar hidden sizes alone are not sufficient.
+- For different architectures or tokenizers, the safe route is teacher-sequence distillation or a separately validated architecture conversion. That route requires training/calibration and is not a zero-training direct transplant.
 
-## Training pipeline contract
+## Vocabulary assimilation
 
-- Shared stage trains shared backbone while expert tensors are frozen.
-- Expert stage starts from the exact completed shared checkpoint and trains only one selected expert ID across all unique blocks.
-- Checkpoints must preserve model, optimizer, scheduler, RNG and data cursor state and reject mismatched config/tokenizer/dataset/base fingerprints.
-- Strict merge requires exactly one completed shard for every expert ID 0–19 and exact tensor keys/shapes/dtypes/finiteness.
-- Held-out evaluation reports Hindi and English next-token Top-1 accuracy, NLL and perplexity separately.
+- Preserve existing NeuroCore token IDs and embedding rows.
+- Match exact token strings and unique Unicode-normalized equivalents.
+- Add reviewed lexical tokens only before weight packing.
+- Initialize new input/output rows from a validated embedding projection or the existing NeuroCore subword decomposition.
+- New token rows are not automatically semantically calibrated. They require distillation/training or an explicit quality validation gate before release.
 
-## Fail-closed gates
+## Ternary packing contract
 
-- config.json keeps training disabled; explicit CLI opt-in alone does not approve data.
-- Dataset approval manifest defaults every dataset to pending and has empty exact-SHA approval lists for tokenized corpora and tokenizer.
-- Tokenizer construction requires exact source-dataset revisions/splits and explicit commercial-training, redistribution, PII, consent, schema and split approvals; generated tokenizer SHA-256 must then be approved before model training.
-- Training must reject any tokenized corpus or tokenizer whose exact SHA-256 is not uniquely approved for its stage/expert.
-- CI never launches training. CPU preflight is not evidence of 3B training capacity.
-- Quantization and mobile export remain disabled until packing kernels, calibration, parity, memory, latency, energy and thermal tests pass.
+- W1.58 storage uses five base-3 trits per byte (1.6 raw bits per weight) plus group scales.
+- This is not exactly 1.5 bits per weight.
+- The portable runtime currently dequantizes packed matrices into a dense compute cache; it is not a native ternary CPU GEMM.
+- Lossy ternary quantization cannot guarantee zero reconstruction error. Exact reconstruction requires residual/full-precision data, which reduces compression.
+- A packed checkpoint may be promoted to the default runtime only after held-out quality, logits/generation parity, save/reload, tokenizer and CPU-memory tests pass. Otherwise retain the BF16 source checkpoint as the production fallback.
 
-## Evidence boundary
+## Model intake safety
 
-A successful syntax check, tiny CPU test or meta-device parameter count is architecture/test evidence only. It is not evidence of convergence, language accuracy, trained checkpoints or mobile readiness.
+- Inspect local config/tokenizer/index metadata without executing remote model code.
+- Accept safetensors shards; do not load untrusted pickle-based `.bin` weights.
+- Hash and pin model source, config, tokenizer and weight shards.
+- Fail closed on unknown architecture, unsupported tensor layouts, missing/mismatched keys, vocabulary mismatch or unreviewed remote code.
+
+## Current evidence boundary
+
+A passing unit test proves only the tested helper or wrapper behavior. It does not prove full-model direct transfer, successful ternary checkpoint save/reload, zero-loss compression, or general language accuracy. The Dhīr vendor-source hash mismatch remains a release blocker until exact source provenance is verified.
