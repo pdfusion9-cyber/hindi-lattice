@@ -38,3 +38,6 @@
 ## Current evidence boundary
 
 A passing unit test proves only the tested helper or wrapper behavior. It does not prove full-model direct transfer, successful ternary checkpoint save/reload, zero-loss compression, or general language accuracy. The Dhīr vendor-source hash mismatch remains a release blocker until exact source provenance is verified.
+
+
+**Active implementation branch:** `feat/neurocore-noexperts-direct-pretrained-20261206`. Its runtime wrapper and checkpoint format are being validated independently from the earlier Expert-based branch.
