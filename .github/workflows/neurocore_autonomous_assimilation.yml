@@ -40,4 +40,4 @@ jobs:
         working-directory: models/neurocore_edge
         run: |
           python -m py_compile neurocore_model_assimilator.py inspect_open_model.py test_neurocore_model_assimilator.py
-          python -m unittest -v test_neurocore_model_assimilator.py
+          python -m unittest -v test_neurocore_model_assimilator.py test_open_model_ingestion.py test_teacher_weight_assimilation.py
