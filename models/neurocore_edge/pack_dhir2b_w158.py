@@ -49,9 +49,18 @@ def _normalise_answer(value: str) -> str:
     return " ".join(re.sub(r"[^\w\s]+", " ", value.casefold()).split())
 
 
-def _matches_expected(value: str, aliases: list[str]) -> bool:
+def _contains_expected(value: str, aliases: list[str]) -> bool:
+    """Legacy lenient diagnostic: any accepted alias appears somewhere in output."""
     normalised = _normalise_answer(value)
     return any(_normalise_answer(alias) in normalised for alias in aliases)
+
+
+def _matches_expected(value: str, aliases: list[str]) -> bool:
+    """Strict QA: the complete normalized output must equal an accepted answer."""
+    normalised = _normalise_answer(value)
+    return bool(normalised) and normalised in {
+        _normalise_answer(alias) for alias in aliases
+    }
 
 
 def _runtime_cache_bytes(model) -> int:
@@ -114,6 +123,10 @@ def main():
     parser.add_argument("--row-chunk", type=int, default=256)
     parser.add_argument("--max-new-tokens", type=int, default=6)
     parser.add_argument("--cpu-threads", type=int, default=4)
+    parser.add_argument(
+        "--cache-dense-weights", action="store_true",
+        help="Trade RAM for faster repeated inference; cache is runtime-only and not checkpointed.",
+    )
     args = parser.parse_args()
 
     torch.set_num_threads(args.cpu_threads)
@@ -149,7 +162,7 @@ def main():
         "hindi_arithmetic": ["23"],
         "hindi_capital": ["नई दिल्ली", "दिल्ली", "new delhi"],
         "english_arithmetic": ["56"],
-        "english_photosynthesis_fact": ["carbon dioxide", "co2"],
+        "english_photosynthesis_fact": ["carbon dioxide", "co2", "carbon dioxide co2"],
     }
     baseline = {}
     baseline_generation = {}
@@ -176,6 +189,11 @@ def main():
     )
     if packing_report["unique_matrices"] < 1 or packing_report["matrix_parameters_unique"] < 1:
         raise RuntimeError("no Dhīr backbone matrices were ternary-packed")
+
+    if args.cache_dense_weights:
+        for module in model.backbone.modules():
+            if isinstance(module, PackedTernaryLinear):
+                module.enable_dense_cache(True)
 
     fidelity = []
     for name, prompt in prompts:
@@ -204,6 +222,8 @@ def main():
             "accepted_answers": aliases,
             "bf16_baseline_correct": _matches_expected(baseline_generation[case], aliases),
             "ternary_direct_neurocore_correct": _matches_expected(item["generated_text"], aliases),
+            "bf16_baseline_contains_expected": _contains_expected(baseline_generation[case], aliases),
+            "ternary_direct_neurocore_contains_expected": _contains_expected(item["generated_text"], aliases),
             "bf16_baseline_text": baseline_generation[case],
             "ternary_direct_neurocore_text": item["generated_text"],
             "output_exactly_matches_bf16": (
@@ -216,9 +236,12 @@ def main():
         return {"correct": correct, "total": len(qa_cases),
                 "percent": round(100.0 * correct / max(1, len(qa_cases)), 2)}
     qa_summary = {
-        "benchmark": "4-item deterministic QA smoke test; not a general capability score",
-        "bf16_baseline": accuracy_summary("bf16_baseline_correct"),
-        "ternary_direct_neurocore": accuracy_summary("ternary_direct_neurocore_correct"),
+        "benchmark": "4-item deterministic strict-output QA smoke test; not a general capability score",
+        "scoring": "strict exact normalized output; substring containment is reported separately as a lenient diagnostic",
+        "bf16_baseline_strict_exact": accuracy_summary("bf16_baseline_correct"),
+        "ternary_direct_neurocore_strict_exact": accuracy_summary("ternary_direct_neurocore_correct"),
+        "bf16_baseline_lenient_contains_expected": accuracy_summary("bf16_baseline_contains_expected"),
+        "ternary_direct_neurocore_lenient_contains_expected": accuracy_summary("ternary_direct_neurocore_contains_expected"),
         "cases": qa_cases,
     }
     print("PRE-CHECKPOINT GENERATION AND QA METRICS")
@@ -248,7 +271,12 @@ def main():
         "packing": {k: v for k, v in packing_report.items() if k != "module_specs"},
         "packing_execution_boundary": {
             "checkpoint_storage": "five base-3 trits per uint8 plus FP16 per-row-group scales",
-            "linear_runtime": "lazy BF16/FP32 compute cache materialized on first use",
+            "linear_runtime": (
+                "runtime-only full dense BF16/FP32 weight cache enabled"
+                if args.cache_dense_weights
+                else "streaming chunked BF16/FP32 unpack without persistent dense cache"
+            ),
+            "dense_cache_enabled": bool(args.cache_dense_weights),
             "native_ternary_integer_gemm": False,
             "note": "packed ternary checkpoint; not a fused native ternary CPU/NPU kernel",
         },
@@ -272,6 +300,10 @@ def main():
     gc.collect()
     loaded, loaded_tokenizer, loaded_manifest = load_ternary_checkpoint(out)
     loaded.eval()
+    if args.cache_dense_weights:
+        for module in loaded.backbone.modules():
+            if isinstance(module, PackedTernaryLinear):
+                module.enable_dense_cache(True)
     roundtrip = []
     for name, prompt in prompts:
         inputs, _ = _tokens(loaded_tokenizer, prompt)
