@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import pinned Dhīr-2B, ternary-pack the NeuroCore backbone, and test CPU inference."""
+"""Import pinned Dhīr-2B, ternary-pack the no-Experts NeuroCore backbone, and test CPU inference."""
 from __future__ import annotations
 
 import argparse
