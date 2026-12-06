@@ -44,6 +44,16 @@ def _cosine_and_top1(a: torch.Tensor, b: torch.Tensor):
     return cosine, top1, rmse
 
 
+def _normalise_answer(value: str) -> str:
+    import re
+    return " ".join(re.sub(r"[^\\w\\s]+", " ", value.casefold()).split())
+
+
+def _matches_expected(value: str, aliases: list[str]) -> bool:
+    normalised = _normalise_answer(value)
+    return any(_normalise_answer(alias) in normalised for alias in aliases)
+
+
 def _runtime_cache_bytes(model) -> int:
     total, seen = 0, set()
     for module in model.backbone.modules():
@@ -137,8 +147,19 @@ def main():
     prompts = [
         ("hindi_reasoning", "भारत में जल संरक्षण के तीन प्रभावी उपाय समझाइए।"),
         ("english_science", "Explain how photosynthesis converts light energy into chemical energy."),
+        ("hindi_arithmetic", "एक खेत में 20 पेड़ हैं। 5 पेड़ काटे गए और 8 नए लगाए गए। अब कुल कितने पेड़ हैं? केवल संख्या लिखें।"),
+        ("hindi_capital", "भारत की राजधानी क्या है? केवल शहर का नाम लिखें।"),
+        ("english_arithmetic", "What is 7 multiplied by 8? Reply with only the number."),
+        ("english_photosynthesis_fact", "Which gas do plants absorb from the atmosphere during photosynthesis? Give a short answer."),
     ]
+    gold_answers = {
+        "hindi_arithmetic": ["23"],
+        "hindi_capital": ["नई दिल्ली", "दिल्ली", "new delhi"],
+        "english_arithmetic": ["56"],
+        "english_photosynthesis_fact": ["carbon dioxide", "co2"],
+    }
     baseline = {}
+    baseline_generation = {}
     for name, prompt in prompts:
         inputs, _ = _tokens(tokenizer, prompt)
         with torch.inference_mode():
@@ -146,9 +167,15 @@ def main():
                 input_ids=inputs["input_ids"], attention_mask=inputs.get("attention_mask"),
                 use_cache=False,
             ).logits.detach().cpu()
+            base_generated = model.generate_base(
+                **inputs, max_new_tokens=args.max_new_tokens, do_sample=False
+            )
         if not bool(torch.isfinite(ref).all()):
             raise RuntimeError(f"non-finite BF16 Dhīr reference logits for {name}")
         baseline[name] = ref
+        baseline_generation[name] = tokenizer.decode(
+            base_generated[0, inputs["input_ids"].shape[-1]:], skip_special_tokens=True
+        )
 
     packing_report = pack_neurocore_backbone(
         model, group_size=args.group_size, threshold_factor=args.threshold_factor,
@@ -175,6 +202,41 @@ def main():
         })
 
     inference_reports, packed_logits = _run_inference(model, tokenizer, prompts, args.max_new_tokens)
+    inference_by_name = {item["case"]: item for item in inference_reports}
+    qa_cases = []
+    for case, aliases in gold_answers.items():
+        item = inference_by_name[case]
+        qa_cases.append({
+            "case": case,
+            "accepted_answers": aliases,
+            "bf16_baseline_correct": _matches_expected(baseline_generation[case], aliases),
+            "ternary_fixed_expert_11_correct": _matches_expected(item["fixed_expert_text"], aliases),
+            "ternary_top2_correct": _matches_expected(item["top2_text"], aliases),
+            "bf16_baseline_text": baseline_generation[case],
+            "ternary_fixed_expert_11_text": item["fixed_expert_text"],
+            "ternary_top2_text": item["top2_text"],
+            "fixed_expert_output_exactly_matches_bf16": (
+                _normalise_answer(item["fixed_expert_text"]) ==
+                _normalise_answer(baseline_generation[case])
+            ),
+        })
+    def accuracy_summary(key):
+        correct = sum(bool(item[key]) for item in qa_cases)
+        return {"correct": correct, "total": len(qa_cases), "percent": round(100.0 * correct / max(1, len(qa_cases)), 2)}
+    qa_summary = {
+        "benchmark": "4-item deterministic QA smoke test; not a general capability score",
+        "bf16_baseline": accuracy_summary("bf16_baseline_correct"),
+        "ternary_fixed_expert_11": accuracy_summary("ternary_fixed_expert_11_correct"),
+        "ternary_top2": accuracy_summary("ternary_top2_correct"),
+        "cases": qa_cases,
+    }
+    print("PRE-CHECKPOINT GENERATION AND QA METRICS")
+    print(json.dumps({
+        "logit_fidelity": fidelity,
+        "bf16_baseline_generation": baseline_generation,
+        "inference": inference_reports,
+        "qa_smoke_test": qa_summary,
+    }, ensure_ascii=False, indent=2), flush=True)
     manifest = save_ternary_checkpoint(model, tokenizer, out, packing_report)
     report = {
         "status": "DHIR2B_NEUROCORE_W158_CPU_INFERENCE_PASS",
@@ -201,6 +263,8 @@ def main():
             "note": "packed ternary checkpoint; not a fused native ternary CPU/NPU kernel",
         },
         "logit_fidelity": fidelity,
+        "bf16_baseline_generation": baseline_generation,
+        "qa_smoke_test": qa_summary,
         "inference": inference_reports,
         "runtime_dense_compute_cache_bytes_after_inference": _runtime_cache_bytes(model),
         "checkpoint_manifest": manifest,
