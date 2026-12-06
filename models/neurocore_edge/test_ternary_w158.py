@@ -112,6 +112,27 @@ class TernaryPackingTests(unittest.TestCase):
         self.assertEqual(tuple(out.shape), (2, 3, 32))
         self.assertTrue(torch.isfinite(out).all())
 
+    def test_optional_dense_cache_matches_streaming_and_is_not_serialized(self):
+        torch.manual_seed(123)
+        source = nn.Linear(96, 41, bias=True).to(dtype=torch.bfloat16)
+        packed = PackedTernaryLinear.from_linear(source, group_size=32)
+        x = torch.randn(2, 3, 96, dtype=torch.bfloat16)
+
+        streamed = packed(x)
+        self.assertIsNone(packed._cached_weight)
+        self.assertNotIn("_cached_weight", packed.state_dict())
+
+        packed.enable_dense_cache(True)
+        cached = packed(x)
+        self.assertIsNotNone(packed._cached_weight)
+        self.assertTrue(torch.allclose(streamed, cached, atol=1e-2, rtol=1e-2))
+        self.assertNotIn("_cached_weight", packed.state_dict())
+
+        packed.enable_dense_cache(False)
+        self.assertIsNone(packed._cached_weight)
+        uncached_again = packed(x)
+        self.assertTrue(torch.allclose(streamed, uncached_again, atol=1e-2, rtol=1e-2))
+
     def test_backbone_pack_and_topology_reload_preserves_logits(self):
         torch.manual_seed(5)
         source = Wrapper(FakeBackbone())
