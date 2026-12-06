@@ -83,7 +83,7 @@ jobs:
             --group-size 256 \
             --threshold-factor 0.70 \
             --row-chunk 256 \
-            --max-new-tokens 6 \
+            --max-new-tokens 16 \
             --cpu-threads 4
       - name: Verify no-Experts checkpoint and quality report
         run: |
