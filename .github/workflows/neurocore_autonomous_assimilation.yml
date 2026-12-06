@@ -7,6 +7,11 @@ on:
       - 'models/neurocore_edge/neurocore_model_assimilator.py'
       - 'models/neurocore_edge/inspect_open_model.py'
       - 'models/neurocore_edge/test_neurocore_model_assimilator.py'
+      - 'models/neurocore_edge/test_open_model_ingestion.py'
+      - 'models/neurocore_edge/test_teacher_weight_assimilation.py'
+      - 'models/neurocore_edge/modeling_neurocore_edge.py'
+      - 'models/neurocore_edge/open_model_ingestion.py'
+      - 'models/neurocore_edge/teacher_weight_assimilation.py'
       - '.github/workflows/neurocore_autonomous_assimilation.yml'
   workflow_dispatch:
 
