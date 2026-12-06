@@ -115,11 +115,15 @@ class PackedTernaryWeight(nn.Module):
                 packed[r0:r1, group_id] = _pack_trits_2d(q_fixed)
         return cls(packed, scales, (rows, cols), group_size)
 
-    def unpack(self, *, dtype: torch.dtype = torch.bfloat16,
-               device: str | torch.device | None = None) -> torch.Tensor:
+    def unpack_rows(self, row_start: int, row_end: int, *,
+                    dtype: torch.dtype = torch.bfloat16,
+                    device: str | torch.device | None = None) -> torch.Tensor:
+        """Unpack only a bounded output-row slice, avoiding a full dense cache."""
+        if not (0 <= row_start < row_end <= self.rows):
+            raise ValueError("invalid row slice")
         target = self.packed.device if device is None else torch.device(device)
-        packed = self.packed.to(target)
-        scales = self.scales.to(target, dtype=torch.float32)
+        packed = self.packed[row_start:row_end].to(target)
+        scales = self.scales[row_start:row_end].to(target, dtype=torch.float32)
         _, groups, _ = packed.shape
         pieces = []
         for group_id in range(groups):
@@ -129,6 +133,10 @@ class PackedTernaryWeight(nn.Module):
             c1 = min(self.cols, c0 + self.group_size)
             pieces.append(values[:, :c1-c0])
         return torch.cat(pieces, dim=1).to(dtype=dtype)
+
+    def unpack(self, *, dtype: torch.dtype = torch.bfloat16,
+               device: str | torch.device | None = None) -> torch.Tensor:
+        return self.unpack_rows(0, self.rows, dtype=dtype, device=device)
 
     def lookup_rows(self, indices: torch.Tensor, *, dtype: torch.dtype = torch.bfloat16) -> torch.Tensor:
         target_device = indices.device
@@ -165,17 +173,19 @@ class PackedTernaryWeight(nn.Module):
 
 class PackedTernaryLinear(nn.Module):
     def __init__(self, packed_weight: PackedTernaryWeight, bias: torch.Tensor | None = None,
-                 output_dtype: torch.dtype = torch.bfloat16):
+                 output_dtype: torch.dtype = torch.bfloat16, output_chunk_rows: int = 128):
         super().__init__()
+        if output_chunk_rows < 1:
+            raise ValueError("output_chunk_rows must be positive")
         self.packed_weight = packed_weight
         self.in_features = packed_weight.cols
         self.out_features = packed_weight.rows
         self.output_dtype = output_dtype
+        self.output_chunk_rows = int(output_chunk_rows)
         if bias is None:
             self.register_buffer("bias", None)
         else:
             self.register_buffer("bias", bias.detach().to("cpu").clone())
-        self.register_buffer("_cached_weight", None, persistent=False)
 
     @classmethod
     def from_linear(cls, module: nn.Linear, **kwargs) -> "PackedTernaryLinear":
@@ -183,10 +193,18 @@ class PackedTernaryLinear(nn.Module):
         return cls(packed, module.bias, module.weight.dtype)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        if self._cached_weight is None or self._cached_weight.device != x.device:
-            self._cached_weight = self.packed_weight.unpack(dtype=self.output_dtype, device=x.device)
-        bias = None if self.bias is None else self.bias.to(device=x.device, dtype=x.dtype)
-        return F.linear(x, self._cached_weight.to(dtype=x.dtype), bias)
+        """Compute in bounded output chunks; never materialize the full dense matrix."""
+        outputs = []
+        for row_start in range(0, self.out_features, self.output_chunk_rows):
+            row_end = min(self.out_features, row_start + self.output_chunk_rows)
+            weight = self.packed_weight.unpack_rows(
+                row_start, row_end, dtype=x.dtype, device=x.device
+            )
+            bias = None if self.bias is None else self.bias[row_start:row_end].to(
+                device=x.device, dtype=x.dtype
+            )
+            outputs.append(F.linear(x, weight, bias))
+        return torch.cat(outputs, dim=-1)
 
 
 class PackedTernaryEmbedding(nn.Module):
