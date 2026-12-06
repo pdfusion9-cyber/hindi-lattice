@@ -17,7 +17,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-PACK_FORMAT = "neurocore-w158-trit5-v1"
+PACK_FORMAT = "neurocore-w158-r8-trit5-v2"
 DEFAULT_GROUP_SIZE = 256
 DEFAULT_THRESHOLD_FACTOR = 0.70
 TRIT_POWERS = (1, 3, 9, 27, 81)
@@ -52,10 +52,17 @@ def _unpack_trits_2d(packed: torch.Tensor, columns: int) -> torch.Tensor:
 
 
 class PackedTernaryWeight(nn.Module):
-    """A 2-D matrix stored as 5 trits/byte plus per-row-group FP16 scales."""
+    """Ternary base (5 trits/byte) plus an 8-bit residual correction.
+
+    This hybrid representation is not a pure 1.58-bit checkpoint. The int8
+    residual recovers most information discarded by ternarization; a per-row,
+    per-group FP16 residual scale keeps the correction compact.
+    """
 
     def __init__(self, packed: torch.Tensor, scales: torch.Tensor,
-                 shape: tuple[int, int], group_size: int = DEFAULT_GROUP_SIZE):
+                 shape: tuple[int, int], group_size: int = DEFAULT_GROUP_SIZE,
+                 residuals: torch.Tensor | None = None,
+                 residual_scales: torch.Tensor | None = None):
         super().__init__()
         rows, cols = int(shape[0]), int(shape[1])
         if rows < 1 or cols < 1 or group_size < 1:
@@ -66,8 +73,18 @@ class PackedTernaryWeight(nn.Module):
             raise ValueError("packed matrix shape/dtype mismatch")
         if scales.shape != (rows, groups) or scales.dtype != torch.float16:
             raise ValueError("scale matrix shape/dtype mismatch")
+        if residuals is None:
+            residuals = torch.zeros((rows, cols), dtype=torch.int8, device=packed.device)
+        if residual_scales is None:
+            residual_scales = torch.ones((rows, groups), dtype=torch.float16, device=packed.device)
+        if residuals.shape != (rows, cols) or residuals.dtype != torch.int8:
+            raise ValueError("int8 residual matrix shape/dtype mismatch")
+        if residual_scales.shape != (rows, groups) or residual_scales.dtype != torch.float16:
+            raise ValueError("residual scale matrix shape/dtype mismatch")
         self.register_buffer("packed", packed.contiguous())
         self.register_buffer("scales", scales.contiguous())
+        self.register_buffer("residuals", residuals.contiguous())
+        self.register_buffer("residual_scales", residual_scales.contiguous())
         self.rows = rows
         self.cols = cols
         self.group_size = int(group_size)
@@ -79,7 +96,9 @@ class PackedTernaryWeight(nn.Module):
         groups = math.ceil(cols / group_size)
         packed = torch.zeros((rows, groups, math.ceil(group_size / 5)), dtype=torch.uint8, device=device)
         scales = torch.ones((rows, groups), dtype=torch.float16, device=device)
-        return cls(packed, scales, (rows, cols), group_size)
+        residuals = torch.zeros((rows, cols), dtype=torch.int8, device=device)
+        residual_scales = torch.ones((rows, groups), dtype=torch.float16, device=device)
+        return cls(packed, scales, (rows, cols), group_size, residuals, residual_scales)
 
     @classmethod
     def from_tensor(cls, weight: torch.Tensor, *, group_size: int = DEFAULT_GROUP_SIZE,
@@ -95,6 +114,8 @@ class PackedTernaryWeight(nn.Module):
         bytes_per_group = math.ceil(group_size / 5)
         packed = torch.empty((rows, groups, bytes_per_group), dtype=torch.uint8)
         scales = torch.empty((rows, groups), dtype=torch.float16)
+        residuals = torch.empty((rows, cols), dtype=torch.int8)
+        residual_scales = torch.empty((rows, groups), dtype=torch.float16)
         for r0 in range(0, rows, row_chunk):
             r1 = min(rows, r0 + row_chunk)
             block_rows = source[r0:r1]
@@ -110,10 +131,19 @@ class PackedTernaryWeight(nn.Module):
                 scale = (absolute * selected).sum(dim=1) / selected_count
                 scale = torch.where(scale > 1e-8, scale, torch.ones_like(scale))
                 scales[r0:r1, group_id] = scale.to(torch.float16)
+
+                # Quantize the discarded error into a signed int8 correction.
+                base = q.to(torch.float32) * scale.unsqueeze(1)
+                error = values - base
+                residual_scale = error.abs().amax(dim=1).clamp_min(1e-8) / 127.0
+                residual_q = torch.round(error / residual_scale.unsqueeze(1)).clamp(-127, 127).to(torch.int8)
+                residuals[r0:r1, c0:c1] = residual_q
+                residual_scales[r0:r1, group_id] = residual_scale.to(torch.float16)
+
                 q_fixed = torch.zeros((r1-r0, group_size), dtype=torch.int8)
                 q_fixed[:, :c1-c0] = q
                 packed[r0:r1, group_id] = _pack_trits_2d(q_fixed)
-        return cls(packed, scales, (rows, cols), group_size)
+        return cls(packed, scales, (rows, cols), group_size, residuals, residual_scales)
 
     def unpack_rows(self, row_start: int, row_end: int, *,
                     dtype: torch.dtype = torch.bfloat16,
@@ -124,14 +154,17 @@ class PackedTernaryWeight(nn.Module):
         target = self.packed.device if device is None else torch.device(device)
         packed = self.packed[row_start:row_end].to(target)
         scales = self.scales[row_start:row_end].to(target, dtype=torch.float32)
+        residuals = self.residuals[row_start:row_end].to(target, dtype=torch.float32)
+        residual_scales = self.residual_scales[row_start:row_end].to(target, dtype=torch.float32)
         _, groups, _ = packed.shape
         pieces = []
         for group_id in range(groups):
             q = _unpack_trits_2d(packed[:, group_id, :], self.group_size)
-            values = q.to(torch.float32) * scales[:, group_id:group_id+1]
             c0 = group_id * self.group_size
             c1 = min(self.cols, c0 + self.group_size)
-            pieces.append(values[:, :c1-c0])
+            base = q.to(torch.float32) * scales[:, group_id:group_id+1]
+            correction = residuals[:, c0:c1] * residual_scales[:, group_id:group_id+1]
+            pieces.append(base[:, :c1-c0] + correction)
         return torch.cat(pieces, dim=1).to(dtype=dtype)
 
     def unpack(self, *, dtype: torch.dtype = torch.bfloat16,
@@ -143,14 +176,20 @@ class PackedTernaryWeight(nn.Module):
         local_indices = indices.reshape(-1).to(device=self.packed.device, dtype=torch.long)
         selected_packed = self.packed.index_select(0, local_indices)
         selected_scales = self.scales.index_select(0, local_indices).to(torch.float32)
+        selected_residuals = self.residuals.index_select(0, local_indices).to(torch.float32)
+        selected_residual_scales = self.residual_scales.index_select(0, local_indices).to(torch.float32)
         _, groups, _ = selected_packed.shape
         pieces = []
         for group_id in range(groups):
             q = _unpack_trits_2d(selected_packed[:, group_id, :], self.group_size)
-            values = q.to(torch.float32) * selected_scales[:, group_id:group_id+1]
             c0 = group_id * self.group_size
             c1 = min(self.cols, c0 + self.group_size)
-            pieces.append(values[:, :c1-c0])
+            base = q.to(torch.float32) * selected_scales[:, group_id:group_id+1]
+            correction = (
+                selected_residuals[:, c0:c1]
+                * selected_residual_scales[:, group_id:group_id+1]
+            )
+            pieces.append(base[:, :c1-c0] + correction)
         rows = torch.cat(pieces, dim=1).to(dtype=dtype)
         return rows.reshape(*indices.shape, self.cols).to(target_device)
 
@@ -167,8 +206,17 @@ class PackedTernaryWeight(nn.Module):
         return self.scales.numel() * self.scales.element_size()
 
     @property
+    def residual_bytes(self) -> int:
+        return self.residuals.numel()
+
+    @property
+    def residual_scale_bytes(self) -> int:
+        return self.residual_scales.numel() * self.residual_scales.element_size()
+
+    @property
     def effective_bits_per_weight(self) -> float:
-        return 8.0 * (self.packed_bytes + self.scale_bytes) / max(1, self.parameter_count)
+        total = self.packed_bytes + self.scale_bytes + self.residual_bytes + self.residual_scale_bytes
+        return 8.0 * total / max(1, self.parameter_count)
 
 
 class PackedTernaryLinear(nn.Module):
@@ -316,17 +364,24 @@ def pack_neurocore_backbone(model: nn.Module, *, group_size: int = DEFAULT_GROUP
             unique_matrices[id(module.packed_weight)] = module.packed_weight
     packed_bytes = sum(x.packed_bytes for x in unique_matrices.values())
     scale_bytes = sum(x.scale_bytes for x in unique_matrices.values())
+    residual_bytes = sum(x.residual_bytes for x in unique_matrices.values())
+    residual_scale_bytes = sum(x.residual_scale_bytes for x in unique_matrices.values())
     matrix_parameters = sum(x.parameter_count for x in unique_matrices.values())
     return {
         "format": PACK_FORMAT,
         "group_size": group_size,
         "threshold_factor": threshold_factor,
+        "residual_format": "signed-int8-per-row-group",
         **counters,
         "unique_matrices": len(unique_matrices),
         "matrix_parameters_unique": matrix_parameters,
         "packed_weight_bytes": packed_bytes,
         "scale_bytes": scale_bytes,
-        "effective_bits_per_matrix_weight": 8.0 * (packed_bytes + scale_bytes) / max(1, matrix_parameters),
+        "residual_bytes": residual_bytes,
+        "residual_scale_bytes": residual_scale_bytes,
+        "effective_bits_per_matrix_weight": 8.0 * (
+            packed_bytes + scale_bytes + residual_bytes + residual_scale_bytes
+        ) / max(1, matrix_parameters),
         "module_specs": specs,
     }
 
