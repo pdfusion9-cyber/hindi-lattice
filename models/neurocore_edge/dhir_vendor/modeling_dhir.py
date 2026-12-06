@@ -49,7 +49,7 @@ class DhirRMSNorm(nn.Module):
 
 
 class DhirRotaryEmbedding(nn.Module):
-    """Default RoPE. Frequencies are computed in forward, not held in a buffer: transformers 5 builds models on the
+    """Default RoPE.  Frequencies are computed in forward, not held in a buffer: transformers 5 builds models on the
     meta device and would leave a non-persistent buffer uninitialised."""
 
     def __init__(self, config: DhirConfig, device=None):
