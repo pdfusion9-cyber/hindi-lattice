@@ -59,8 +59,15 @@ class TernaryPackingTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(restored).all())
         self.assertEqual(packed.packed.dtype, torch.uint8)
         self.assertEqual(packed.scales.dtype, torch.float16)
-        self.assertGreater(packed.effective_bits_per_weight, 1.58)
-        self.assertLess(packed.effective_bits_per_weight, 1.8)
+        self.assertGreater(packed.effective_bits_per_weight, 8.0)
+        self.assertLess(packed.effective_bits_per_weight, 10.0)
+        self.assertEqual(packed.residuals.dtype, torch.int8)
+        self.assertEqual(packed.residual_scales.dtype, torch.float16)
+        residual_scale = torch.repeat_interleave(
+            packed.residual_scales.to(torch.float32), packed.group_size, dim=1
+        )[:, :source.shape[1]]
+        ternary_only = restored - packed.residuals.to(torch.float32) * residual_scale
+        self.assertLess((restored - source).abs().mean(), (ternary_only - source).abs().mean())
 
     def test_packed_linear_streaming_matches_full_unpack_reference(self):
         source = nn.Linear(512, 37, bias=False).to(dtype=torch.bfloat16)
@@ -74,6 +81,18 @@ class TernaryPackingTests(unittest.TestCase):
         reference_weight = packed.packed_weight.unpack(dtype=x.dtype, device=x.device)
         reference = torch.nn.functional.linear(x, reference_weight)
         self.assertTrue(torch.allclose(out, reference, atol=1e-2, rtol=1e-2))
+
+    def test_residual_correction_reduces_reconstruction_error(self):
+        torch.manual_seed(91)
+        source = torch.randn(23, 777)
+        packed = PackedTernaryWeight.from_tensor(source, group_size=256, row_chunk=6)
+        restored = packed.unpack(dtype=torch.float32)
+        scale = torch.repeat_interleave(
+            packed.residual_scales.to(torch.float32), packed.group_size, dim=1
+        )[:, :source.shape[1]]
+        ternary_only = restored - packed.residuals.to(torch.float32) * scale
+        self.assertLess((restored - source).abs().mean(), (ternary_only - source).abs().mean())
+        self.assertTrue(torch.isfinite(restored).all())
 
     def test_unpack_rows_matches_full_unpack(self):
         source = torch.randn(29, 513)
