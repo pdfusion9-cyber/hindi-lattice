@@ -121,6 +121,38 @@ jobs:
           echo "PHOTON_BUNDLE=$RUNNER_TEMP/dhir-2b-photon.photon" >> "$GITHUB_ENV"
           ls -lh "$RUNNER_TEMP/dhir-2b-photon.photon"
 
+      - name: Extract actual calibration metadata from the PHOTON bundle
+        run: |
+          python - <<'PY'
+          import json, os, struct
+          path=os.environ["PHOTON_BUNDLE"]
+          with open(path,"rb") as stream:
+              prefix=stream.read(16)
+              if len(prefix)!=16 or prefix[:8]!=b"PHOTON1\\0":
+                  raise SystemExit("Unexpected PHOTON container magic")
+              size=struct.unpack("<Q",prefix[8:])[0]
+              if not 1 <= size <= 1048576:
+                  raise SystemExit("Invalid PHOTON manifest length")
+              manifest=json.loads(stream.read(size))
+          runtime=manifest.get("runtime",{})
+          report={
+              "source": "embedded PHOTON bundle manifest",
+              "calibration": runtime.get("calibration"),
+              "hierarchy": {
+                  key: runtime.get("hierarchy",{}).get(key)
+                  for key in ("chunk","tail","prefix","rank","retrieval_tokens",
+                              "source_sha256","weights_sha256")
+              },
+              "source_model": runtime.get("source",{}),
+          }
+          if not report["calibration"]:
+              raise SystemExit("PHOTON bundle does not contain calibration metadata")
+          out=os.path.join(os.environ["RUNNER_TEMP"],"photon-calibration.json")
+          with open(out,"w",encoding="utf-8") as f:
+              json.dump(report,f,ensure_ascii=False,indent=2)
+          print(json.dumps(report,ensure_ascii=False,indent=2))
+          PY
+
       - name: Run matched cold-start CPU generation comparison
         run: |
           set -euo pipefail
