@@ -123,6 +123,35 @@ def timed(command: list[str], *, input_text: str | None, timeout: int) -> tuple[
         timing_path.unlink(missing_ok=True)
 
 
+def read_calibration(bundle_path: str, report_path: str) -> dict:
+    report = Path(report_path)
+    if report.is_file():
+        return json.loads(report.read_text(encoding="utf-8"))
+    import struct
+    with Path(bundle_path).open("rb") as stream:
+        prefix = stream.read(16)
+        if len(prefix) != 16 or prefix[:8] != b"PHOTON1\\n":
+            raise ValueError("Invalid PHOTON v1 bundle header")
+        header_size = struct.unpack("<Q", prefix[8:])[0]
+        if not 1 <= header_size <= 128 * 1024:
+            raise ValueError("Invalid PHOTON bundle manifest length")
+        manifest = json.loads(stream.read(header_size))
+    runtime = manifest.get("runtime", {})
+    calibration = runtime.get("calibration")
+    if not calibration:
+        raise ValueError("PHOTON bundle contains no calibration metadata")
+    return {
+        "source": "embedded PHOTON bundle manifest",
+        "calibration": calibration,
+        "hierarchy": {
+            key: runtime.get("hierarchy", {}).get(key)
+            for key in ("chunk", "tail", "prefix", "rank", "retrieval_tokens",
+                        "source_sha256", "weights_sha256")
+        },
+        "source_model": runtime.get("source", {}),
+    }
+
+
 def run_benchmark(args) -> dict:
     tokenizer = AutoTokenizer.from_pretrained(args.tokenizer, trust_remote_code=False)
     rows = []
@@ -204,7 +233,7 @@ def run_benchmark(args) -> dict:
         "threads": args.threads,
         "method": "same unsplit BF16 GGUF and raw prompts; cold-start wall time includes process startup and model loading; peak RSS measured per process with /usr/bin/time",
         "important_limit": "This is a small controlled diagnostic, not a broad capability benchmark or proof of production performance.",
-        "calibration": json.loads(Path(args.calibration_report).read_text(encoding="utf-8")),
+        "calibration": read_calibration(args.bundle, args.calibration_report),
         "summary": {
             "cases": len(rows),
             "mean_photon_to_dhir_cold_wall_speed_ratio": round(sum(speed_ratios) / len(speed_ratios), 4),
