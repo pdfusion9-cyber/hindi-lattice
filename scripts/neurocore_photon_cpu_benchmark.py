@@ -101,20 +101,16 @@ def render_chat_prompt(tokenizer, user_text: str) -> str:
 
 
 def extract_dhir_generation(stdout: str) -> str:
-    clean = re.sub(r"\\x1b\\[[0-9;]*[A-Za-z]", "", stdout)
-    # llama-cli prints a compact preview of the user turn before the assistant
-    # completion. In single-turn mode the completion ends at the perf line.
-    before_metrics = clean.split("[ Prompt:", 1)[0]
-    if "(truncated)" in before_metrics:
-        generated = before_metrics.rsplit("(truncated)", 1)[-1]
-    else:
+    clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", stdout)
+    # With --no-conversation/--no-display-prompt, stdout should contain only
+    # completion text. Keep a defensive filter for timing summaries and empty
+    # CLI banner lines; never count an echoed user prompt as model output.
+    generated = clean.split("[ Prompt:", 1)[0].strip()
+    generated = re.sub(r"(?m)^Loading model\\.\\.\\.\\s*", "", generated).strip()
+    if not generated:
         raise RuntimeError(
-            "Could not isolate llama-cli generated text; single-turn output marker missing: "
-            + clean[-1200:]
+            "Could not isolate llama-cli generated text from stdout: " + clean[-1200:]
         )
-    generated = generated.strip()
-    if generated.startswith("> "):
-        generated = generated[2:].strip()
     if not generated:
         raise RuntimeError("llama-cli returned an empty extracted generation")
     return generated
@@ -214,11 +210,11 @@ def run_benchmark(args) -> dict:
         context = min(args.max_context, effective_prompt_tokens + args.output_tokens + 32)
 
         base_command = [
-            args.llama_cli, "-m", args.gguf, "-p", user_prompt,
+            args.llama_cli, "-m", args.gguf, "-p", photon_prompt,
             "-n", str(args.output_tokens), "-t", str(args.threads),
             "--ctx-size", str(context), "-b", "256", "-ub", "64",
             "--temp", "0", "--seed", "42", "--simple-io",
-            "--no-display-prompt", "--single-turn",
+            "--no-display-prompt", "--no-conversation", "--log-disable",
         ]
         photon_command = [
             sys.executable, args.converter, "--worker", args.worker, "run",
