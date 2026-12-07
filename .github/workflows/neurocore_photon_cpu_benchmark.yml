@@ -1,0 +1,147 @@
+name: NeuroCore PHOTON Dhīr-2B CPU Calibration and Generation Benchmark
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/neurocore-photon-experimental-20261207
+    paths:
+      - .github/workflows/neurocore_photon_cpu_benchmark.yml
+      - scripts/neurocore_photon_cpu_benchmark.py
+
+permissions:
+  contents: read
+
+jobs:
+  photon-cpu-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      PHOTON_REBUILT_SHA: c3a242c7cd7fe75e4ad0927ea9a104b7cf719afa
+      DHIR_LLAMA_SHA: e4503163bdb5636369779bfebfee742deb2a3a61
+      DHIR_MODEL_ID: zenteiq-ai/Dhir-2B
+      DHIR_MODEL_REVISION: 7cbe444cd1e45e25197cfa0f683b2cb575858169
+
+    steps:
+      - name: Checkout isolated experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-photon-experimental-20261207
+
+      - name: Install native CPU build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git time
+
+      - name: Fetch pinned sources
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/zenteiq-research/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" fetch --depth=1 origin "$DHIR_LLAMA_SHA"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$DHIR_LLAMA_SHA"
+          git clone --filter=blob:none --no-checkout https://github.com/kiyo2010/Fujitsu-Kozuchi-PHOTON-Rebuilt-Ver.git "$RUNNER_TEMP/photon"
+          git -C "$RUNNER_TEMP/photon" fetch --depth=1 origin "$PHOTON_REBUILT_SHA"
+          git -C "$RUNNER_TEMP/photon" checkout --detach "$PHOTON_REBUILT_SHA"
+          echo "LLAMA_CPP_DIR=$RUNNER_TEMP/llama.cpp" >> "$GITHUB_ENV"
+          echo "PHOTON_DIR=$RUNNER_TEMP/photon" >> "$GITHUB_ENV"
+
+      - name: Install CPU model and converter dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.11.0'
+          python -m pip install numpy~=2.2.6 'sentencepiece>=0.1.98,<0.3.0' 'transformers==4.57.6' 'protobuf>=4.21.0,<5.0.0' huggingface_hub safetensors jinja2
+          python -m pip install "$LLAMA_CPP_DIR/gguf-py"
+
+      - name: Build Dhīr-support llama.cpp CPU library and baseline CLI
+        run: |
+          set -euo pipefail
+          cmake -S "$LLAMA_CPP_DIR" -B "$LLAMA_CPP_DIR/build" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+            -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+          cmake --build "$LLAMA_CPP_DIR/build" --target llama llama-cli --parallel 4
+          test -f "$LLAMA_CPP_DIR/build/bin/libllama.so"
+          test -x "$LLAMA_CPP_DIR/build/bin/llama-cli"
+          echo "LLAMA_CLI=$LLAMA_CPP_DIR/build/bin/llama-cli" >> "$GITHUB_ENV"
+
+      - name: Build PHOTON CPU worker against the same llama.cpp
+        run: |
+          set -euo pipefail
+          cd "$PHOTON_DIR"
+          python build.py --llama-source "$LLAMA_CPP_DIR" --llama-lib "$LLAMA_CPP_DIR/build/bin"
+          test -x "$PHOTON_DIR/.build/photon-core"
+          ldd "$PHOTON_DIR/.build/photon-core"
+
+      - name: Download immutable Dhīr-2B source
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import snapshot_download
+          path=snapshot_download(
+              repo_id=os.environ["DHIR_MODEL_ID"],
+              revision=os.environ["DHIR_MODEL_REVISION"],
+              local_dir=os.path.join(os.environ["RUNNER_TEMP"],"dhir-source"),
+              allow_patterns=["*.json","*.safetensors","*.model","*.txt","*.jinja","README*","LICENSE*"])
+          with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as f:
+              f.write(f"DHIR_MODEL_DIR={path}\n")
+          print("Pinned Dhīr snapshot:",path)
+          PY
+
+      - name: Convert Dhīr-2B to unsplit BF16 GGUF
+        run: |
+          set -euo pipefail
+          python "$LLAMA_CPP_DIR/convert_hf_to_gguf.py" "$DHIR_MODEL_DIR" \
+            --outfile "$RUNNER_TEMP/dhir-2b-bf16.gguf" --outtype bf16
+          test -s "$RUNNER_TEMP/dhir-2b-bf16.gguf"
+          echo "DHIR_GGUF=$RUNNER_TEMP/dhir-2b-bf16.gguf" >> "$GITHUB_ENV"
+
+      - name: Prepare separate bilingual calibration and validation data
+        run: |
+          python scripts/neurocore_photon_cpu_benchmark.py prepare-calibration \
+            --tokenizer "$DHIR_MODEL_DIR" \
+            --train "$RUNNER_TEMP/photon-train.jsonl" \
+            --validation "$RUNNER_TEMP/photon-validation.jsonl"
+
+      - name: Calibrate the PHOTON hierarchy sidecar on CPU
+        run: |
+          set -euo pipefail
+          cd "$PHOTON_DIR"
+          python converter.py --worker "$PHOTON_DIR/.build/photon-core" convert \
+            "$DHIR_GGUF" "$RUNNER_TEMP/dhir-2b-photon.photon" \
+            --train "$RUNNER_TEMP/photon-train.jsonl" \
+            --validation "$RUNNER_TEMP/photon-validation.jsonl" \
+            --chunk 64 --tail 16 --prefix 4 --rank 8 \
+            --steps 2 --lr 0.0003 \
+            --calibration-device cpu --calibration-backend native \
+            --calibration-max-tokens 256
+          test -s "$RUNNER_TEMP/dhir-2b-photon.photon"
+          echo "PHOTON_BUNDLE=$RUNNER_TEMP/dhir-2b-photon.photon" >> "$GITHUB_ENV"
+          ls -lh "$RUNNER_TEMP/dhir-2b-photon.photon"
+
+      - name: Run matched cold-start CPU generation comparison
+        run: |
+          set -euo pipefail
+          python scripts/neurocore_photon_cpu_benchmark.py benchmark \
+            --tokenizer "$DHIR_MODEL_DIR" \
+            --gguf "$DHIR_GGUF" --bundle "$PHOTON_BUNDLE" \
+            --converter "$PHOTON_DIR/converter.py" \
+            --worker "$PHOTON_DIR/.build/photon-core" \
+            --llama-cli "$LLAMA_CLI" \
+            --calibration-report "$RUNNER_TEMP/photon-calibration.json" \
+            --threads 4 --output-tokens 16 --max-context 16384 \
+            --timeout 7200 --output "$RUNNER_TEMP/photon-cpu-benchmark.json"
+
+      - name: Upload compact benchmark reports only
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-photon-dhir2b-cpu-calibration-benchmark
+          path: |
+            ${{ runner.temp }}/photon-cpu-benchmark.json
+            ${{ runner.temp }}/photon-calibration.json
+            ${{ runner.temp }}/photon-train.jsonl
+            ${{ runner.temp }}/photon-validation.jsonl
+          if-no-files-found: error
+          retention-days: 14
