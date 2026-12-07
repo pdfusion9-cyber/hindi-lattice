@@ -113,7 +113,8 @@ def timed(command: list[str], *, input_text: str | None, timeout: int) -> tuple[
     try:
         proc = subprocess.run(
             ["/usr/bin/time", "-f", "%M", "-o", str(timing_path), *command],
-            input=input_text, text=True, capture_output=True, timeout=timeout, check=False,
+            input=input_text, text=True, encoding="utf-8", errors="replace",
+            capture_output=True, timeout=timeout, check=False,
         )
         elapsed = time.perf_counter() - started
         raw = timing_path.read_text(encoding="utf-8").strip()
