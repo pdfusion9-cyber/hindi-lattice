@@ -130,7 +130,7 @@ def read_calibration(bundle_path: str, report_path: str) -> dict:
     import struct
     with Path(bundle_path).open("rb") as stream:
         prefix = stream.read(16)
-        if len(prefix) != 16 or prefix[:8] != b"PHOTON1\\n":
+        if len(prefix) != 16 or prefix[:8] != b"PHOTON1\n":
             raise ValueError("Invalid PHOTON v1 bundle header")
         header_size = struct.unpack("<Q", prefix[8:])[0]
         if not 1 <= header_size <= 128 * 1024:
