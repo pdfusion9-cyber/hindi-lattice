@@ -57,7 +57,7 @@ jobs:
 
           path = Path("${{ runner.temp }}") / "photon" / "calibrate_native.py"
           source = path.read_text(encoding="utf-8")
-          old = "                result = json.loads(line)\\n"
+          old = "                result = json.loads(line)" + chr(10)
           replacement_lines = [
               "                decoder = json.JSONDecoder()",
               "                records = []",
@@ -78,7 +78,7 @@ jobs:
               "                    )",
               "                result = records[0]",
           ]
-          replacement = "\\n".join(replacement_lines) + "\\n"
+          replacement = chr(10).join(replacement_lines) + chr(10)
           if source.count(old) != 1:
               raise SystemExit("Pinned calibrate_native.py parser anchor changed; refusing an unsafe patch")
           patched = source.replace(old, replacement)
