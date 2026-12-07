@@ -54,32 +54,37 @@ jobs:
           set -euo pipefail
           python - <<'PY'
           from pathlib import Path
+
           path = Path("${{ runner.temp }}") / "photon" / "calibrate_native.py"
           source = path.read_text(encoding="utf-8")
-          old = "                result = json.loads(line)\n"
-          new = """                decoder = json.JSONDecoder()
-                records = []
-                for offset, character in enumerate(line):
-                    if character != "{":
-                        continue
-                    try:
-                        value, _ = decoder.raw_decode(line[offset:])
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(value, dict) and ("nll" in value or "error" in value):
-                        records.append(value)
-                if len(records) != 1:
-                    raise ValueError(
-                        "native calibration worker stdout framing error: "
-                        f"expected exactly one nll/error JSON record, found {len(records)}; "
-                        f"raw_line={line[:1600]!r}"
-                    )
-                result = records[0]
-          """
+          old = "                result = json.loads(line)\\n"
+          replacement_lines = [
+              "                decoder = json.JSONDecoder()",
+              "                records = []",
+              "                for offset, character in enumerate(line):",
+              "                    if character != \"{\":",
+              "                        continue",
+              "                    try:",
+              "                        value, _ = decoder.raw_decode(line[offset:])",
+              "                    except json.JSONDecodeError:",
+              "                        continue",
+              "                    if isinstance(value, dict) and (\"nll\" in value or \"error\" in value):",
+              "                        records.append(value)",
+              "                if len(records) != 1:",
+              "                    raise ValueError(",
+              "                        \"native calibration worker stdout framing error: \"",
+              "                        f\"expected exactly one nll/error JSON record, found {len(records)}; \"",
+              "                        f\"raw_line={line[:1600]!r}\"",
+              "                    )",
+              "                result = records[0]",
+          ]
+          replacement = "\\n".join(replacement_lines) + "\\n"
           if source.count(old) != 1:
               raise SystemExit("Pinned calibrate_native.py parser anchor changed; refusing an unsafe patch")
-          path.write_text(source.replace(old, new), encoding="utf-8")
-          print("Patched one exact parser location in pinned calibrate_native.py")
+          patched = source.replace(old, replacement)
+          compile(patched, str(path), "exec")
+          path.write_text(patched, encoding="utf-8")
+          print("Patched calibration JSON framing and passed Python syntax compilation")
           PY
 
       - name: Install CPU model and converter dependencies
