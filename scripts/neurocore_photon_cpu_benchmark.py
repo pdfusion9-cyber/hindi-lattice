@@ -106,13 +106,11 @@ def extract_dhir_generation(stdout: str) -> str:
     # completion text. Keep a defensive filter for timing summaries and empty
     # CLI banner lines; never count an echoed user prompt as model output.
     generated = clean.split("[ Prompt:", 1)[0].strip()
-    generated = re.sub(r"(?m)^Loading model\\.\\.\\.\\s*", "", generated).strip()
+    generated = re.sub(r"(?m)^Loading model\.\.\.\s*", "", generated).strip()
     if not generated:
         raise RuntimeError(
             "Could not isolate llama-cli generated text from stdout: " + clean[-1200:]
         )
-    if not generated:
-        raise RuntimeError("llama-cli returned an empty extracted generation")
     return generated
 
 
