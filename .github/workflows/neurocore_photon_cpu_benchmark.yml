@@ -61,7 +61,8 @@ jobs:
           set -euo pipefail
           cmake -S "$LLAMA_CPP_DIR" -B "$LLAMA_CPP_DIR/build" \
             -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
-            -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+            -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+            -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
           cmake --build "$LLAMA_CPP_DIR/build" --target llama llama-cli --parallel 4
           test -f "$LLAMA_CPP_DIR/build/bin/libllama.so"
           test -x "$LLAMA_CPP_DIR/build/bin/llama-cli"
