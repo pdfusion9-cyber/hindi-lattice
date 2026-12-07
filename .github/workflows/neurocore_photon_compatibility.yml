@@ -1,0 +1,179 @@
+name: NeuroCore PHOTON Dhīr-2B CPU Compatibility Preflight
+
+on:
+  push:
+    branches:
+      - feat/neurocore-photon-experimental-20261207
+    paths:
+      - .github/workflows/neurocore_photon_compatibility.yml
+      - docs/NEUROCORE_PHOTON_EXPERIMENTAL.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  photon-dhir-cpu-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      PHOTON_REBUILT_SHA: c3a242c7cd7fe75e4ad0927ea9a104b7cf719afa
+      DHIR_LLAMA_SHA: e4503163bdb5636369779bfebfee742deb2a3a61
+      DHIR_MODEL_ID: zenteiq-ai/Dhir-2B
+      DHIR_MODEL_REVISION: 7cbe444cd1e45e25197cfa0f683b2cb575858169
+
+    steps:
+      - name: Checkout isolated NeuroCore experiment
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-photon-experimental-20261207
+
+      - name: Install CPU build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git
+
+      - name: Fetch immutable PHOTON and Dhīr-support sources
+        run: |
+          set -euo pipefail
+          LLAMA_DIR="$RUNNER_TEMP/zenteiq-llama-cpp"
+          PHOTON_DIR="$RUNNER_TEMP/photon-rebuilt"
+          git clone --filter=blob:none --no-checkout https://github.com/zenteiq-research/llama.cpp.git "$LLAMA_DIR"
+          git -C "$LLAMA_DIR" fetch --depth=1 origin "$DHIR_LLAMA_SHA"
+          git -C "$LLAMA_DIR" checkout --detach "$DHIR_LLAMA_SHA"
+          git clone --filter=blob:none --no-checkout https://github.com/kiyo2010/Fujitsu-Kozuchi-PHOTON-Rebuilt-Ver.git "$PHOTON_DIR"
+          git -C "$PHOTON_DIR" fetch --depth=1 origin "$PHOTON_REBUILT_SHA"
+          git -C "$PHOTON_DIR" checkout --detach "$PHOTON_REBUILT_SHA"
+          echo "LLAMA_CPP_DIR=$LLAMA_DIR" >> "$GITHUB_ENV"
+          echo "PHOTON_DIR=$PHOTON_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Dhīr GGUF-converter dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.11.0'
+          python -m pip install numpy~=2.2.6 'sentencepiece>=0.1.98,<0.3.0' 'transformers==4.57.6' 'protobuf>=4.21.0,<5.0.0' huggingface_hub safetensors jinja2
+          python -m pip install "$LLAMA_CPP_DIR/gguf-py"
+
+      - name: Build Dhīr-support llama.cpp shared libraries for CPU
+        run: |
+          set -euo pipefail
+          cmake -S "$LLAMA_CPP_DIR" -B "$LLAMA_CPP_DIR/build" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+            -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF
+          cmake --build "$LLAMA_CPP_DIR/build" --target llama --parallel 4
+          test -f "$LLAMA_CPP_DIR/build/bin/libllama.so"
+          test -f "$LLAMA_CPP_DIR/build/bin/libggml.so"
+          test -f "$LLAMA_CPP_DIR/build/bin/libggml-base.so"
+
+      - name: Build PHOTON worker against those exact sources and libraries
+        run: |
+          set -euo pipefail
+          cd "$PHOTON_DIR"
+          python build.py --llama-source "$LLAMA_CPP_DIR" --llama-lib "$LLAMA_CPP_DIR/build/bin"
+          test -x "$PHOTON_DIR/.build/photon-core"
+          ldd "$PHOTON_DIR/.build/photon-core"
+
+      - name: Download immutable Dhīr-2B safetensors and tokenizer
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import snapshot_download
+          path = snapshot_download(
+              repo_id=os.environ["DHIR_MODEL_ID"],
+              revision=os.environ["DHIR_MODEL_REVISION"],
+              local_dir=os.path.join(os.environ["RUNNER_TEMP"], "dhir-2b-source"),
+              allow_patterns=["*.json", "*.safetensors", "*.model", "*.txt", "*.jinja", "README*", "LICENSE*"],
+          )
+          print("Pinned Dhīr model snapshot:", path)
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
+              f.write(f"DHIR_MODEL_DIR={path}\n")
+          PY
+
+      - name: Convert Dhīr-2B to unsplit BF16 GGUF
+        run: |
+          set -euo pipefail
+          python "$LLAMA_CPP_DIR/convert_hf_to_gguf.py" "$DHIR_MODEL_DIR" \
+            --outfile "$RUNNER_TEMP/dhir-2b-bf16.gguf" --outtype bf16
+          test -s "$RUNNER_TEMP/dhir-2b-bf16.gguf"
+          echo "DHIR_GGUF=$RUNNER_TEMP/dhir-2b-bf16.gguf" >> "$GITHUB_ENV"
+          ls -lh "$RUNNER_TEMP/dhir-2b-bf16.gguf"
+
+      - name: Compare Hugging Face Dhīr tokenizer IDs with GGUF tokenizer IDs
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+          from transformers import AutoTokenizer
+          tokenizer = AutoTokenizer.from_pretrained(os.environ["DHIR_MODEL_DIR"], trust_remote_code=False)
+          gguf = os.environ["DHIR_GGUF"]
+          worker = os.path.join(os.environ["PHOTON_DIR"], ".build", "photon-core")
+          samples = [
+              "भारत में जल संरक्षण के प्रभावी उपाय क्या हैं?",
+              "Explain photosynthesis in two clear sentences.",
+              "NeuroCore और Dhīr-2B: हिंदी + English + 123 — test.",
+          ]
+          rows = [{"prompt": sample + "\n", "response": "TOKEN_CHECK"} for sample in samples]
+          payload = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
+          run = subprocess.run([worker, "tokenize-portable", gguf], input=payload,
+                               text=True, capture_output=True, check=True, timeout=180)
+          observed = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
+          if len(observed) != len(samples):
+              raise SystemExit("PHOTON tokenizer returned an incomplete result")
+          results = []
+          for sample, result in zip(samples, observed, strict=True):
+              expected = tokenizer(sample + "\n", add_special_tokens=True)["input_ids"]
+              actual = result["ids"][:result["prompt_tokens"]]
+              match = expected == actual
+              item = {"sample": sample, "hf_token_count": len(expected),
+                      "gguf_token_count": len(actual), "token_ids_match": match}
+              print(json.dumps(item, ensure_ascii=False))
+              results.append(item)
+              if not match:
+                  raise SystemExit("Dhīr tokenizer IDs differ between HF and GGUF")
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "tokenizer_parity.json"), "w", encoding="utf-8") as f:
+              json.dump(results, f, ensure_ascii=False, indent=2)
+          PY
+
+      - name: Run PHOTON check-portable on Dhīr-2B using CPU
+        run: |
+          set -euo pipefail
+          "$PHOTON_DIR/.build/photon-core" check-portable "$DHIR_GGUF" \
+            | tee "$RUNNER_TEMP/photon_check_portable.json"
+          python - <<'PY'
+          import json, os
+          root = os.environ["RUNNER_TEMP"]
+          with open(os.path.join(root, "photon_check_portable.json"), encoding="utf-8") as f:
+              report = json.load(f)
+          if report.get("embedding_interface") not in ("direct", "token-conditioned"):
+              raise SystemExit("Unexpected or missing PHOTON embedding interface")
+          if report.get("sampled_tokens", 0) < 2 or report.get("context", 0) < 8:
+              raise SystemExit("PHOTON compatibility check returned invalid metadata")
+          tokenizer_path = os.path.join(root, "tokenizer_parity.json")
+          with open(tokenizer_path, encoding="utf-8") as f:
+              parity = json.load(f)
+          with open(os.path.join(root, "photon_compatibility_report.json"), "w", encoding="utf-8") as f:
+              json.dump({
+                  "status": "DHIR2B_PHOTON_PORTABLE_PREFLIGHT_PASS",
+                  "model_id": os.environ["DHIR_MODEL_ID"],
+                  "model_revision": os.environ["DHIR_MODEL_REVISION"],
+                  "photon_rebuilt_sha": os.environ["PHOTON_REBUILT_SHA"],
+                  "dhir_llama_cpp_sha": os.environ["DHIR_LLAMA_SHA"],
+                  "portable_check": report,
+                  "tokenizer_parity": parity,
+                  "scope": "CPU build, sampled tokenizer parity and embedding interface only; not hierarchy generation or quality",
+              }, f, ensure_ascii=False, indent=2)
+          PY
+
+      - name: Upload CPU compatibility report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-photon-dhir2b-cpu-preflight
+          path: |
+            ${{ runner.temp }}/photon_compatibility_report.json
+            ${{ runner.temp }}/tokenizer_parity.json
+            ${{ runner.temp }}/photon_check_portable.json
+          if-no-files-found: error
+          retention-days: 14
