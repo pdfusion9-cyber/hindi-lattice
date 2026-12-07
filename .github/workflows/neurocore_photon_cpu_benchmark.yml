@@ -115,7 +115,7 @@ jobs:
             --train "$RUNNER_TEMP/photon-train.jsonl" \
             --validation "$RUNNER_TEMP/photon-validation.jsonl" \
             --chunk 64 --tail 16 --prefix 4 --rank 8 \
-            --steps 2 --lr 0.0003 \
+            --steps 16 --lr 0.0003 \
             --calibration-device cpu --calibration-backend native \
             --calibration-max-tokens 256
           test -s "$RUNNER_TEMP/dhir-2b-photon.photon"
@@ -164,7 +164,7 @@ jobs:
             --worker "$PHOTON_DIR/.build/photon-core" \
             --llama-cli "$LLAMA_CLI" \
             --calibration-report "$RUNNER_TEMP/photon-calibration.json" \
-            --threads 4 --output-tokens 16 --max-context 16384 \
+            --threads 4 --output-tokens 16 --repeats 2 --max-context 16384 \
             --timeout 7200 --output "$RUNNER_TEMP/photon-cpu-benchmark.json"
 
       - name: Upload compact benchmark reports only
