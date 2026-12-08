@@ -334,22 +334,22 @@ def prepare_calibration(args) -> None:
         data = []
         for note, response in rows:
             filler = filler_en if note.isascii() else filler_hi
-            user_text = note + "\\n"
+            user_text = note + "\n"
             while token_count(tokenizer, user_text) < 96:
                 user_text += filler
             instruction = (
-                "\\nAnswer briefly using only the reference information."
+                "\nAnswer briefly using only the reference information."
                 if note.isascii()
-                else "\\nकेवल संदर्भ की जानकारी के आधार पर संक्षिप्त उत्तर दें।"
+                else "\nकेवल संदर्भ की जानकारी के आधार पर संक्षिप्त उत्तर दें।"
             )
             prompt = render_chat_prompt(tokenizer, user_text + instruction)
             count = token_count(tokenizer, prompt)
             if not 64 <= count < 512:
                 raise ValueError(f"Calibration chat prompt outside allowed token range: {count}")
-            data.append({"prompt": prompt, "response": response + "\\n"})
+            data.append({"prompt": prompt, "response": response + "\n"})
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
-            "".join(json.dumps(x, ensure_ascii=False) + "\\n" for x in data),
+            "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in data),
             encoding="utf-8",
         )
         return len(data)
