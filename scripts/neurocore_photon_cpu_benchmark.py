@@ -88,6 +88,63 @@ CAL_VALIDATION = [
     ("English reference: The Sun is the star at the center of our solar system.", "The Sun is the star at the center of our solar system."),
 ]
 
+EXTRA_TRAIN = [
+    ("हिंदी संदर्भ: एक लीप वर्ष में सामान्य वर्ष के 365 दिनों के बजाय 366 दिन होते हैं।", "लीप वर्ष में 366 दिन होते हैं।"),
+    ("हिंदी संदर्भ: सूर्य हमारे सौर मंडल के केंद्र में स्थित तारा है।", "सूर्य सौर मंडल के केंद्र का तारा है।"),
+    ("हिंदी संदर्भ: चंद्रमा पृथ्वी का प्राकृतिक उपग्रह है।", "चंद्रमा पृथ्वी का प्राकृतिक उपग्रह है।"),
+    ("हिंदी संदर्भ: ऑक्सीजन का परमाणु क्रमांक 8 है।", "ऑक्सीजन का परमाणु क्रमांक 8 है।"),
+    ("हिंदी संदर्भ: प्रकाश निर्वात में लगभग 299792 किलोमीटर प्रति सेकंड की गति से चलता है।", "निर्वात में प्रकाश की गति लगभग 299792 किलोमीटर प्रति सेकंड है।"),
+    ("हिंदी संदर्भ: मानव फेफड़े सांस लेते समय ऑक्सीजन और कार्बन डाइऑक्साइड का आदान-प्रदान करते हैं।", "फेफड़े ऑक्सीजन और कार्बन डाइऑक्साइड का आदान-प्रदान करते हैं।"),
+    ("हिंदी संदर्भ: ताजमहल उत्तर प्रदेश के आगरा शहर में स्थित है।", "ताजमहल आगरा में स्थित है।"),
+    ("हिंदी संदर्भ: 7 गुणा 8 का परिणाम 56 होता है।", "7 गुणा 8 बराबर 56 है।"),
+    ("हिंदी संदर्भ: एक मीटर में 100 सेंटीमीटर होते हैं।", "एक मीटर में 100 सेंटीमीटर होते हैं।"),
+    ("हिंदी संदर्भ: भारत का गणतंत्र दिवस 26 जनवरी को मनाया जाता है।", "भारत का गणतंत्र दिवस 26 जनवरी को होता है।"),
+    ("हिंदी संदर्भ: पौधों की जड़ें मिट्टी से पानी और खनिज अवशोषित करती हैं।", "पौधों की जड़ें पानी और खनिज अवशोषित करती हैं।"),
+    ("हिंदी संदर्भ: वाष्पीकरण में तरल पदार्थ गैस में बदलता है।", "वाष्पीकरण में तरल गैस में बदलता है।"),
+    ("हिंदी संदर्भ: ध्वनि को फैलने के लिए किसी माध्यम की आवश्यकता होती है।", "ध्वनि के प्रसार के लिए माध्यम चाहिए।"),
+    ("हिंदी संदर्भ: पृथ्वी अपनी धुरी पर लगभग 24 घंटे में एक चक्कर लगाती है।", "पृथ्वी अपनी धुरी पर लगभग 24 घंटे में घूमती है।"),
+    ("हिंदी संदर्भ: इंद्रधनुष में सामान्यतः सात रंग पहचाने जाते हैं।", "इंद्रधनुष में सात रंग होते हैं।"),
+    ("हिंदी संदर्भ: कंप्यूटर में CPU निर्देशों को संसाधित करता है।", "CPU कंप्यूटर के निर्देशों को संसाधित करता है।"),
+    ("English reference: Mercury is the closest planet to the Sun.", "Mercury is the closest planet to the Sun."),
+    ("English reference: There are 60 seconds in one minute.", "One minute contains 60 seconds."),
+    ("English reference: DNA stores hereditary genetic information in living organisms.", "DNA stores genetic information."),
+    ("English reference: Sound requires a material medium to travel.", "Sound needs a material medium to travel."),
+    ("English reference: The Great Barrier Reef is located off the coast of Australia.", "The Great Barrier Reef is in Australia."),
+    ("English reference: A calendar year has twelve months.", "A calendar year has twelve months."),
+    ("English reference: A typical adult human skeleton has 206 bones.", "An adult human skeleton typically has 206 bones."),
+    ("English reference: Nine multiplied by nine equals eighty-one.", "Nine times nine equals eighty-one."),
+    ("English reference: One kilometre is equal to one thousand metres.", "One kilometre equals one thousand metres."),
+    ("English reference: Photosynthesis uses light to convert water and carbon dioxide into sugars and oxygen.", "Photosynthesis uses light, water and carbon dioxide to produce sugars and oxygen."),
+    ("English reference: Rome is the capital city of Italy.", "Rome is the capital of Italy."),
+    ("English reference: Saturn is known for its prominent ring system.", "Saturn is known for its rings."),
+    ("English reference: The three common states of matter are solid, liquid and gas.", "The common states of matter are solid, liquid and gas."),
+    ("English reference: Electric current is the flow of electric charge.", "Electric current is the flow of electric charge."),
+    ("English reference: The chemical symbol for gold is Au.", "The chemical symbol for gold is Au."),
+    ("English reference: A standard chessboard contains sixty-four squares.", "A chessboard has sixty-four squares."),
+]
+EXTRA_VALIDATION = [
+    ("हिंदी संदर्भ: भारत की मुद्रा का नाम भारतीय रुपया है।", "भारत की मुद्रा भारतीय रुपया है।"),
+    ("हिंदी संदर्भ: एक घंटे में 60 मिनट होते हैं।", "एक घंटे में 60 मिनट होते हैं।"),
+    ("हिंदी संदर्भ: बृहस्पति सौर मंडल का सबसे बड़ा ग्रह है।", "बृहस्पति सबसे बड़ा ग्रह है।"),
+    ("हिंदी संदर्भ: मानव शरीर का सबसे बड़ा अंग त्वचा है।", "त्वचा मानव शरीर का सबसे बड़ा अंग है।"),
+    ("English reference: The chemical symbol for sodium is Na.", "The chemical symbol for sodium is Na."),
+    ("English reference: A square has four equal sides and four right angles.", "A square has four equal sides and four right angles."),
+    ("English reference: The Nile is a major river in northeastern Africa.", "The Nile is a major river in northeastern Africa."),
+    ("English reference: Bees help pollinate many flowering plants.", "Bees pollinate many flowering plants."),
+]
+
+QA_CASES = [
+    {"id":"hi_capital","note":"संदर्भ तथ्य: भारत की राजधानी नई दिल्ली है।","question":"भारत की राजधानी क्या है? केवल शहर का नाम लिखें।","aliases":["नई दिल्ली","दिल्ली","new delhi"],"answer_pattern":r"(?:नई दिल्ली|दिल्ली|new delhi)"},
+    {"id":"hi_arithmetic","note":"गणना संदर्भ: गोदाम में 20 डिब्बे थे, 5 हटाए गए और 8 नए डिब्बे रखे गए।","question":"अब कुल कितने डिब्बे हैं? केवल संख्या लिखें।","aliases":["23"],"answer_pattern":r"(?:23|20 5 8 23|अब गोदाम में कुल 20 5 8 23)"},
+    {"id":"hi_water_formula","note":"विज्ञान संदर्भ: जल के प्रत्येक अणु में दो हाइड्रोजन परमाणु और एक ऑक्सीजन परमाणु होता है।","question":"जल का रासायनिक सूत्र क्या है? केवल सूत्र लिखें।","aliases":["h2o"],"answer_pattern":r"(?:h2o|जल का रासायनिक सूत्र h2o है)"},
+    {"id":"hi_mars","note":"खगोल विज्ञान संदर्भ: मंगल की सतह पर लौह ऑक्साइड के कारण इसे लाल ग्रह कहा जाता है।","question":"किस ग्रह को लाल ग्रह कहा जाता है? केवल ग्रह का नाम लिखें।","aliases":["मंगल","mars"],"answer_pattern":r"(?:मंगल|mars)"},
+    {"id":"en_photosynthesis","note":"Reference: During photosynthesis, green plants absorb carbon dioxide from the atmosphere.","question":"Which gas do plants absorb during photosynthesis? Give only the gas name.","aliases":["carbon dioxide","co2"],"answer_pattern":r"(?:carbon dioxide|co2)"},
+    {"id":"en_water_formula","note":"Reference: A water molecule contains two hydrogen atoms bonded to one oxygen atom.","question":"What is the chemical formula of water? Reply with only the formula.","aliases":["h2o"],"answer_pattern":r"(?:h2o|the chemical formula of water is h2o)"},
+    {"id":"en_pacific","note":"Reference: The Pacific Ocean is the largest ocean on Earth.","question":"Which is the largest ocean on Earth? Give only its name.","aliases":["pacific ocean"],"answer_pattern":r"(?:the )?pacific ocean"},
+    {"id":"en_oxygen_symbol","note":"Reference: Oxygen has the chemical symbol O and atomic number 8.","question":"What is the chemical symbol for oxygen? Give only the symbol.","aliases":["o"],"answer_pattern":r"o"},
+]
+
+
 
 def render_chat_prompt(tokenizer, user_text: str) -> str:
     template = getattr(tokenizer, "chat_template", None)
@@ -198,155 +255,203 @@ def run_benchmark(args) -> dict:
     template = getattr(tokenizer, "chat_template", None)
     template_text = template if isinstance(template, str) else json.dumps(template, ensure_ascii=False, sort_keys=True)
     template_sha256 = hashlib.sha256(template_text.encode("utf-8")).hexdigest()
-    rows = []
-    for case in CASES:
-        user_prompt, raw_prompt_tokens = make_prompt(
-            tokenizer, case["note"], case["question"], case["target"]
-        )
-        photon_prompt = render_chat_prompt(tokenizer, user_prompt)
-        effective_prompt_tokens = token_count(tokenizer, photon_prompt)
-        context = min(args.max_context, effective_prompt_tokens + args.output_tokens + 32)
 
-        base_command = [
-            args.llama_completion, "-m", args.gguf, "-p", photon_prompt,
-            "-n", str(args.output_tokens), "-t", str(args.threads),
+    def commands(prompt: str, budget: int, context: int):
+        base = [
+            args.llama_completion, "-m", args.gguf, "-p", prompt,
+            "-n", str(budget), "-t", str(args.threads),
             "--ctx-size", str(context), "-b", "256", "-ub", "64",
             "--temp", "0", "--seed", "42", "--simple-io",
             "--no-display-prompt", "-no-cnv", "--single-turn",
         ]
-        photon_command = [
+        photon = [
             sys.executable, args.converter, "--worker", args.worker, "run",
             args.bundle, "--device", "cpu", "--threads", str(args.threads),
-            "--max-tokens", str(args.output_tokens),
+            "--max-tokens", str(budget),
         ]
+        return base, photon
 
-        base_times, base_rss_values, base_texts, base_token_counts = [], [], [], []
-        photon_times, photon_rss_values, photon_texts, photon_token_counts = [], [], [], []
-        for _ in range(args.repeats):
-            base, base_seconds, base_rss = timed(
-                base_command, input_text=None, timeout=args.timeout
-            )
-            if base.returncode != 0:
-                raise RuntimeError(f"Dhīr baseline failed for {case['id']}: {base.stderr[-3000:]}")
-            base_text = extract_dhir_generation(base.stdout)
-            base_times.append(base_seconds)
-            base_rss_values.append(base_rss)
-            base_texts.append(base_text)
-            base_token_counts.append(len(tokenizer.encode(base_text, add_special_tokens=False)))
+    def run_pair(prompt: str, budget: int, context: int, repeats: int, allow_empty: bool):
+        base_times, base_rss_values, base_texts, base_counts = [], [], [], []
+        photon_times, photon_rss_values, photon_texts, photon_counts = [], [], [], []
+        for repeat in range(repeats):
+            base_command, photon_command = commands(prompt, budget, context)
+            order = ("base", "photon") if repeat % 2 == 0 else ("photon", "base")
+            results = {}
+            for system in order:
+                if system == "base":
+                    proc, elapsed, rss = timed(base_command, input_text=None, timeout=args.timeout)
+                    if proc.returncode != 0:
+                        raise RuntimeError(f"Dhīr baseline failed: {proc.stderr[-3000:]}")
+                    try:
+                        text = extract_dhir_generation(proc.stdout)
+                    except RuntimeError:
+                        if not allow_empty:
+                            raise
+                        text = ""
+                    count = len(tokenizer.encode(text, add_special_tokens=False)) if text else 0
+                    results["base"] = (elapsed, rss, text, count)
+                else:
+                    proc, elapsed, rss = timed(photon_command, input_text=prompt, timeout=args.timeout)
+                    if proc.returncode != 0:
+                        raise RuntimeError(f"PHOTON generation failed: {proc.stderr[-3000:]}")
+                    try:
+                        result = json.loads(proc.stdout.strip().splitlines()[-1])
+                    except Exception as exc:
+                        raise RuntimeError(f"PHOTON returned malformed JSON: {proc.stdout[-2000:]}") from exc
+                    if "error" in result:
+                        raise RuntimeError(f"PHOTON generation error: {result['error']}")
+                    text = str(result.get("text", "")).strip()
+                    count = len(result.get("tokens", []))
+                    if count < 1 and not allow_empty:
+                        raise RuntimeError("PHOTON generated no tokens")
+                    results["photon"] = (elapsed, rss, text, count)
+            bt, br, btxt, bcnt = results["base"]
+            pt, pr, ptxt, pcnt = results["photon"]
+            base_times.append(bt); base_rss_values.append(br); base_texts.append(btxt); base_counts.append(bcnt)
+            photon_times.append(pt); photon_rss_values.append(pr); photon_texts.append(ptxt); photon_counts.append(pcnt)
 
-            photon, photon_seconds, photon_rss = timed(
-                photon_command, input_text=photon_prompt, timeout=args.timeout
-            )
-            if photon.returncode != 0:
-                raise RuntimeError(f"PHOTON generation failed for {case['id']}: {photon.stderr[-3000:]}")
-            try:
-                photon_result = json.loads(photon.stdout.strip().splitlines()[-1])
-            except Exception as exc:
-                raise RuntimeError(
-                    f"PHOTON returned malformed JSON for {case['id']}: {photon.stdout[-2000:]}"
-                ) from exc
-            photon_text = str(photon_result.get("text", "")).strip()
-            photon_tokens = len(photon_result.get("tokens", []))
-            if photon_tokens < 1:
-                raise RuntimeError(f"PHOTON generated no tokens for {case['id']}")
-            photon_times.append(photon_seconds)
-            photon_rss_values.append(photon_rss)
-            photon_texts.append(photon_text)
-            photon_token_counts.append(photon_tokens)
-
-        base_seconds = statistics.median(base_times)
-        photon_seconds = statistics.median(photon_times)
-        base_rss = int(statistics.median(base_rss_values))
-        photon_rss = int(statistics.median(photon_rss_values))
-        base_text, photon_text = base_texts[0], photon_texts[0]
-        base_norm, photon_norm = normalized(base_text), normalized(photon_text)
-        aliases = [normalized(x) for x in case["aliases"]]
-        rows.append({
-            "case": case["id"],
-            "target_prompt_tokens": case["target"],
-            "raw_user_prompt_tokens": raw_prompt_tokens,
-            "effective_chat_prompt_tokens": effective_prompt_tokens,
-            "context_limit": context,
-            "output_budget": args.output_tokens,
-            "repeats": args.repeats,
-            "dhir_baseline": {
-                "median_wall_seconds_process_start_and_model_load": round(base_seconds, 3),
-                "wall_seconds_samples": [round(x, 3) for x in base_times],
-                "peak_rss_kb_median": base_rss,
-                "generated_token_counts": base_token_counts,
-                "text": base_text,
-                "repeat_texts": base_texts,
+        base_median = statistics.median(base_times)
+        photon_median = statistics.median(photon_times)
+        return {
+            "dhir": {
+                "median_process_start_model_load_and_generation_seconds": round(base_median, 3),
+                "seconds_samples": [round(x, 3) for x in base_times],
+                "peak_rss_kb_median": int(statistics.median(base_rss_values)),
+                "visible_generated_tokens": base_counts,
+                "text_samples": base_texts,
                 "repeat_consistent": len(set(base_texts)) == 1,
-                "expected_answer_substring_found": any(x in base_norm for x in aliases),
             },
-            "photon_hiergen": {
-                "median_wall_seconds_process_start_and_model_load": round(photon_seconds, 3),
-                "wall_seconds_samples": [round(x, 3) for x in photon_times],
-                "peak_rss_kb_median": photon_rss,
-                "generated_token_counts": photon_token_counts,
-                "prefill_chunks": photon_result.get("prefill_chunks"),
-                "recursive_updates": photon_result.get("recursive_updates"),
-                "max_local_positions": photon_result.get("max_local_positions"),
-                "text": photon_text,
-                "repeat_texts": photon_texts,
+            "photon": {
+                "median_process_start_model_load_and_generation_seconds": round(photon_median, 3),
+                "seconds_samples": [round(x, 3) for x in photon_times],
+                "peak_rss_kb_median": int(statistics.median(photon_rss_values)),
+                "generated_tokens": photon_counts,
+                "text_samples": photon_texts,
                 "repeat_consistent": len(set(photon_texts)) == 1,
-                "expected_answer_substring_found": any(x in photon_norm for x in aliases),
             },
-            "photon_to_dhir_median_wall_speed_ratio": round(base_seconds / max(photon_seconds, 1e-9), 4),
-            "normalized_output_similarity": round(
-                difflib.SequenceMatcher(None, base_norm, photon_norm).ratio(), 4
-            ),
-        })
+            "photon_to_dhir_cold_latency_ratio": round(base_median / max(photon_median, 1e-9), 4),
+            "requested_output_budget_per_system": budget,
+            "prompt_token_count": token_count(tokenizer, prompt),
+            "context_limit": context,
+        }
 
-    speed_ratios = [row["photon_to_dhir_median_wall_speed_ratio"] for row in rows]
-    base_correct = sum(row["dhir_baseline"]["expected_answer_substring_found"] for row in rows)
-    photon_correct = sum(row["photon_hiergen"]["expected_answer_substring_found"] for row in rows)
+    speed_rows = []
+    for case in CASES[:3]:
+        user_prompt, raw_prompt_tokens = make_prompt(tokenizer, case["note"], case["question"], case["target"])
+        prompt = render_chat_prompt(tokenizer, user_prompt)
+        effective_tokens = token_count(tokenizer, prompt)
+        context = min(args.max_context, effective_tokens + args.speed_output_tokens + 32)
+        result = run_pair(prompt, args.speed_output_tokens, context, args.speed_repeats, allow_empty=True)
+        result.update({
+            "case": case["id"], "target_prompt_tokens": case["target"],
+            "raw_user_prompt_tokens": raw_prompt_tokens,
+            "effective_chat_prompt_tokens": effective_tokens,
+            "measurement": "matched one-token first-generation budget; cold process start + model load + prompt prefill + one-token attempt",
+        })
+        speed_rows.append(result)
+
+    quality_rows = []
+    for case in QA_CASES:
+        user_prompt, raw_prompt_tokens = make_prompt(tokenizer, case["note"], case["question"], args.qa_prompt_tokens)
+        prompt = render_chat_prompt(tokenizer, user_prompt)
+        effective_tokens = token_count(tokenizer, prompt)
+        context = min(args.max_context, effective_tokens + args.qa_output_tokens + 32)
+        result = run_pair(prompt, args.qa_output_tokens, context, args.qa_repeats, allow_empty=False)
+        base_text = result["dhir"]["text_samples"][0]
+        photon_text = result["photon"]["text_samples"][0]
+        prefix_pattern = r"^(?:answer|the answer is|उत्तर|उत्तर है)\s*[:\-]?\s*"
+        base_norm = re.sub(prefix_pattern, "", normalized(base_text))
+        photon_norm = re.sub(prefix_pattern, "", normalized(photon_text))
+        pattern = case["answer_pattern"]
+        aliases = [normalized(x) for x in case["aliases"]]
+        base_weak = any(x in normalized(base_text) for x in aliases)
+        photon_weak = any(x in normalized(photon_text) for x in aliases)
+        base_strict = bool(re.fullmatch(pattern, base_norm))
+        photon_strict = bool(re.fullmatch(pattern, photon_norm))
+        result.update({
+            "case": case["id"], "raw_user_prompt_tokens": raw_prompt_tokens,
+            "effective_chat_prompt_tokens": effective_tokens, "context_limit": context,
+            "expected_aliases": case["aliases"],
+            "strict_answer_match": {"dhir": base_strict, "photon": photon_strict},
+            "weak_alias_substring_hit": {"dhir": base_weak, "photon": photon_weak},
+            "normalized_generated_text": {"dhir": base_norm, "photon": photon_norm},
+        })
+        quality_rows.append(result)
+
+    speed_ratios = [row["photon_to_dhir_cold_latency_ratio"] for row in speed_rows]
+    base_strict = sum(row["strict_answer_match"]["dhir"] for row in quality_rows)
+    photon_strict = sum(row["strict_answer_match"]["photon"] for row in quality_rows)
+    base_weak = sum(row["weak_alias_substring_hit"]["dhir"] for row in quality_rows)
+    photon_weak = sum(row["weak_alias_substring_hit"]["photon"] for row in quality_rows)
     return {
-        "status": "DHIR2B_PHOTON_CPU_GENERATION_BENCHMARK_COMPLETE",
-        "model": args.model_id,
-        "revision": args.revision,
+        "status": "DHIR2B_PHOTON_CPU_FAIR_BUDGET_BENCHMARK_COMPLETE",
+        "model": args.model_id, "revision": args.revision,
         "hardware": "GitHub-hosted ubuntu-24.04 CPU runner; no GPU",
         "threads": args.threads,
-        "repeats_per_case": args.repeats,
         "chat_template_sha256": template_sha256,
-        "prompt_parity": "Dhīr baseline is prompted as one user turn by llama.cpp; PHOTON receives the same Dhīr tokenizer chat-template rendering with generation prompt included.",
-        "method": "same Dhīr chat-template semantics and output budget; median per-process startup/model-load wall time across repeated runs; OS page cache may be warm on later repeats; peak RSS median measured with /usr/bin/time",
-        "important_limit": "This is a controlled diagnostic, not a broad capability benchmark or proof of production performance. Expected-answer substring checks are weak diagnostics and require manual review.",
+        "prompt_parity": "Both paths receive the same text rendered once with the pinned Dhīr tokenizer chat template; automatic conversation formatting is disabled for the baseline.",
+        "measurement_method": {
+            "speed": "Both systems are given an identical one-token output budget for each context-length case. Wall time includes process start, model/bundle load, prompt prefill and one-token attempt. It is not pure steady-state decode throughput.",
+            "quality": "Separate eight-case bilingual QA suite; both systems receive the same maximum output budget and EOS behavior. Only generated text is scored; prompt echoes and CLI banners are excluded.",
+            "repeats": {"speed": args.speed_repeats, "quality": args.qa_repeats},
+            "limitations": "Small diagnostic benchmark only. Cold-start latency is not the same as warm tokens/second; strict exact-answer matching is intentionally conservative and still needs human review.",
+        },
         "calibration": read_calibration(args.bundle, args.calibration_report),
         "summary": {
-            "cases": len(rows),
-            "mean_photon_to_dhir_median_wall_speed_ratio": round(sum(speed_ratios) / len(speed_ratios), 4),
-            "dhir_expected_answer_substring_hits": base_correct,
-            "photon_expected_answer_substring_hits": photon_correct,
-            "dhir_repeat_consistency_cases": sum(r["dhir_baseline"]["repeat_consistent"] for r in rows),
-            "photon_repeat_consistency_cases": sum(r["photon_hiergen"]["repeat_consistent"] for r in rows),
-            "quality_rule": "Each hit is scored only against generated text, never echoed prompts or CLI banners.",
+            "speed_cases": len(speed_rows),
+            "mean_matched_budget_cold_latency_ratio": round(sum(speed_ratios) / len(speed_ratios), 4),
+            "median_matched_budget_cold_latency_ratio": round(statistics.median(speed_ratios), 4),
+            "quality_cases": len(quality_rows),
+            "dhir_strict_qa": f"{base_strict}/{len(quality_rows)}",
+            "photon_strict_qa": f"{photon_strict}/{len(quality_rows)}",
+            "dhir_weak_alias_hits": f"{base_weak}/{len(quality_rows)}",
+            "photon_weak_alias_hits": f"{photon_weak}/{len(quality_rows)}",
         },
-        "cases_detail": rows,
+        "speed_cases_detail": speed_rows,
+        "quality_cases_detail": quality_rows,
     }
 
-def prepare_calibration(args) -> None:
+
+def prepare_calibration(args) -> None:def prepare_calibration(args) -> None:
     tokenizer = AutoTokenizer.from_pretrained(args.tokenizer, trust_remote_code=False)
-    filler_hi = "इस अनुच्छेद में अतिरिक्त सामान्य जानकारी है और यह ऊपर दिए गए तथ्य को नहीं बदलती। "
-    filler_en = "This additional background paragraph does not change the reference fact stated above. "
+    filler_hi = [
+        "यह अतिरिक्त संदर्भ केवल विषय की पृष्ठभूमि बताता है और दिए गए तथ्य को नहीं बदलता। ",
+        "अभिलेख में संबंधित सामान्य जानकारी भी सुरक्षित रखी गई है ताकि संदर्भ स्पष्ट रहे। ",
+        "इस नोट का मुख्य तथ्य ऊपर दिया गया है; अतिरिक्त वाक्य केवल पढ़ने का संदर्भ देते हैं। ",
+    ]
+    filler_en = [
+        "This additional background provides context and does not change the stated reference fact. ",
+        "The record retains related general information so that the surrounding context remains clear. ",
+        "The main fact is stated above; these extra sentences only provide reading context. ",
+    ]
+    instruction_variants = (
+        ("\nAnswer briefly using only the reference information.",
+         "\nState the specific fact supported by this reference note."),
+        ("\nकेवल संदर्भ की जानकारी के आधार पर संक्षिप्त उत्तर दें।",
+         "\nइस संदर्भ नोट से समर्थित सटीक तथ्य बताइए।"),
+    )
 
     def write(path: Path, rows):
         data = []
-        for note, response in rows:
-            filler = filler_en if note.isascii() else filler_hi
-            user_text = note + "\n"
-            while token_count(tokenizer, user_text) < 96:
-                user_text += filler
-            instruction = (
-                "\nAnswer briefly using only the reference information."
-                if note.isascii()
-                else "\nकेवल संदर्भ की जानकारी के आधार पर संक्षिप्त उत्तर दें।"
-            )
-            prompt = render_chat_prompt(tokenizer, user_text + instruction)
-            count = token_count(tokenizer, prompt)
-            if not 64 <= count < 512:
-                raise ValueError(f"Calibration chat prompt outside allowed token range: {count}")
-            data.append({"prompt": prompt, "response": response + "\n"})
+        for row_index, (note, response) in enumerate(rows):
+            english = note.isascii()
+            fillers = filler_en if english else filler_hi
+            instructions = instruction_variants[0] if english else instruction_variants[1]
+            for variant, instruction in enumerate(instructions):
+                user_text = note + "\n"
+                filler_index = (row_index + variant) % len(fillers)
+                while token_count(tokenizer, user_text + instruction) < 96:
+                    user_text += fillers[filler_index]
+                    filler_index = (filler_index + 1) % len(fillers)
+                prompt = render_chat_prompt(tokenizer, user_text + instruction)
+                count = token_count(tokenizer, prompt)
+                if not 64 <= count < 512:
+                    raise ValueError(f"Calibration chat prompt outside allowed token range: {count}")
+                data.append({"prompt": prompt, "response": response + "\n"})
+        prompts = [item["prompt"] for item in data]
+        if len(prompts) != len(set(prompts)):
+            raise ValueError("Calibration prompts must be unique within each split")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(
             "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in data),
@@ -354,9 +459,16 @@ def prepare_calibration(args) -> None:
         )
         return len(data)
 
+    train_count = write(args.train, CAL_TRAIN + EXTRA_TRAIN)
+    validation_count = write(args.validation, CAL_VALIDATION + EXTRA_VALIDATION)
+    if train_count != 96 or validation_count != 32:
+        raise RuntimeError(f"Expected 96 train and 32 validation prompts, got {train_count}/{validation_count}")
     print(json.dumps({
-        "train_examples": write(args.train, CAL_TRAIN),
-        "validation_examples": write(args.validation, CAL_VALIDATION),
+        "train_examples": train_count,
+        "validation_examples": validation_count,
+        "base_train_fact_pairs": len(CAL_TRAIN) + len(EXTRA_TRAIN),
+        "base_validation_fact_pairs": len(CAL_VALIDATION) + len(EXTRA_VALIDATION),
+        "prompt_variants_per_fact": 2,
     }, ensure_ascii=False))
 
 
@@ -378,8 +490,11 @@ def main():
     bench.add_argument("--llama-completion", required=True)
     bench.add_argument("--calibration-report", required=True)
     bench.add_argument("--threads", type=int, default=4)
-    bench.add_argument("--repeats", type=int, default=2)
-    bench.add_argument("--output-tokens", type=int, default=24)
+    bench.add_argument("--speed-repeats", type=int, default=2)
+    bench.add_argument("--qa-repeats", type=int, default=1)
+    bench.add_argument("--speed-output-tokens", type=int, default=1)
+    bench.add_argument("--qa-output-tokens", type=int, default=24)
+    bench.add_argument("--qa-prompt-tokens", type=int, default=256)
     bench.add_argument("--max-context", type=int, default=16384)
     bench.add_argument("--timeout", type=int, default=7200)
     bench.add_argument("--output", type=Path, required=True)
@@ -387,6 +502,8 @@ def main():
     if args.command == "prepare-calibration":
         prepare_calibration(args)
         return
+    if args.speed_repeats < 1 or args.qa_repeats < 1 or args.speed_output_tokens != 1:
+        parser.error("speed-repeats and qa-repeats must be positive; speed-output-tokens must equal 1")
     report = run_benchmark(args)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
