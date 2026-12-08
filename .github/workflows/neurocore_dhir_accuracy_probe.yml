@@ -121,6 +121,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: neurocore-dhir2b-accuracy-ab
-          path: \${{ runner.temp }}/dhir-accuracy-ab-report.json
+          path: ${{ runner.temp }}/dhir-accuracy-ab-report.json
           if-no-files-found: error
           retention-days: 14
