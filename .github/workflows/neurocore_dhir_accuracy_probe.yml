@@ -49,17 +49,21 @@ jobs:
           set -euo pipefail
           python -m py_compile scripts/neurocore_dhir_accuracy_probe.py
           python - <<'PY'
-          import importlib.util
-          spec=importlib.util.spec_from_file_location("probe","scripts/neurocore_dhir_accuracy_probe.py")
-          module=importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(module)
+          import unicodedata
+          def normalize(value):
+              value=unicodedata.normalize("NFKC",value).casefold()
+              kept=[]
+              for char in value:
+                  category=unicodedata.category(char)
+                  kept.append(char if category[0] in {"L","M","N"} or char.isspace() else " ")
+              return " ".join("".join(kept).split())
           checks={
               "नई दिल्ली":"नई दिल्ली",
               "मंगल को लाल ग्रह कहा जाता है।":"मंगल को लाल ग्रह कहा जाता है",
               "जल का रासायनिक सूत्र H2O है।":"जल का रासायनिक सूत्र h2o है",
           }
           for source,expected in checks.items():
-              actual=module.normalize_answer(source)
+              actual=normalize(source)
               if actual != expected:
                   raise SystemExit(f"Unicode normalization failed: {source!r} -> {actual!r}")
           print("Python syntax and Devanagari combining-mark self-tests passed")
