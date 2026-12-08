@@ -208,11 +208,11 @@ def run_benchmark(args) -> dict:
         context = min(args.max_context, effective_prompt_tokens + args.output_tokens + 32)
 
         base_command = [
-            args.llama_cli, "-m", args.gguf, "-p", photon_prompt,
+            args.llama_completion, "-m", args.gguf, "-p", photon_prompt,
             "-n", str(args.output_tokens), "-t", str(args.threads),
             "--ctx-size", str(context), "-b", "256", "-ub", "64",
             "--temp", "0", "--seed", "42", "--simple-io",
-            "--no-display-prompt", "--no-conversation", "--log-disable",
+            "--no-display-prompt", "-no-cnv", "--single-turn", "--log-disable",
         ]
         photon_command = [
             sys.executable, args.converter, "--worker", args.worker, "run",
@@ -375,7 +375,7 @@ def main():
     bench.add_argument("--bundle", required=True)
     bench.add_argument("--converter", required=True)
     bench.add_argument("--worker", required=True)
-    bench.add_argument("--llama-cli", required=True)
+    bench.add_argument("--llama-completion", required=True)
     bench.add_argument("--calibration-report", required=True)
     bench.add_argument("--threads", type=int, default=4)
     bench.add_argument("--repeats", type=int, default=2)
