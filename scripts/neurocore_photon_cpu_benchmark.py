@@ -413,7 +413,7 @@ def run_benchmark(args) -> dict:
     }
 
 
-def prepare_calibration(args) -> None:def prepare_calibration(args) -> None:
+def prepare_calibration(args) -> None:
     tokenizer = AutoTokenizer.from_pretrained(args.tokenizer, trust_remote_code=False)
     filler_hi = [
         "यह अतिरिक्त संदर्भ केवल विषय की पृष्ठभूमि बताता है और दिए गए तथ्य को नहीं बदलता। ",
