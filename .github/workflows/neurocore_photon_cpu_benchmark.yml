@@ -101,10 +101,12 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
             -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
             -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
-          cmake --build "$LLAMA_CPP_DIR/build" --target llama llama-cli --parallel 4
+          cmake --build "$LLAMA_CPP_DIR/build" --target llama llama-cli llama-completion --parallel 4
           test -f "$LLAMA_CPP_DIR/build/bin/libllama.so"
           test -x "$LLAMA_CPP_DIR/build/bin/llama-cli"
-          echo "LLAMA_CLI=$LLAMA_CPP_DIR/build/bin/llama-cli" >> "$GITHUB_ENV"
+          test -x "$LLAMA_CPP_DIR/build/bin/llama-completion"
+          "$LLAMA_CPP_DIR/build/bin/llama-completion" --help >/dev/null
+          echo "LLAMA_COMPLETION=$LLAMA_CPP_DIR/build/bin/llama-completion" >> "$GITHUB_ENV"
 
       - name: Build PHOTON CPU worker against the same llama.cpp
         run: |
@@ -200,7 +202,7 @@ jobs:
             --gguf "$DHIR_GGUF" --bundle "$PHOTON_BUNDLE" \
             --converter "$PHOTON_DIR/converter.py" \
             --worker "$PHOTON_DIR/.build/photon-core" \
-            --llama-cli "$LLAMA_CLI" \
+            --llama-completion "$LLAMA_COMPLETION" \
             --calibration-report "$RUNNER_TEMP/photon-calibration.json" \
             --threads 4 --output-tokens 16 --repeats 2 --max-context 16384 \
             --timeout 7200 --output "$RUNNER_TEMP/photon-cpu-benchmark.json"
