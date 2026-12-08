@@ -101,15 +101,15 @@ def render_chat_prompt(tokenizer, user_text: str) -> str:
 
 
 def extract_dhir_generation(stdout: str) -> str:
-    clean = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", stdout)
-    # With --no-conversation/--no-display-prompt, stdout should contain only
-    # completion text. Keep a defensive filter for timing summaries and empty
-    # CLI banner lines; never count an echoed user prompt as model output.
-    generated = clean.split("[ Prompt:", 1)[0].strip()
-    generated = re.sub(r"(?m)^Loading model\.\.\.\s*", "", generated).strip()
+    clean = re.sub(r"\\x1b\\[[0-9;]*[A-Za-z]", "", stdout)
+    # With -no-cnv and --no-display-prompt, input prompt echo is suppressed;
+    # output-level tokens remain on stdout. INFO/perf logs are sent to stderr.
+    # Remove the completion example's explicit EOG marker, when it is present.
+    generated = clean.split(" [end of text]", 1)[0].strip()
+    generated = re.sub(r"(?m)^Loading model\\.\\.\\.\\s*", "", generated).strip()
     if not generated:
         raise RuntimeError(
-            "Could not isolate llama-cli generated text from stdout: " + clean[-1200:]
+            "llama-completion returned no generated text; stdout tail: " + clean[-1200:]
         )
     return generated
 
@@ -212,7 +212,7 @@ def run_benchmark(args) -> dict:
             "-n", str(args.output_tokens), "-t", str(args.threads),
             "--ctx-size", str(context), "-b", "256", "-ub", "64",
             "--temp", "0", "--seed", "42", "--simple-io",
-            "--no-display-prompt", "-no-cnv", "--single-turn", "--log-disable",
+            "--no-display-prompt", "-no-cnv", "--single-turn",
         ]
         photon_command = [
             sys.executable, args.converter, "--worker", args.worker, "run",
