@@ -87,6 +87,13 @@ jobs:
           print("Patched calibration JSON framing and passed Python syntax compilation")
           PY
 
+      - name: Validate Python syntax before downloading the model
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/neurocore_photon_cpu_benchmark.py
+          python -m py_compile "$PHOTON_DIR/calibrate_native.py"
+          echo "Benchmark and patched PHOTON calibration scripts passed py_compile"
+
       - name: Install CPU model and converter dependencies
         run: |
           python -m pip install --upgrade pip
