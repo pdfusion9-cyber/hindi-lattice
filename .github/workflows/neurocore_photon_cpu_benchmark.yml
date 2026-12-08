@@ -92,6 +92,7 @@ jobs:
           set -euo pipefail
           python -m py_compile scripts/neurocore_photon_cpu_benchmark.py
           python -m py_compile "$PHOTON_DIR/calibrate_native.py"
+          python scripts/neurocore_photon_cpu_benchmark.py benchmark --help >/dev/null
           echo "Benchmark and patched PHOTON calibration scripts passed py_compile"
 
       - name: Install CPU model and converter dependencies
@@ -211,7 +212,9 @@ jobs:
             --worker "$PHOTON_DIR/.build/photon-core" \
             --llama-completion "$LLAMA_COMPLETION" \
             --calibration-report "$RUNNER_TEMP/photon-calibration.json" \
-            --threads 4 --output-tokens 16 --repeats 2 --max-context 16384 \
+            --threads 4 --speed-output-tokens 1 --speed-repeats 3 \
+            --qa-output-tokens 24 --qa-repeats 1 --qa-prompt-tokens 256 \
+            --max-context 16384 \
             --timeout 7200 --output "$RUNNER_TEMP/photon-cpu-benchmark.json"
 
       - name: Upload compact benchmark reports only
