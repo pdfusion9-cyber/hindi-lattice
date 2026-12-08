@@ -87,12 +87,11 @@ jobs:
           print("Patched calibration JSON framing and passed Python syntax compilation")
           PY
 
-      - name: Validate Python syntax before downloading the model
+      - name: Validate Python syntax before dependency installation
         run: |
           set -euo pipefail
           python -m py_compile scripts/neurocore_photon_cpu_benchmark.py
           python -m py_compile "$PHOTON_DIR/calibrate_native.py"
-          python scripts/neurocore_photon_cpu_benchmark.py benchmark --help >/dev/null
           echo "Benchmark and patched PHOTON calibration scripts passed py_compile"
 
       - name: Install CPU model and converter dependencies
@@ -101,6 +100,13 @@ jobs:
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.11.0'
           python -m pip install numpy~=2.2.6 'sentencepiece>=0.1.98,<0.3.0' 'transformers==4.57.6' 'protobuf>=4.21.0,<5.0.0' huggingface_hub safetensors jinja2
           python -m pip install "$LLAMA_CPP_DIR/gguf-py"
+
+      - name: Validate benchmark CLI after installing dependencies
+        run: |
+          set -euo pipefail
+          python scripts/neurocore_photon_cpu_benchmark.py benchmark --help >/dev/null
+          python scripts/neurocore_photon_cpu_benchmark.py prepare-calibration --help >/dev/null
+          echo "Benchmark CLI parser checks passed after transformers installation"
 
       - name: Build Dhīr-support llama.cpp CPU library and baseline CLI
         run: |
