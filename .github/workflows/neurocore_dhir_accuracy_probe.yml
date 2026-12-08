@@ -1,0 +1,126 @@
+name: NeuroCore Dhīr-2B Accuracy A-B Probe
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/neurocore-dhir-accuracy-20261208
+    paths:
+      - .github/workflows/neurocore_dhir_accuracy_probe.yml
+      - scripts/neurocore_dhir_accuracy_probe.py
+
+permissions:
+  contents: read
+
+jobs:
+  dhir-accuracy-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      DHIR_LLAMA_SHA: e4503163bdb5636369779bfebfee742deb2a3a61
+      DHIR_MODEL_ID: zenteiq-ai/Dhir-2B
+      DHIR_MODEL_REVISION: 7cbe444cd1e45e25197cfa0f683b2cb575858169
+
+    steps:
+      - name: Checkout isolated Dhīr accuracy branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dhir-accuracy-20261208
+
+      - name: Install native CPU build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake git time
+
+      - name: Fetch pinned Dhīr-compatible llama.cpp
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/zenteiq-research/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" fetch --depth=1 origin "$DHIR_LLAMA_SHA"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$DHIR_LLAMA_SHA"
+          echo "LLAMA_CPP_DIR=$RUNNER_TEMP/llama.cpp" >> "$GITHUB_ENV"
+
+      - name: Validate probe syntax and Unicode scorer
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/neurocore_dhir_accuracy_probe.py
+          python - <<'PY'
+          import importlib.util
+          spec=importlib.util.spec_from_file_location("probe","scripts/neurocore_dhir_accuracy_probe.py")
+          module=importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          checks={
+              "नई दिल्ली":"नई दिल्ली",
+              "मंगल को लाल ग्रह कहा जाता है।":"मंगल को लाल ग्रह कहा जाता है",
+              "जल का रासायनिक सूत्र H2O है।":"जल का रासायनिक सूत्र h2o है",
+          }
+          for source,expected in checks.items():
+              actual=module.normalize_answer(source)
+              if actual != expected:
+                  raise SystemExit(f"Unicode normalization failed: {source!r} -> {actual!r}")
+          print("Python syntax and Devanagari combining-mark self-tests passed")
+          PY
+
+      - name: Install pinned CPU model dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install 'transformers==4.57.6' 'sentencepiece>=0.1.98,<0.3.0' 'protobuf>=4.21.0,<5.0.0' huggingface_hub safetensors jinja2
+
+      - name: Build Dhīr-support llama-completion CPU binary
+        run: |
+          set -euo pipefail
+          cmake -S "$LLAMA_CPP_DIR" -B "$LLAMA_CPP_DIR/build" \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
+            -DGGML_CUDA=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+            -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_UI=OFF -DLLAMA_USE_PREBUILT_UI=OFF
+          cmake --build "$LLAMA_CPP_DIR/build" --target llama llama-completion --parallel 4
+          test -x "$LLAMA_CPP_DIR/build/bin/llama-completion"
+          "$LLAMA_CPP_DIR/build/bin/llama-completion" --help >/dev/null
+          echo "LLAMA_COMPLETION=$LLAMA_CPP_DIR/build/bin/llama-completion" >> "$GITHUB_ENV"
+
+      - name: Download immutable Dhīr-2B model snapshot
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import snapshot_download
+          path=snapshot_download(
+              repo_id=os.environ["DHIR_MODEL_ID"],
+              revision=os.environ["DHIR_MODEL_REVISION"],
+              local_dir=os.path.join(os.environ["RUNNER_TEMP"],"dhir-source"),
+              allow_patterns=["*.json","*.safetensors","*.model","*.txt","*.jinja","README*","LICENSE*"])
+          with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as f:
+              f.write(f"DHIR_MODEL_DIR={path}\n")
+          print("Pinned Dhīr snapshot:",path)
+          PY
+
+      - name: Convert immutable Dhīr-2B to BF16 GGUF
+        run: |
+          set -euo pipefail
+          python -m pip install "$LLAMA_CPP_DIR/gguf-py"
+          python "$LLAMA_CPP_DIR/convert_hf_to_gguf.py" "$DHIR_MODEL_DIR" \
+            --outfile "$RUNNER_TEMP/dhir-2b-bf16.gguf" --outtype bf16
+          test -s "$RUNNER_TEMP/dhir-2b-bf16.gguf"
+          echo "DHIR_GGUF=$RUNNER_TEMP/dhir-2b-bf16.gguf" >> "$GITHUB_ENV"
+
+      - name: Run original versus accuracy-oriented prompt A-B test
+        run: |
+          set -euo pipefail
+          python scripts/neurocore_dhir_accuracy_probe.py \
+            --tokenizer "$DHIR_MODEL_DIR" \
+            --gguf "$DHIR_GGUF" \
+            --llama-completion "$LLAMA_COMPLETION" \
+            --threads 4 --repeats 3 --output-tokens 32 \
+            --max-context 16384 --timeout 7200 \
+            --output "$RUNNER_TEMP/dhir-accuracy-ab-report.json"
+
+      - name: Upload accuracy A-B report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-dhir2b-accuracy-ab
+          path: \${{ runner.temp }}/dhir-accuracy-ab-report.json
+          if-no-files-found: error
+          retention-days: 14
