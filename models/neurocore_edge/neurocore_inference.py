@@ -28,6 +28,7 @@ def run_neurocore_inference(
     adaptive_token_budget: bool = False,
     context_limit: int = 16384,
     context_reserve: int = 128,
+    max_time_seconds: float | None = None,
 ) -> dict[str, Any]:
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("prompt must be a non-empty string")
@@ -35,6 +36,8 @@ def run_neurocore_inference(
         raise ValueError(f"mode must be one of {sorted(VALID_MODES)}")
     if not 1 <= int(max_new_tokens) <= 4096:
         raise ValueError("max_new_tokens must be between 1 and 4096")
+    if max_time_seconds is not None and not 1.0 <= float(max_time_seconds) <= 300.0:
+        raise ValueError("max_time_seconds must be between 1 and 300")
 
     encode_chat = getattr(tokenizer, "encode_chat_with_metadata", None)
     if callable(encode_chat):
@@ -73,6 +76,8 @@ def run_neurocore_inference(
         effective_max_new_tokens = budget.effective_tokens
         budget_metadata = budget.to_dict()
 
+    generation_limits = {} if max_time_seconds is None else {"max_time": float(max_time_seconds)}
+
     if mode == "task_expert":
         if suggested_expert is None:
             raise ValueError("task has no registered fixed-expert mapping")
@@ -81,6 +86,7 @@ def run_neurocore_inference(
             max_new_tokens=effective_max_new_tokens,
             do_sample=do_sample,
             expert_id=int(suggested_expert),
+            **generation_limits,
         )
         selected_expert = int(suggested_expert)
     elif mode == "top2":
@@ -88,6 +94,7 @@ def run_neurocore_inference(
             **inputs,
             max_new_tokens=effective_max_new_tokens,
             do_sample=do_sample,
+            **generation_limits,
         )
         selected_expert = None
     else:
@@ -98,6 +105,7 @@ def run_neurocore_inference(
             **inputs,
             max_new_tokens=effective_max_new_tokens,
             do_sample=do_sample,
+            **generation_limits,
         )
         selected_expert = None
 
@@ -137,6 +145,7 @@ def run_neurocore_inference(
         ),
         "prompt_tokens": prompt_length,
         "max_new_tokens": effective_max_new_tokens,
+        "max_time_seconds": max_time_seconds,
         "adaptive_token_budget": bool(adaptive_token_budget),
         "adaptive_budget": budget_metadata,
         "generated_tokens": generated_count,
