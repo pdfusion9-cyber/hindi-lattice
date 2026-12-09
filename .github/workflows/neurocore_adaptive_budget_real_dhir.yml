@@ -1,0 +1,68 @@
+name: NeuroCore real Dhīr-2B adaptive token budget CPU pilot
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/neurocore_adaptive_budget_pilot.py'
+      - 'models/neurocore_edge/adaptive_token_budget.py'
+      - 'models/neurocore_edge/dhir2b_neurocore.py'
+      - 'models/neurocore_edge/neurocore_tokenizer.py'
+      - 'models/neurocore_edge/dhir_vendor/**'
+      - 'models/neurocore_edge/requirements-dhir2b.txt'
+      - '.github/workflows/neurocore_adaptive_budget_real_dhir.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neurocore-adaptive-real-dhir-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  real-dhir-cpu-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_ENABLE_HF_TRANSFER: '0'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU-only PyTorch and pinned Dhīr dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Verify Python modules and adaptive budget unit tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile adaptive_token_budget.py neurocore_adaptive_budget_pilot.py dhir2b_neurocore.py neurocore_tokenizer.py
+          python -m unittest -v test_adaptive_token_budget.py
+      - name: Run bounded real Dhīr-2B CPU generation A/B/C pilot
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python neurocore_adaptive_budget_pilot.py \
+            --output /tmp/neurocore-adaptive-real-dhir-report.json \
+            --threads 4 \
+            --max-time-seconds 120
+      - name: Upload real Dhīr-2B budget comparison report
+        if: always() && hashFiles('/tmp/neurocore-adaptive-real-dhir-report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-adaptive-real-dhir-cpu-pilot
+          path: /tmp/neurocore-adaptive-real-dhir-report.json
+          if-no-files-found: error
+          retention-days: 30
