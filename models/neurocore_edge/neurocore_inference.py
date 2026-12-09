@@ -9,6 +9,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from adaptive_token_budget import choose_adaptive_budget
+
 
 VALID_MODES = {"task_expert", "top2", "base_dhir"}
 
@@ -23,13 +25,16 @@ def run_neurocore_inference(
     mode: str = "task_expert",
     max_new_tokens: int = 32,
     do_sample: bool = False,
+    adaptive_token_budget: bool = False,
+    context_limit: int = 16384,
+    context_reserve: int = 128,
 ) -> dict[str, Any]:
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("prompt must be a non-empty string")
     if mode not in VALID_MODES:
         raise ValueError(f"mode must be one of {sorted(VALID_MODES)}")
-    if not 1 <= int(max_new_tokens) <= 384:
-        raise ValueError("max_new_tokens must be between 1 and 384")
+    if not 1 <= int(max_new_tokens) <= 4096:
+        raise ValueError("max_new_tokens must be between 1 and 4096")
 
     encode_chat = getattr(tokenizer, "encode_chat_with_metadata", None)
     if callable(encode_chat):
@@ -54,13 +59,26 @@ def run_neurocore_inference(
     control = encoded["control_metadata"]
     text_meta = encoded["text_metadata"]
     suggested_expert = control.get("suggested_expert_id")
+    prompt_length = int(inputs["input_ids"].shape[-1])
+    budget_metadata = None
+    effective_max_new_tokens = int(max_new_tokens)
+    if adaptive_token_budget:
+        budget = choose_adaptive_budget(
+            prompt,
+            task=task,
+            prompt_tokens=prompt_length,
+            context_limit=context_limit,
+            context_reserve=context_reserve,
+        )
+        effective_max_new_tokens = budget.effective_tokens
+        budget_metadata = budget.to_dict()
 
     if mode == "task_expert":
         if suggested_expert is None:
             raise ValueError("task has no registered fixed-expert mapping")
         generate_fn = lambda: model.generate(
             **inputs,
-            max_new_tokens=max_new_tokens,
+            max_new_tokens=effective_max_new_tokens,
             do_sample=do_sample,
             expert_id=int(suggested_expert),
         )
@@ -68,7 +86,7 @@ def run_neurocore_inference(
     elif mode == "top2":
         generate_fn = lambda: model.generate(
             **inputs,
-            max_new_tokens=max_new_tokens,
+            max_new_tokens=effective_max_new_tokens,
             do_sample=do_sample,
         )
         selected_expert = None
@@ -78,7 +96,7 @@ def run_neurocore_inference(
             raise ValueError("base_dhir mode requires model.generate_base to bypass adapter hooks")
         generate_fn = lambda: generate_base(
             **inputs,
-            max_new_tokens=max_new_tokens,
+            max_new_tokens=effective_max_new_tokens,
             do_sample=do_sample,
         )
         selected_expert = None
@@ -91,7 +109,6 @@ def run_neurocore_inference(
         sequences = sequences["sequences"]
     if not hasattr(sequences, "shape") or len(sequences.shape) != 2:
         raise TypeError("model.generate must return a rank-2 token tensor or generation output")
-    prompt_length = int(inputs["input_ids"].shape[-1])
     generated_ids = sequences[0, prompt_length:]
     generated_count = int(generated_ids.numel())
     if generated_count < 1:
@@ -119,6 +136,9 @@ def run_neurocore_inference(
             "UNTRAINED_NOT_QUALITY_VALIDATED" if mode == "top2" else None
         ),
         "prompt_tokens": prompt_length,
+        "max_new_tokens": effective_max_new_tokens,
+        "adaptive_token_budget": bool(adaptive_token_budget),
+        "adaptive_budget": budget_metadata,
         "generated_tokens": generated_count,
         "elapsed_seconds": round(elapsed, 4),
         "tokens_per_second": round(generated_count / elapsed, 3),
