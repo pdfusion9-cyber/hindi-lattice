@@ -1,0 +1,42 @@
+name: NeuroCore adaptive token budget CPU tests
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/adaptive_token_budget.py'
+      - 'models/neurocore_edge/test_adaptive_token_budget.py'
+      - 'models/neurocore_edge/neurocore_inference.py'
+      - 'models/neurocore_edge/test_neurocore_inference.py'
+      - '.github/workflows/neurocore_adaptive_token_budget.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  adaptive-budget-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU-only test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+      - name: Compile and run adaptive budget and inference tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile adaptive_token_budget.py neurocore_inference.py test_adaptive_token_budget.py test_neurocore_inference.py
+          python -m unittest -v test_adaptive_token_budget.py test_neurocore_inference.py
