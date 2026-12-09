@@ -87,21 +87,42 @@ class NeuroCoreInferenceRunnerTests(unittest.TestCase):
         self.assertEqual(result["mode"], "base_dhir")
 
 
-    def test_384_new_tokens_are_forwarded(self):
+    def test_4096_new_tokens_are_forwarded(self):
         model = FakeModel()
         run_neurocore_inference(
             model, FakeTokenizer(), "नमस्ते",
             task="hindi_indic_docs", language_tag="hi",
-            mode="base_dhir", max_new_tokens=384,
+            mode="base_dhir", max_new_tokens=4096,
         )
-        self.assertEqual(model.calls[-1]["max_new_tokens"], 384)
+        self.assertEqual(model.calls[-1]["max_new_tokens"], 4096)
 
-    def test_more_than_384_new_tokens_rejected(self):
-        with self.assertRaisesRegex(ValueError, "1 and 384"):
+    def test_more_than_4096_new_tokens_rejected(self):
+        with self.assertRaisesRegex(ValueError, "1 and 4096"):
             run_neurocore_inference(
                 FakeModel(), FakeTokenizer(), "नमस्ते",
                 task="hindi_indic_docs", language_tag="hi",
-                mode="base_dhir", max_new_tokens=385,
+                mode="base_dhir", max_new_tokens=4097,
+            )
+
+    def test_adaptive_budget_is_applied_and_reported(self):
+        model = FakeModel()
+        result = run_neurocore_inference(
+            model, FakeTokenizer(), "भारत की राजधानी क्या है?",
+            task="general", language_tag="hi", mode="base_dhir",
+            max_new_tokens=32, adaptive_token_budget=True,
+        )
+        self.assertEqual(model.calls[-1]["max_new_tokens"], 1024)
+        self.assertEqual(result["max_new_tokens"], 1024)
+        self.assertTrue(result["adaptive_token_budget"])
+        self.assertEqual(result["adaptive_budget"]["effective_tokens"], 1024)
+
+    def test_adaptive_budget_fails_closed_when_context_is_too_full(self):
+        with self.assertRaisesRegex(ValueError, "insufficient context headroom"):
+            run_neurocore_inference(
+                FakeModel(), FakeTokenizer(), "भारत की राजधानी क्या है?",
+                task="general", language_tag="hi", mode="base_dhir",
+                adaptive_token_budget=True, context_limit=1000,
+                context_reserve=128,
             )
 
 
