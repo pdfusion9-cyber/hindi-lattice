@@ -118,6 +118,27 @@ class DirectNoExpertsTests(unittest.TestCase):
 
         self.assertEqual(validate_dhir_config(RealCfg(), Tok())["vocab_size"], 32)
 
+    def test_model_exposes_adaptive_generation_entrypoint(self):
+        class AdaptiveTok:
+            def encode_with_metadata(self, prompt, **kwargs):
+                return {
+                    "encoding": {"input_ids": torch.tensor([[1, 2, 3]])},
+                    "control_metadata": {},
+                    "text_metadata": {},
+                }
+
+            def decode(self, ids, **kwargs):
+                return "ok"
+
+        model = self.make()
+        model.backbone.config.max_position_embeddings = 16384
+        result = model.generate_adaptive(
+            AdaptiveTok(), "भारत की राजधानी क्या है?", task="general"
+        )
+        self.assertEqual(result["runtime"], "neurocore_noexperts")
+        self.assertEqual(result["max_new_tokens"], 1024)
+        self.assertFalse(result["weights_modified"])
+
     def test_vocab_mismatch_is_rejected(self):
         class RealCfg:
             vocab_size = 32
