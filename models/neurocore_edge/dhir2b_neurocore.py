@@ -143,6 +143,15 @@ class Dhir2BNeuroCore(nn.Module):
     def generate_base(self, *args, **kwargs):
         return self.backbone.generate(*args, **kwargs)
 
+    def generate_adaptive(self, tokenizer, prompt: str, **kwargs):
+        """Run this NeuroCore checkpoint with its adaptive token-budget controller.
+
+        This runtime entry point works for both BF16 and packed-W158 backbones.
+        It changes generation limits only and never modifies checkpoint weights.
+        """
+        from adaptive_generation import generate_adaptive
+        return generate_adaptive(self, tokenizer, prompt, **kwargs)
+
     def train(self, mode: bool = True):
         if mode:
             raise RuntimeError(
