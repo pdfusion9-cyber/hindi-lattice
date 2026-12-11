@@ -152,6 +152,15 @@ class Dhir2BNeuroCore(nn.Module):
         from adaptive_generation import generate_adaptive
         return generate_adaptive(self, tokenizer, prompt, **kwargs)
 
+    def generate_response(self, tokenizer, prompt: str, **kwargs):
+        """Recommended high-level response API; adaptive budgeting is on by default.
+
+        Use generate()/generate_base() only when a caller explicitly needs the
+        low-level Transformers-compatible token interface.
+        """
+        from adaptive_generation import generate_adaptive
+        return generate_adaptive(self, tokenizer, prompt, **kwargs)
+
     def train(self, mode: bool = True):
         if mode:
             raise RuntimeError(
