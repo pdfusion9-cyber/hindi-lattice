@@ -11,6 +11,8 @@ from typing import Any
 
 import torch
 
+from quality_guard import inspect_answer
+
 from adaptive_token_budget import (
     DEFAULT_CONTEXT_LIMIT,
     DEFAULT_CONTEXT_RESERVE,
@@ -135,6 +137,14 @@ def generate_adaptive(
         skip_special_tokens=True,
         clean_up_tokenization_spaces=False,
     )
+    quality = inspect_answer(
+        prompt,
+        answer,
+        generated_tokens=generated_count,
+        max_new_tokens=budget.effective_tokens,
+        elapsed_seconds=elapsed,
+        max_time_seconds=max_time_seconds,
+    )
     return {
         "status": "ADAPTIVE_INFERENCE_COMPLETED",
         "runtime": "neurocore_noexperts",
@@ -147,6 +157,7 @@ def generate_adaptive(
         "elapsed_seconds": round(elapsed, 4),
         "tokens_per_second": round(generated_count / elapsed, 3),
         "answer": answer,
+        "quality_guard": quality,
         "adaptive_budget": budget.to_dict(),
         "model_context_limit": model_context_limit,
         "context_safe": (
