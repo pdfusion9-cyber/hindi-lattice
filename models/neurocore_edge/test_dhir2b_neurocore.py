@@ -139,6 +139,26 @@ class DirectNoExpertsTests(unittest.TestCase):
         self.assertEqual(result["max_new_tokens"], 1024)
         self.assertFalse(result["weights_modified"])
 
+    def test_generate_response_uses_adaptive_api_by_default(self):
+        class AdaptiveTok:
+            def encode_with_metadata(self, prompt, **kwargs):
+                return {
+                    "encoding": {"input_ids": torch.tensor([[1, 2, 3]])},
+                    "control_metadata": {},
+                    "text_metadata": {},
+                }
+
+            def decode(self, ids, **kwargs):
+                return "उत्तर"
+
+        model = self.make()
+        result = model.generate_response(
+            AdaptiveTok(), "भारत की राजधानी क्या है?", task="general"
+        )
+        self.assertEqual(result["runtime"], "neurocore_noexperts")
+        self.assertEqual(result["max_new_tokens"], 1024)
+        self.assertIn("quality_guard", result)
+        self.assertFalse(result["weights_modified"])
     def test_vocab_mismatch_is_rejected(self):
         class RealCfg:
             vocab_size = 32
