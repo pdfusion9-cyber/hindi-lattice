@@ -28,6 +28,19 @@
 - Lossy ternary quantization cannot guarantee zero reconstruction error. Exact reconstruction requires residual/full-precision data, which reduces compression.
 - A packed checkpoint may be promoted to the default runtime only after held-out quality, logits/generation parity, save/reload, tokenizer and CPU-memory tests pass. Otherwise retain the BF16 source checkpoint as the production fallback.
 
+
+## Adaptive generation and output-quality diagnostics
+
+- Recommended high-level call: `model.generate_response(tokenizer, prompt, task="general", language_tag="hi")`.
+- The high-level API selects an output ceiling from 1,024 to 4,096 new tokens using task markers, prompt structure and remaining context headroom.
+- It does not force the model to emit the full budget and does not modify pretrained weights.
+- The selected budget is bounded by the model's configured context limit and a configurable reserve. If the 1,024-token minimum cannot fit, generation fails closed.
+- `max_time_seconds` can optionally pass a wall-clock generation limit to the underlying Transformers generate call.
+- The result includes token counts, latency, throughput, selected budget and `quality_guard` diagnostics.
+- Quality diagnostics flag prompt echo, repeated lines, empty output, possible token/time truncation, unclosed code fences and likely trailing fragments. They are heuristics, not a factuality or reasoning verifier.
+- Existing low-level `generate()` and `generate_base()` remain available for compatibility. Existing callers are not silently switched to a different API.
+- Adaptive generation is exposed on the BF16 Dhīr-compatible no-Experts wrapper. Packed-W158 use still requires a real packed-checkpoint integration run before it can be described as validated.
+
 ## Model intake safety
 
 - Inspect local config/tokenizer/index metadata without executing remote model code.
