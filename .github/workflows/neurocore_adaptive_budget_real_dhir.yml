@@ -59,10 +59,10 @@ jobs:
             --threads 4 \
             --max-time-seconds 120
       - name: Upload real Dhīr-2B budget comparison report
-        if: always() && hashFiles('/tmp/neurocore-adaptive-real-dhir-report.json') != ''
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: neurocore-adaptive-real-dhir-cpu-pilot
           path: /tmp/neurocore-adaptive-real-dhir-report.json
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
