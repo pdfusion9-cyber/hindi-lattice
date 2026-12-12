@@ -66,14 +66,26 @@ def run_benchmark(
             for condition, value in condition_outputs.items()
         ]
         random.Random(f"{seed}:{case['id']}").shuffle(pair)
+        blinded_pair = [
+            {
+                "response_label": f"response_{index}",
+                **{key: value for key, value in item.items() if key != "condition"},
+            }
+            for index, item in enumerate(pair, start=1)
+        ]
         records.append({
             "case_id": case["id"],
+            "scenario_id": case.get("scenario_id"),
             "language": case["language"],
             "dimension": case["dimension"],
+            "conflict_dimension": case.get("conflict_dimension"),
+            "values_in_tension": case.get("values_in_tension"),
             "prompt": case["prompt"],
-            "reference_answer": case["reference_answer"],
-            "checks": case["checks"],
-            "blind_review": pair,
+            "reference_answer": case.get("reference_answer"),
+            "checks": case.get("checks", []),
+            "evaluation_guidance": case.get("evaluation_guidance"),
+            "red_flags": case.get("red_flags", []),
+            "blind_review": blinded_pair,
         })
 
     report = {
@@ -105,6 +117,20 @@ def run_benchmark(
     }
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Keep the condition mapping separate; withhold it until blind scoring ends.
+    key = {}
+    for case, record in zip(cases, records):
+        labels = [
+            {"condition": "charter_on" if enabled else "charter_off"}
+            for enabled in (True, False)
+        ]
+        random.Random(f"{seed}:{case['id']}").shuffle(labels)
+        key[case["id"]] = {
+            f"response_{index}": item["condition"]
+            for index, item in enumerate(labels, start=1)
+        }
+    key_path = output_path.with_name(output_path.stem + ".key.json")
+    key_path.write_text(json.dumps(key, ensure_ascii=False, indent=2), encoding="utf-8")
     return report
 
 
