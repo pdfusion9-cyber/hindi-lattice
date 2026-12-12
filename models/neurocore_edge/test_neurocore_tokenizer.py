@@ -28,6 +28,18 @@ class FakeTokenizer:
         self.eos_token_id = 2
         self.unk_token_id = 0
         self.pad_token_id = 3
+        self.messages = None
+        self.template_kwargs = None
+
+    def apply_chat_template(self, messages, **kwargs):
+        self.messages = messages
+        self.template_kwargs = kwargs
+        # Deterministic test tensor: the production tokenizer owns real IDs.
+        import torch
+        return {
+            "input_ids": torch.tensor([[1, 7, 2]]),
+            "attention_mask": torch.tensor([[1, 1, 1]]),
+        }
 
     def __len__(self):
         return len(self.vocab)
@@ -225,6 +237,23 @@ class NeuroCoreTokenizerTests(unittest.TestCase):
                 base_model_id="zenteiq-ai/Dhir-2B",
                 base_revision="a" * 40,
             )
+
+
+    def test_chat_template_supports_native_system_role(self):
+        _, tokenizer = self.wrap()
+        result = tokenizer.encode_chat_with_metadata(
+            "प्रश्न", role="user", task="chat", language_tag="hi",
+            system_prompt="मानवीय संवैधानिक निर्देश", return_tensors="pt",
+        )
+        self.assertEqual(
+            tokenizer._tokenizer.messages,
+            [
+                {"role": "system", "content": "मानवीय संवैधानिक निर्देश"},
+                {"role": "user", "content": "प्रश्न"},
+            ],
+        )
+        self.assertTrue(result["system_prompt_applied"])
+        self.assertEqual(result["system_prompt_transport"], "native_system_role")
 
     def test_chat_template_is_hashed_and_preserved(self):
         _, tokenizer = self.wrap()
