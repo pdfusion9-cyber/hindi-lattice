@@ -59,6 +59,31 @@ class AdaptiveGenerationTests(unittest.TestCase):
         self.assertFalse(result["weights_modified"])
         self.assertEqual(result["generation_path"], "generate_base")
 
+
+    def test_human_constitution_is_enabled_by_default(self):
+        model = FakeNeuroCore()
+        result = generate_adaptive(
+            model, FakeTokenizer(), "भारत की राजधानी क्या है?",
+            task="general", language_tag="hi",
+        )
+        charter = result["human_constitution"]
+        self.assertTrue(charter["enabled"])
+        self.assertEqual(charter["charter_id"], "neurocore-human-constitution")
+        self.assertEqual(charter["charter_version"], "1.0.0")
+        self.assertEqual(charter["system_prompt_transport"], "prefixed_user_text_fallback")
+        self.assertEqual(charter["review"]["status"], "REVIEW_REQUIRED")
+        self.assertEqual(charter["review"]["automated_compliance_verdict"], "NOT_AVAILABLE")
+        self.assertTrue(result["answer"].strip())
+
+    def test_human_constitution_can_be_disabled_for_ablation(self):
+        model = FakeNeuroCore()
+        result = generate_adaptive(
+            model, FakeTokenizer(), "भारत की राजधानी क्या है?",
+            use_human_constitution=False,
+        )
+        self.assertFalse(result["human_constitution"]["enabled"])
+        self.assertIsNone(result["human_constitution"]["review"])
+
     def test_reasoning_task_gets_higher_budget(self):
         model = FakeNeuroCore()
         result = generate_adaptive(
