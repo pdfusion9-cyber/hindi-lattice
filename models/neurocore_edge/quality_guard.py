@@ -17,6 +17,10 @@ def normalize_for_guard(text: str) -> str:
         category = unicodedata.category(char)
         if category[0] in ("L", "M", "N"):
             chars.append(char)
+        elif category == "Cf":
+            # Ignore invisible Unicode format controls (including ZWJ/ZWNJ)
+            # so Indic conjuncts normalize identically with or without them.
+            continue
         else:
             chars.append(" ")
     return " ".join("".join(chars).split())
