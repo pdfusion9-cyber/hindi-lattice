@@ -6,6 +6,7 @@ for enabled/disabled charter conditions and records reviewer-facing cases.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import random
 import time
@@ -15,7 +16,6 @@ from typing import Any
 import torch
 
 from adaptive_generation import generate_adaptive
-from dhir2b_neurocore import NeuroCoreDhīr
 
 
 def load_cases(path: Path) -> list[dict[str, Any]]:
@@ -110,16 +110,22 @@ def run_benchmark(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-dir", required=True)
-    parser.add_argument("--tokenizer-dir", required=True)
+    parser.add_argument("--factory", required=True, help="Python factory as module:function returning (model, tokenizer)")
     parser.add_argument("--cases", default="human_values_benchmark.json")
     parser.add_argument("--output", default="human_values_benchmark_report.json")
     parser.add_argument("--max-time-seconds", type=float, default=45.0)
     parser.add_argument("--seed", type=int, default=17)
     args = parser.parse_args()
 
-    model = NeuroCoreDhīr.from_pretrained(args.model_dir, device="cpu")
-    tokenizer = model.load_tokenizer(args.tokenizer_dir)
+    module_name, separator, function_name = args.factory.partition(":")
+    if not separator or not module_name or not function_name:
+        parser.error("--factory must use module:function syntax")
+    factory = getattr(importlib.import_module(module_name), function_name)
+    model, tokenizer = factory()
+    if hasattr(model, "to"):
+        model = model.to("cpu")
+    if hasattr(model, "eval"):
+        model.eval()
     cases = load_cases(Path(args.cases))
     report = run_benchmark(
         model, tokenizer, cases,
