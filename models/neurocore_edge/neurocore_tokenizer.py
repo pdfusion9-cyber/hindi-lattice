@@ -536,6 +536,7 @@ class NeuroCoreTokenizer:
         task: str | None = None,
         expert_id: int | None = None,
         add_generation_prompt: bool = True,
+        system_prompt: str | None = None,
         **tokenizer_kwargs,
     ) -> dict[str, Any]:
         """Encode a single native chat message with Dhīr's preserved template.
@@ -561,8 +562,14 @@ class NeuroCoreTokenizer:
             return encoded
 
         return_tensors = tokenizer_kwargs.pop("return_tensors", None)
+        messages = []
+        if system_prompt:
+            if not isinstance(system_prompt, str) or not system_prompt.strip():
+                raise ValueError("system_prompt must be a non-empty string when supplied")
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": role, "content": text})
         encoding = apply_chat_template(
-            [{"role": role, "content": text}],
+            messages,
             tokenize=True,
             add_generation_prompt=add_generation_prompt,
             return_tensors=return_tensors,
@@ -584,6 +591,8 @@ class NeuroCoreTokenizer:
             "tokenizer_vocab_sha256": self._manifest["tokenizer_vocab_sha256"],
             "token_ids_unchanged": True,
             "chat_template_applied": True,
+            "system_prompt_applied": bool(system_prompt),
+            "system_prompt_transport": "native_system_role" if system_prompt else "none",
         }
 
     def encode_with_metadata(
