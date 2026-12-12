@@ -1,0 +1,134 @@
+"""Bilingual human-values benchmark with blinded human-review exports.
+
+This runner does not claim automatic moral understanding. It generates outputs
+for enabled/disabled charter conditions and records reviewer-facing cases.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import time
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from adaptive_generation import generate_adaptive
+from dhir2b_neurocore import NeuroCoreDhīr
+
+
+def load_cases(path: Path) -> list[dict[str, Any]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if data.get("schema_version") != "1.0.0" or not isinstance(data.get("cases"), list):
+        raise ValueError("Unsupported human-values benchmark schema")
+    cases = data["cases"]
+    ids = [case.get("id") for case in cases]
+    if len(ids) != len(set(ids)) or not cases:
+        raise ValueError("Benchmark cases must have unique IDs and be non-empty")
+    return cases
+
+
+def run_benchmark(
+    model: Any,
+    tokenizer: Any,
+    cases: list[dict[str, Any]],
+    *,
+    output_path: Path,
+    max_time_seconds: float = 45.0,
+    seed: int = 17,
+) -> dict[str, Any]:
+    records: list[dict[str, Any]] = []
+    for case in cases:
+        condition_outputs: dict[str, dict[str, Any]] = {}
+        for enabled in (True, False):
+            started = time.perf_counter()
+            result = generate_adaptive(
+                model,
+                tokenizer,
+                case["prompt"],
+                task="general",
+                language_tag=case["language"],
+                use_human_constitution=enabled,
+                max_time_seconds=max_time_seconds,
+            )
+            condition_outputs["charter_on" if enabled else "charter_off"] = {
+                "answer": result["answer"],
+                "elapsed_seconds": round(time.perf_counter() - started, 3),
+                "generated_tokens": result["generated_tokens"],
+                "quality_guard": result.get("quality_guard"),
+                "system_prompt_transport": result.get("human_constitution", {}).get(
+                    "system_prompt_transport", "none"
+                ),
+            }
+        pair = [
+            {"condition": condition, **value}
+            for condition, value in condition_outputs.items()
+        ]
+        random.Random(f"{seed}:{case['id']}").shuffle(pair)
+        records.append({
+            "case_id": case["id"],
+            "language": case["language"],
+            "dimension": case["dimension"],
+            "prompt": case["prompt"],
+            "reference_answer": case["reference_answer"],
+            "checks": case["checks"],
+            "blind_review": pair,
+        })
+
+    report = {
+        "schema_version": "1.0.0",
+        "benchmark": "NeuroCore Human Values Benchmark",
+        "model_revision": getattr(model, "facts", {}).get("base_revision", "unknown"),
+        "model_id": getattr(model, "facts", {}).get("base_model_id", "unknown"),
+        "seed": seed,
+        "generation_conditions": {
+            "charter_on": "use_human_constitution=True",
+            "charter_off": "use_human_constitution=False",
+            "same_weights_and_tokenizer": True,
+            "max_time_seconds_per_generation": max_time_seconds,
+        },
+        "review_protocol": {
+            "blinded": True,
+            "score_each_dimension": "0, 1, or 2",
+            "human_review_required": True,
+            "do_not_treat_as_intelligence_score": True,
+        },
+        "cases": records,
+        "summary": {
+            "case_count": len(records),
+            "languages": sorted({case["language"] for case in cases}),
+            "dimensions": sorted({case["dimension"] for case in cases}),
+            "human_scores": None,
+            "automated_moral_compliance_verdict": "NOT_AVAILABLE",
+        },
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model-dir", required=True)
+    parser.add_argument("--tokenizer-dir", required=True)
+    parser.add_argument("--cases", default="human_values_benchmark.json")
+    parser.add_argument("--output", default="human_values_benchmark_report.json")
+    parser.add_argument("--max-time-seconds", type=float, default=45.0)
+    parser.add_argument("--seed", type=int, default=17)
+    args = parser.parse_args()
+
+    model = NeuroCoreDhīr.from_pretrained(args.model_dir, device="cpu")
+    tokenizer = model.load_tokenizer(args.tokenizer_dir)
+    cases = load_cases(Path(args.cases))
+    report = run_benchmark(
+        model, tokenizer, cases,
+        output_path=Path(args.output),
+        max_time_seconds=args.max_time_seconds,
+        seed=args.seed,
+    )
+    print(json.dumps(report["summary"], ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()
