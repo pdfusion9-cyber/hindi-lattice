@@ -18,6 +18,7 @@ on:
       - 'models/neurocore_edge/human_values_benchmark.json'
       - 'models/neurocore_edge/human_values_benchmark.py'
       - 'models/neurocore_edge/test_human_values_benchmark.py'
+      - 'models/neurocore_edge/human_values_pressure_cases.json'
       - 'models/neurocore_edge/dhir2b_neurocore.py'
       - 'models/neurocore_edge/test_dhir2b_neurocore.py'
       - 'models/neurocore_edge/ternary_w158.py'
