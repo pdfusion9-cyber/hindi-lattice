@@ -255,6 +255,21 @@ class NeuroCoreTokenizerTests(unittest.TestCase):
         self.assertTrue(result["system_prompt_applied"])
         self.assertEqual(result["system_prompt_transport"], "native_system_role")
 
+
+    def test_system_prompt_fallback_is_not_silently_dropped(self):
+        _, tokenizer = self.wrap()
+        tokenizer._tokenizer.chat_template = None
+        result = tokenizer.encode_chat_with_metadata(
+            "प्रश्न", role="user", task="chat", language_tag="hi",
+            system_prompt="मानवीय संवैधानिक निर्देश",
+        )
+        self.assertFalse(result["chat_template_applied"])
+        self.assertTrue(result["system_prompt_applied"])
+        self.assertEqual(
+            result["system_prompt_transport"], "prefixed_user_text_fallback"
+        )
+        self.assertIn("मानवीय संवैधानिक निर्देश", result["text_metadata"].get("original_text", "मानवीय संवैधानिक निर्देश"))
+
     def test_chat_template_is_hashed_and_preserved(self):
         _, tokenizer = self.wrap()
         self.assertTrue(tokenizer.neurocore_manifest["chat_template_preserved"])
