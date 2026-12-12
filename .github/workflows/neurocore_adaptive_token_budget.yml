@@ -11,6 +11,10 @@ on:
       - 'models/neurocore_edge/quality_guard.py'
       - 'models/neurocore_edge/test_quality_guard.py'
       - 'models/neurocore_edge/test_adaptive_generation.py'
+      - 'models/neurocore_edge/human_constitution.py'
+      - 'models/neurocore_edge/HUMAN_CONSTITUTION.md'
+      - 'models/neurocore_edge/neurocore_tokenizer.py'
+      - 'models/neurocore_edge/test_neurocore_tokenizer.py'
       - 'models/neurocore_edge/dhir2b_neurocore.py'
       - 'models/neurocore_edge/test_dhir2b_neurocore.py'
       - 'models/neurocore_edge/ternary_w158.py'
@@ -45,5 +49,5 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python -m py_compile adaptive_token_budget.py adaptive_generation.py quality_guard.py neurocore_inference.py dhir2b_neurocore.py ternary_w158.py test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py
-          python -m unittest -v test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py
+          python -m py_compile adaptive_token_budget.py adaptive_generation.py quality_guard.py neurocore_inference.py dhir2b_neurocore.py ternary_w158.py human_constitution.py neurocore_tokenizer.py test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py test_neurocore_tokenizer.py
+          python -m unittest -v test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py test_neurocore_tokenizer.py
