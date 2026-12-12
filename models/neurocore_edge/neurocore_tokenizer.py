@@ -550,8 +550,16 @@ class NeuroCoreTokenizer:
         chat_template = _chat_template_value(self._tokenizer)
         apply_chat_template = getattr(self._tokenizer, "apply_chat_template", None)
         if chat_template is None or not callable(apply_chat_template):
+            if system_prompt is not None and (
+                not isinstance(system_prompt, str) or not system_prompt.strip()
+            ):
+                raise ValueError("system_prompt must be a non-empty string when supplied")
+            fallback_text = (
+                system_prompt + "\n\nUSER REQUEST:\n" + text
+                if system_prompt else text
+            )
             encoded = self.encode_with_metadata(
-                text,
+                fallback_text,
                 language_tag=language_tag,
                 role=role,
                 task=task,
@@ -559,6 +567,10 @@ class NeuroCoreTokenizer:
                 **tokenizer_kwargs,
             )
             encoded["chat_template_applied"] = False
+            encoded["system_prompt_applied"] = bool(system_prompt)
+            encoded["system_prompt_transport"] = (
+                "prefixed_user_text_fallback" if system_prompt else "none"
+            )
             return encoded
 
         return_tensors = tokenizer_kwargs.pop("return_tensors", None)
