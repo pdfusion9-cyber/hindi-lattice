@@ -54,4 +54,4 @@ jobs:
           PYTHONPATH: .
         run: |
           python -m py_compile adaptive_token_budget.py adaptive_generation.py quality_guard.py neurocore_inference.py dhir2b_neurocore.py ternary_w158.py human_constitution.py neurocore_tokenizer.py human_values_benchmark.py test_human_values_benchmark.py test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py test_neurocore_tokenizer.py test_human_values_benchmark.py
-          python -m unittest -v test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py test_neurocore_tokenizer.py
+          python -m unittest -v test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py test_neurocore_tokenizer.py test_human_values_benchmark.py
