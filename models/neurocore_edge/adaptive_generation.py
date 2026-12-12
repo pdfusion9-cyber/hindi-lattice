@@ -205,7 +205,7 @@ def generate_adaptive(
             "charter_version": CHARTER_VERSION if use_human_constitution else None,
             "system_prompt_transport": encoded.get("system_prompt_transport", "none"),
             "review": build_constitutional_review(
-                prompt, selected["answer"], language_tag=language_tag
+                prompt, answer, language_tag=language_tag
             ) if use_human_constitution else None,
         },
         "training_performed": False,
