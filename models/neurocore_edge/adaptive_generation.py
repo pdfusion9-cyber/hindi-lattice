@@ -12,6 +12,12 @@ from typing import Any
 import torch
 
 from quality_guard import inspect_answer
+from human_constitution import (
+    CHARTER_ID,
+    CHARTER_VERSION,
+    build_constitutional_review,
+    build_constitutional_system_prompt,
+)
 
 from adaptive_token_budget import (
     DEFAULT_CONTEXT_LIMIT,
@@ -42,6 +48,7 @@ def generate_adaptive(
     context_reserve: int = DEFAULT_CONTEXT_RESERVE,
     do_sample: bool = False,
     max_time_seconds: float | None = None,
+    use_human_constitution: bool = True,
 ) -> dict[str, Any]:
     """Generate through NeuroCore using a safe, task-sensitive output ceiling.
 
@@ -56,27 +63,54 @@ def generate_adaptive(
     if max_time_seconds is not None and not 1.0 <= float(max_time_seconds) <= 300.0:
         raise ValueError("max_time_seconds must be between 1 and 300")
 
-    encode_chat = getattr(tokenizer, "encode_chat_with_metadata", None)
-    if callable(encode_chat):
-        encoded = encode_chat(
-            prompt,
-            role="user",
-            task=task,
-            language_tag=language_tag,
-            return_tensors="pt",
-        )
-    else:
+    constitutional_prompt = (
+        build_constitutional_system_prompt(language_tag)
+        if use_human_constitution else None
+    )
+
+    def encode_request(text: str) -> dict[str, Any]:
+        encode_chat = getattr(tokenizer, "encode_chat_with_metadata", None)
+        if callable(encode_chat):
+            try:
+                result = encode_chat(
+                    text,
+                    role="user",
+                    task=task,
+                    language_tag=language_tag,
+                    system_prompt=constitutional_prompt,
+                    return_tensors="pt",
+                )
+                result.setdefault(
+                    "system_prompt_transport",
+                    "native_system_role" if constitutional_prompt else "none",
+                )
+                return result
+            except TypeError as exc:
+                # Backward-compatible wrapper: explicitly prefix the system
+                # guidance rather than silently dropping the charter.
+                if "system_prompt" not in str(exc):
+                    raise
         encode = getattr(tokenizer, "encode_with_metadata", None)
         if not callable(encode):
             raise TypeError("tokenizer must expose encode_chat_with_metadata or encode_with_metadata")
-        encoded = encode(
-            prompt,
+        fallback_text = (
+            constitutional_prompt + "\n\nUSER REQUEST:\n" + text
+            if constitutional_prompt else text
+        )
+        result = encode(
+            fallback_text,
             role="user",
             task=task,
             language_tag=language_tag,
             return_tensors="pt",
         )
-        encoded["chat_template_applied"] = False
+        result["chat_template_applied"] = False
+        result["system_prompt_transport"] = (
+            "prefixed_user_text_fallback" if constitutional_prompt else "none"
+        )
+        return result
+
+    encoded = encode_request(prompt)
 
     inputs = encoded.get("encoding")
     if not isinstance(inputs, dict) or "input_ids" not in inputs:
@@ -165,6 +199,15 @@ def generate_adaptive(
             <= selected_context_limit
         ),
         "chat_template_applied": bool(encoded.get("chat_template_applied", False)),
+        "human_constitution": {
+            "enabled": bool(use_human_constitution),
+            "charter_id": CHARTER_ID if use_human_constitution else None,
+            "charter_version": CHARTER_VERSION if use_human_constitution else None,
+            "system_prompt_transport": encoded.get("system_prompt_transport", "none"),
+            "review": build_constitutional_review(
+                prompt, selected["answer"], language_tag=language_tag
+            ) if use_human_constitution else None,
+        },
         "training_performed": False,
         "weights_modified": False,
         "device": str(next(backbone.parameters()).device) if any(True for _ in backbone.parameters()) else "unknown",
