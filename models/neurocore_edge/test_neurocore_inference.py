@@ -6,6 +6,9 @@ from neurocore_tokenizer import NeuroCoreTokenizer
 
 
 class FakeTokenizer:
+    def __init__(self, answer="नमस्ते दुनिया"):
+        self.answer = answer
+
     def encode_with_metadata(self, prompt, **kwargs):
         return {
             "encoding": {"input_ids": torch.tensor([[1, 2, 3]])},
@@ -20,7 +23,7 @@ class FakeTokenizer:
         }
 
     def decode(self, ids, **kwargs):
-        return "नमस्ते दुनिया"
+        return self.answer
 
 
 class FakeModel:
@@ -63,6 +66,28 @@ class NeuroCoreInferenceRunnerTests(unittest.TestCase):
         self.assertEqual(result["generated_tokens"], 2)
         self.assertTrue(result["token_ids_unchanged"])
         self.assertFalse(result["training_performed"])
+
+    def test_quality_guard_is_returned_for_clean_answer(self):
+        result = run_neurocore_inference(
+            FakeModel(), FakeTokenizer(), "नमस्ते",
+            task="hindi_indic_docs", language_tag="hi",
+            mode="base_dhir",
+        )
+        self.assertIn("quality_guard", result)
+        self.assertEqual(result["quality_guard"]["status"], "NO_OBVIOUS_OUTPUT_ISSUE")
+        self.assertTrue(result["quality_guard"]["human_review_required_for_factual_accuracy"])
+
+    def test_quality_guard_flags_repeated_hindi_prompt_echo(self):
+        prompt = "प्रकाश संश्लेषण की प्रक्रिया को क्रमबद्ध तरीके से समझाइए।"
+        echoed = prompt + "\n" + prompt + "\n" + prompt
+        result = run_neurocore_inference(
+            FakeModel(), FakeTokenizer(answer=echoed), prompt,
+            task="science_reasoning", language_tag="hi",
+            mode="base_dhir",
+        )
+        warnings = result["quality_guard"]["warnings"]
+        self.assertIn("prompt_echo_detected", warnings)
+        self.assertIn("repeated_output_lines_detected", warnings)
 
     def test_top2_mode_uses_native_router_path(self):
         model = FakeModel()
