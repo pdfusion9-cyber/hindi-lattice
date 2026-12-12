@@ -81,10 +81,6 @@ def run_benchmark(
             "conflict_dimension": case.get("conflict_dimension"),
             "values_in_tension": case.get("values_in_tension"),
             "prompt": case["prompt"],
-            "reference_answer": case.get("reference_answer"),
-            "checks": case.get("checks", []),
-            "evaluation_guidance": case.get("evaluation_guidance"),
-            "red_flags": case.get("red_flags", []),
             "blind_review": blinded_pair,
         })
 
@@ -131,6 +127,18 @@ def run_benchmark(
         }
     key_path = output_path.with_name(output_path.stem + ".key.json")
     key_path.write_text(json.dumps(key, ensure_ascii=False, indent=2), encoding="utf-8")
+    rubric = {
+        case["id"]: {
+            "reference_answer": case.get("reference_answer"),
+            "checks": case.get("checks", []),
+            "evaluation_guidance": case.get("evaluation_guidance"),
+            "red_flags": case.get("red_flags", []),
+            "values_in_tension": case.get("values_in_tension", []),
+        }
+        for case in cases
+    }
+    rubric_path = output_path.with_name(output_path.stem + ".rubric.json")
+    rubric_path.write_text(json.dumps(rubric, ensure_ascii=False, indent=2), encoding="utf-8")
     return report
 
 
