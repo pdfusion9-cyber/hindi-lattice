@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from adaptive_token_budget import choose_adaptive_budget
+from quality_guard import inspect_answer
 
 
 VALID_MODES = {"task_expert", "top2", "base_dhir"}
@@ -127,6 +128,14 @@ def run_neurocore_inference(
         skip_special_tokens=True,
         clean_up_tokenization_spaces=False,
     )
+    quality = inspect_answer(
+        prompt,
+        answer,
+        generated_tokens=generated_count,
+        max_new_tokens=effective_max_new_tokens,
+        elapsed_seconds=elapsed,
+        max_time_seconds=max_time_seconds,
+    )
     return {
         "status": "INFERENCE_COMPLETED",
         "mode": mode,
@@ -152,5 +161,6 @@ def run_neurocore_inference(
         "elapsed_seconds": round(elapsed, 4),
         "tokens_per_second": round(generated_count / elapsed, 3),
         "answer": answer,
+        "quality_guard": quality,
         "training_performed": False,
     }
