@@ -1,0 +1,72 @@
+name: NeuroCore direct no-Experts intelligence CPU pilot
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/neurocore_noexperts_intelligence_pilot.py'
+      - 'models/neurocore_edge/test_neurocore_noexperts_intelligence_pilot.py'
+      - 'models/neurocore_edge/dhir2b_neurocore.py'
+      - 'models/neurocore_edge/adaptive_generation.py'
+      - 'models/neurocore_edge/adaptive_token_budget.py'
+      - 'models/neurocore_edge/human_constitution.py'
+      - 'models/neurocore_edge/neurocore_tokenizer.py'
+      - '.github/workflows/neurocore_noexperts_intelligence_pilot.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  noexperts-intelligence-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_ENABLE_HF_TRANSFER: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU-only Dhīr dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Compile and test the blinded no-Experts benchmark
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile neurocore_noexperts_intelligence_pilot.py test_neurocore_noexperts_intelligence_pilot.py
+          python -m unittest -v test_neurocore_noexperts_intelligence_pilot.py
+      - name: Import pinned Dhīr-2B and run paired CPU pilot
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python neurocore_noexperts_intelligence_pilot.py \
+            --threads 2 \
+            --max-time-seconds 60 \
+            --output-dir /tmp/neurocore-noexperts-pilot
+      - name: Upload blinded answers and review rubric
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-noexperts-blind-review
+          path: |
+            /tmp/neurocore-noexperts-pilot/blind_report.json
+            /tmp/neurocore-noexperts-pilot/human_review_template.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload separate condition key
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-noexperts-condition-key
+          path: /tmp/neurocore-noexperts-pilot/condition_key.json
+          if-no-files-found: error
+          retention-days: 30
