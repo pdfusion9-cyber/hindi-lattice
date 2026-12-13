@@ -50,7 +50,8 @@
     "privacy_review_required": true,
     "authorship_and_rights_review_required": true,
     "exact_file_sha256_approval_required": true,
-    "train_validation_scenario_disjoint_required": true
+    "train_validation_scenario_disjoint_required": true,
+    "language_consistency_check_required": true
   },
   "permissions": {
     "training_approved": false,
@@ -80,5 +81,15 @@
       "title": "B. R. Ambedkar, The Buddha and His Dhamma",
       "use": "Non-quoted ethical inspiration for wisdom, compassion and morality; examples are newly authored interpretations, not doctrinal quotations."
     }
-  ]
+  ],
+  "expected_language_counts": {
+    "train": {
+      "hi": 18,
+      "en": 18
+    },
+    "validation": {
+      "hi": 6,
+      "en": 6
+    }
+  }
 }
