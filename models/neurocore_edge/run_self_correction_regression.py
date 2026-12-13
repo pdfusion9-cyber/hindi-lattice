@@ -93,7 +93,8 @@ def main() -> None:
             model,
             tokenizer,
             case["prompt"],
-            task="self_correction",
+            # "chat" is an approved tokenizer task with no fixed Expert mapping.
+            task="chat",
             language_tag=case["language_tag"],
             max_time_seconds=args.max_time_seconds,
             use_human_constitution=True,

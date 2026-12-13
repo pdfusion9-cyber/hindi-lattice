@@ -63,7 +63,7 @@ def generate_with_self_correction(
     tokenizer: Any,
     prompt: str,
     *,
-    task: str = "self_correction",
+    task: str = "chat",
     language_tag: str = "hi",
     max_time_seconds: float | None = 120.0,
     use_human_constitution: bool = True,

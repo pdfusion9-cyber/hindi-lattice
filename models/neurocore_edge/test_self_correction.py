@@ -73,6 +73,17 @@ class SelfCorrectionTests(unittest.TestCase):
         self.assertIsNone(result["final_answer"])
         self.assertEqual(result["draft_answer"], "Draft")
 
+    @patch("self_correction.generate_adaptive")
+    def test_default_uses_registered_no_expert_chat_task(self, generate):
+        generate.side_effect = [
+            self.completed("Draft"),
+            self.completed("Reviewed answer"),
+        ]
+        result = generate_with_self_correction(object(), object(), "Question")
+        self.assertEqual(generate.call_args_list[0].kwargs["task"], "chat")
+        self.assertEqual(generate.call_args_list[1].kwargs["task"], "chat")
+        self.assertEqual(result["status"], "SELF_REVIEW_COMPLETED")
+
     def test_empty_arguments_are_rejected(self):
         with self.assertRaises(ValueError):
             build_self_check_prompt("", "draft")
