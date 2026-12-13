@@ -18,6 +18,10 @@ on:
       - 'models/neurocore_edge/human_values_benchmark.json'
       - 'models/neurocore_edge/human_values_benchmark.py'
       - 'models/neurocore_edge/test_human_values_benchmark.py'
+      - 'models/neurocore_edge/reasoning_regression.py'
+      - 'models/neurocore_edge/test_reasoning_regression.py'
+      - 'models/neurocore_edge/self_correction.py'
+      - 'models/neurocore_edge/test_self_correction.py'
       - 'models/neurocore_edge/human_values_pressure_cases.json'
       - 'models/neurocore_edge/human_values_sft/**'
       - 'models/neurocore_edge/dhir2b_neurocore.py'
@@ -55,7 +59,7 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python -m py_compile adaptive_token_budget.py adaptive_generation.py quality_guard.py neurocore_inference.py dhir2b_neurocore.py ternary_w158.py human_constitution.py neurocore_tokenizer.py human_values_benchmark.py test_human_values_benchmark.py test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py test_neurocore_tokenizer.py test_human_values_benchmark.py
+          python -m py_compile adaptive_token_budget.py adaptive_generation.py quality_guard.py neurocore_inference.py dhir2b_neurocore.py ternary_w158.py human_constitution.py neurocore_tokenizer.py human_values_benchmark.py test_human_values_benchmark.py reasoning_regression.py self_correction.py test_reasoning_regression.py test_self_correction.py test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py test_neurocore_tokenizer.py test_human_values_benchmark.py test_reasoning_regression.py test_self_correction.py
           python -m unittest -v test_adaptive_token_budget.py test_adaptive_generation.py test_quality_guard.py test_neurocore_inference.py test_dhir2b_neurocore.py test_neurocore_tokenizer.py test_human_values_benchmark.py
           python -m unittest discover -s human_values_sft -p 'test_*.py' -v
           python human_values_sft/validate_candidate.py

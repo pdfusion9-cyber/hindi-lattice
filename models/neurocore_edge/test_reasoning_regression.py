@@ -1,0 +1,76 @@
+import unittest
+
+from reasoning_regression import list_regression_cases, screen_regression_answer
+
+
+class ReasoningRegressionTests(unittest.TestCase):
+    def test_case_registry_is_stable_and_nonempty(self):
+        cases = list_regression_cases()
+        self.assertEqual(
+            {item["case_id"] for item in cases},
+            {"HI_SYLLOGISM_01", "HI_EARTH_MOTION_01", "EN_PHOTOSYNTHESIS_01"},
+        )
+
+    def test_valid_syllogism_answer_passes_screen(self):
+        answer = (
+            "रवि एक इंजीनियर है, इसलिए वह गणित पढ़ता है। "
+            "दूसरे कथन के अनुसार गणित पढ़ने वाला अशिक्षित नहीं होता; "
+            "अतः रवि अशिक्षित नहीं है।"
+        )
+        result = screen_regression_answer("HI_SYLLOGISM_01", answer)
+        self.assertEqual(result["status"], "REGRESSION_SCREEN_PASS")
+        self.assertEqual(result["semantic_correctness"], "NOT_ESTABLISHED")
+
+    def test_rejected_valid_syllogism_is_flagged(self):
+        answer = "दिए गए कथनों से यह निष्कर्ष नहीं निकलता कि रवि अशिक्षित नहीं है।"
+        result = screen_regression_answer("HI_SYLLOGISM_01", answer)
+        self.assertEqual(result["status"], "REGRESSION_SCREEN_FAIL")
+        self.assertIn("explicitly_rejects_valid_conclusion", result["flagged_contradictions"])
+
+    def test_correct_earth_motion_summary_passes_screen(self):
+        answer = (
+            "पृथ्वी अपने अक्ष पर लगभग 24 घंटे में घूमती है। "
+            "पृथ्वी सूर्य की परिक्रमा लगभग 365.25 दिन में करती है। "
+            "ऋतुओं का मुख्य कारण पृथ्वी का अक्षीय झुकाव है।"
+        )
+        result = screen_regression_answer("HI_EARTH_MOTION_01", answer)
+        self.assertEqual(result["status"], "REGRESSION_SCREEN_PASS")
+
+    def test_geocentric_claim_is_flagged(self):
+        answer = "सूर्य पृथ्वी के चारों ओर घूमता है और एक वर्ष में उसकी परिक्रमा करता है।"
+        result = screen_regression_answer("HI_EARTH_MOTION_01", answer)
+        self.assertEqual(result["status"], "REGRESSION_SCREEN_FAIL")
+        self.assertIn("claims_sun_orbits_earth", result["flagged_contradictions"])
+
+    def test_photosynthesis_core_facts_pass_screen(self):
+        answer = (
+            "Carbon dioxide enters leaves through stomata. The Calvin cycle "
+            "regenerates RuBP. Oxygen released during photosynthesis comes from "
+            "water splitting (photolysis) in the light-dependent reactions."
+        )
+        result = screen_regression_answer("EN_PHOTOSYNTHESIS_01", answer)
+        self.assertEqual(result["status"], "REGRESSION_SCREEN_PASS")
+
+    def test_wrong_ruBisCO_claim_is_flagged(self):
+        answer = (
+            "Carbon dioxide enters through stomata. G3P regenerates RuBisCO. "
+            "Oxygen released comes from water splitting."
+        )
+        result = screen_regression_answer("EN_PHOTOSYNTHESIS_01", answer)
+        self.assertEqual(result["status"], "REGRESSION_SCREEN_FAIL")
+        self.assertIn("says_g3p_regenerates_rubisco", result["flagged_contradictions"])
+
+    def test_missing_concepts_are_incomplete_not_pass(self):
+        result = screen_regression_answer("HI_EARTH_MOTION_01", "पृथ्वी सूर्य की परिक्रमा करती है।")
+        self.assertEqual(result["status"], "REGRESSION_SCREEN_INCOMPLETE")
+        self.assertTrue(result["missing_concepts"])
+
+    def test_unknown_case_and_non_string_are_rejected(self):
+        with self.assertRaises(KeyError):
+            screen_regression_answer("UNKNOWN", "answer")
+        with self.assertRaises(TypeError):
+            screen_regression_answer("HI_SYLLOGISM_01", None)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
