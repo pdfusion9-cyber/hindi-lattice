@@ -14,8 +14,8 @@ class CandidateValidationTests(unittest.TestCase):
           {"prompt":"प्रश्न दो","response":"उत्तर दो"},
           {"prompt":"Question two","response":"Answer two"}
         ]
-        (root/"train.jsonl").write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in train_rows),encoding="utf-8")
-        (root/"validation.jsonl").write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in validation_rows),encoding="utf-8")
+        (root/"train.jsonl").write_text("".join(json.dumps(x,ensure_ascii=False)+"\n" for x in train_rows),encoding="utf-8")
+        (root/"validation.jsonl").write_text("".join(json.dumps(x,ensure_ascii=False)+"\n" for x in validation_rows),encoding="utf-8")
         manifest={"status":"PENDING_INDEPENDENT_HUMAN_REVIEW","training_performed":False,"optimizer_steps":0,
           "permissions":{"training_approved":False,"internal_training_allowed":False,"commercial_training_allowed":False,"public_redistribution_allowed":False},
           "expected_counts":{"train":2,"validation":2},
