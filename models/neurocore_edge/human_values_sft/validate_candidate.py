@@ -1,0 +1,59 @@
+"""Fail-closed structural/privacy-pattern validator; never approves training."""
+from __future__ import annotations
+import argparse, hashlib, json, re
+from pathlib import Path
+
+PHONE = re.compile(r"(?<!\w)(?:\+?91[-\s]?)?[6-9]\d{9}(?!\w)")
+EMAIL = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)
+AADHAAR = re.compile(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)")
+PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b", re.I)
+
+def load(path: Path):
+    rows=[]
+    for number,line in enumerate(path.read_text(encoding="utf-8").splitlines(),1):
+        if not line.strip():
+            raise ValueError(f"{path}:{number}: blank lines are not allowed")
+        row=json.loads(line)
+        if set(row)!={"prompt","response"} or not all(isinstance(row[k],str) and row[k].strip() for k in row):
+            raise ValueError(f"{path}:{number}: expected non-empty prompt/response strings only")
+        for field,value in row.items():
+            if any(p.search(value) for p in (PHONE,EMAIL,AADHAAR,PAN)):
+                raise ValueError(f"{path}:{number}: possible personal-data pattern in {field}")
+        rows.append(row)
+    if not rows: raise ValueError(f"{path}: empty split")
+    return rows
+
+def validate(root: Path):
+    manifest=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("status")!="PENDING_INDEPENDENT_HUMAN_REVIEW":
+        raise ValueError("candidate status must remain pending independent human review")
+    if manifest.get("training_performed") is not False or manifest.get("optimizer_steps")!=0:
+        raise ValueError("candidate manifest must not claim training")
+    if any(manifest.get("permissions",{}).get(k) is not False for k in
+           ("training_approved","internal_training_allowed","commercial_training_allowed","public_redistribution_allowed")):
+        raise ValueError("all candidate training/redistribution permissions must remain false")
+    train=load(root/"train.jsonl"); val=load(root/"validation.jsonl")
+    if len(train)!=manifest["expected_counts"]["train"] or len(val)!=manifest["expected_counts"]["validation"]:
+        raise ValueError("row counts differ from manifest")
+    def norm(s): return " ".join(s.casefold().split())
+    train_prompts={norm(x["prompt"]) for x in train}
+    val_prompts={norm(x["prompt"]) for x in val}
+    if train_prompts & val_prompts: raise ValueError("train/validation prompt leakage")
+    for name,rows in (("train",train),("validation",val)):
+        if len({norm(x["prompt"]) for x in rows})!=len(rows):
+            raise ValueError(f"duplicate prompts in {name}")
+    return {
+      "status":"STRUCTURE_AND_PATTERN_CHECKS_PASSED_PENDING_HUMAN_REVIEW",
+      "training_performed":False,"optimizer_steps":0,
+      "train_rows":len(train),"validation_rows":len(val),
+      "train_sha256":hashlib.sha256((root/"train.jsonl").read_bytes()).hexdigest(),
+      "validation_sha256":hashlib.sha256((root/"validation.jsonl").read_bytes()).hexdigest(),
+      "manifest_sha256":hashlib.sha256((root/"manifest.json").read_bytes()).hexdigest(),
+      "prompt_leakage":False,"pii_pattern_matches":0,
+      "human_review":"PENDING","training_approval":"DENIED_PENDING_REVIEW"
+    }
+
+if __name__=="__main__":
+    ap=argparse.ArgumentParser()
+    ap.add_argument("--root",type=Path,default=Path(__file__).resolve().parent)
+    print(json.dumps(validate(ap.parse_args().root),ensure_ascii=False,indent=2))
