@@ -84,6 +84,24 @@ class SelfCorrectionTests(unittest.TestCase):
         self.assertEqual(generate.call_args_list[1].kwargs["task"], "chat")
         self.assertEqual(result["status"], "SELF_REVIEW_COMPLETED")
 
+    def test_no_change_is_reported_after_removing_revision_heading(self):
+        from self_correction import compare_revision
+        result = compare_revision(
+            "उत्तर वही है।",
+            "संशोधित अंतिम उत्तर:\nउत्तर वही है।",
+        )
+        self.assertFalse(result["answer_changed"])
+        self.assertEqual(result["self_review_effectiveness"], "NO_TEXTUAL_CHANGE")
+        self.assertEqual(result["semantic_improvement"], "NOT_ESTABLISHED")
+
+    def test_real_text_change_is_reported_without_claiming_correctness(self):
+        from self_correction import compare_revision
+        result = compare_revision("गलत उत्तर", "सुधारा हुआ उत्तर")
+        self.assertTrue(result["answer_changed"])
+        self.assertLess(result["normalized_similarity"], 1.0)
+        self.assertEqual(result["self_review_effectiveness"], "TEXT_CHANGED_NOT_VALIDATED")
+        self.assertEqual(result["semantic_improvement"], "NOT_ESTABLISHED")
+
     def test_empty_arguments_are_rejected(self):
         with self.assertRaises(ValueError):
             build_self_check_prompt("", "draft")

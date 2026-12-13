@@ -73,7 +73,8 @@ _CASES: dict[str, dict[str, Any]] = {
                 r"(?:कैल्विन चक्र|कैल्विन साइकिल).{0,100}rubp|rubp.{0,100}पुनर्जनित|rubp.{0,100}पुनः बन",
             ]),
             ("oxygen_released_from_water", [
-                r"oxygen.{0,80}(?:comes from|originates from|is released from)\s+water",
+                r"oxygen.{0,80}(?:comes from|originates from|is released from)\s+water|"
+                r"oxygen.{0,120}(?:splitting|photolysis).{0,50}water",
                 r"(?:ऑक्सीजन|oxygen).{0,80}(?:जल|पानी) से",
             ]),
             ("water_split_in_light_reactions", [
@@ -86,6 +87,7 @@ _CASES: dict[str, dict[str, Any]] = {
              r"g3p.{0,60}(?:regenerates|rebuilds|produces).{0,35}rubisco|"
              r"g3p.{0,60}rubisco.{0,35}(?:पुनर्जनित|पुनः बनाता)"),
             ("says_roots_absorb_atmospheric_co2_for_leaves",
+             r"(?:carbon dioxide|co2|co₂|कार्बन डाइऑक्साइड).{0,180}(?:absorbed by the roots|roots absorb|root absorption|जड़ों द्वारा अवशोषित|जड़ें.{0,30}(?:अवशोषित|सोख))|"
              r"(?:roots|जड़ें).{0,60}(?:absorb|अवशोषित).{0,60}(?:co2|co₂|carbon dioxide|कार्बन डाइऑक्साइड)"),
         ],
     },

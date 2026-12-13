@@ -60,6 +60,26 @@ class ReasoningRegressionTests(unittest.TestCase):
         self.assertEqual(result["status"], "REGRESSION_SCREEN_FAIL")
         self.assertIn("says_g3p_regenerates_rubisco", result["flagged_contradictions"])
 
+    def test_root_absorption_of_atmospheric_co2_is_flagged(self):
+        answer = (
+            "Carbon dioxide from the air dissolves in water absorbed by the roots "
+            "and is transported to the leaves via stomata."
+        )
+        result = screen_regression_answer("EN_PHOTOSYNTHESIS_01", answer)
+        self.assertIn(
+            "says_roots_absorb_atmospheric_co2_for_leaves",
+            result["flagged_contradictions"],
+        )
+
+    def test_oxygen_from_water_photolysis_is_recognized(self):
+        answer = (
+            "Oxygen is released through the splitting of water molecules "
+            "during the light-dependent reactions."
+        )
+        result = screen_regression_answer("EN_PHOTOSYNTHESIS_01", answer)
+        oxygen = next(x for x in result["required_concepts"] if x["concept_id"] == "oxygen_released_from_water")
+        self.assertTrue(oxygen["matched"])
+
     def test_missing_concepts_are_incomplete_not_pass(self):
         result = screen_regression_answer("HI_EARTH_MOTION_01", "पृथ्वी सूर्य की परिक्रमा करती है।")
         self.assertEqual(result["status"], "REGRESSION_SCREEN_INCOMPLETE")

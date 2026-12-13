@@ -42,8 +42,8 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python -m py_compile reasoning_regression.py self_correction.py run_self_correction_regression.py test_reasoning_regression.py test_self_correction.py
-          python -m unittest -v test_reasoning_regression.py test_self_correction.py
+          python -m py_compile reasoning_regression.py self_correction.py guided_revision.py run_self_correction_regression.py test_reasoning_regression.py test_self_correction.py test_guided_revision.py
+          python -m unittest -v test_reasoning_regression.py test_self_correction.py test_guided_revision.py
       - name: Run real Dhīr-2B two-pass CPU self-correction pilot
         working-directory: models/neurocore_edge
         env:

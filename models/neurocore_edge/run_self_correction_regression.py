@@ -10,7 +10,7 @@ import torch
 
 from dhir2b_neurocore import DEFAULT_MODEL_ID, Dhir2BNeuroCore
 from reasoning_regression import screen_regression_answer
-from self_correction import generate_with_self_correction
+from guided_revision import generate_with_guided_revision
 
 MODEL_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
 
@@ -89,12 +89,11 @@ def main() -> None:
 
     results = []
     for case in CASES:
-        outcome = generate_with_self_correction(
+        outcome = generate_with_guided_revision(
             model,
             tokenizer,
             case["prompt"],
-            # "chat" is an approved tokenizer task with no fixed Expert mapping.
-            task="chat",
+            case_id=case['case_id'],
             language_tag=case["language_tag"],
             max_time_seconds=args.max_time_seconds,
             use_human_constitution=True,
@@ -116,6 +115,7 @@ def main() -> None:
                 if isinstance(final_answer, str) and final_answer.strip() else None
             ),
             "execution": _summary(outcome),
+            "revision_comparison": outcome.get("revision_comparison"),
             "human_review_required": True,
         })
 
@@ -153,9 +153,12 @@ def main() -> None:
         "results": [
             {
                 "case_id": row["case_id"],
-                "self_review_status": row["execution"]["status"],
+                "guided_revision_status": row["execution"]["status"],
+                "revision_comparison": row["revision_comparison"],
                 "draft_screen": (row["draft_screen"] or {}).get("status"),
                 "final_screen": (row["final_screen"] or {}).get("status"),
+                "answer_changed": (row["revision_comparison"] or {}).get("answer_changed"),
+                "self_review_effectiveness": (row["revision_comparison"] or {}).get("self_review_effectiveness"),
             }
             for row in results
         ],

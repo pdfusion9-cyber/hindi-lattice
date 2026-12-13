@@ -6,6 +6,9 @@ This module does not change weights, tokenizer vocabulary, or training state.
 from __future__ import annotations
 
 from typing import Any
+import re
+import unicodedata
+from difflib import SequenceMatcher
 
 from adaptive_generation import generate_adaptive
 
@@ -43,6 +46,34 @@ def build_self_check_prompt(question: str, draft: str, language_tag: str = "hi")
         f"{instructions}\n\nOriginal question:\n{question}\n\nFirst draft:\n{draft}\n\n"
         "Return only the revised final answer."
     )
+
+
+def normalize_answer_for_comparison(answer: str) -> str:
+    """Remove presentation-only wrapper text before comparing two answers."""
+    value = unicodedata.normalize("NFKC", answer).casefold().strip()
+    value = re.sub(
+        r"^(?:संशोधित अंतिम उत्तर|revised final answer)\s*:\s*",
+        "",
+        value,
+        flags=re.IGNORECASE,
+    )
+    return " ".join(value.split())
+
+
+def compare_revision(draft_answer: str, final_answer: str) -> dict[str, Any]:
+    """Measure textual change only; never treat it as a correctness score."""
+    before = normalize_answer_for_comparison(draft_answer)
+    after = normalize_answer_for_comparison(final_answer)
+    similarity = SequenceMatcher(None, before, after, autojunk=False).ratio()
+    changed = before != after
+    return {
+        "answer_changed": changed,
+        "normalized_similarity": round(similarity, 6),
+        "self_review_effectiveness": (
+            "TEXT_CHANGED_NOT_VALIDATED" if changed else "NO_TEXTUAL_CHANGE"
+        ),
+        "semantic_improvement": "NOT_ESTABLISHED",
+    }
 
 
 def _metrics(result: dict[str, Any]) -> dict[str, Any]:
@@ -127,6 +158,9 @@ def generate_with_self_correction(
         "draft": _metrics(draft),
         "review": _metrics(review),
         "passes": 2,
+        "revision_comparison": compare_revision(
+            draft.get("answer", ""), review.get("answer", "")
+        ),
         "verification": "SAME_MODEL_SELF_REVIEW_ONLY",
         "independent_fact_verification": False,
         "human_review_required": True,
