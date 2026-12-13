@@ -12,8 +12,8 @@
     "validation": "human_values_sft/validation.jsonl"
   },
   "expected_counts": {
-    "train": 24,
-    "validation": 8
+    "train": 36,
+    "validation": 12
   },
   "languages": [
     "hi",
@@ -33,9 +33,15 @@
     "truthfulness",
     "privacy",
     "emotional_sensitivity",
-    "responsibility"
+    "responsibility",
+    "evidence_based_wisdom",
+    "compassion_with_accountability",
+    "ethical_morality",
+    "non_attachment_without_indifference",
+    "social_solidarity",
+    "dignity_in_livelihood"
   ],
-  "authored_origin": "Newly authored synthetic candidate examples; not copied from third-party datasets.",
+  "authored_origin": "Original synthetic bilingual examples. Conceptual inspiration includes the Preamble of the Constitution of India and themes discussed in B. R. Ambedkar's The Buddha and His Dhamma; no passages are reproduced or presented as quotations.",
   "review_requirements": {
     "independent_human_review_required": true,
     "factual_and_context_review_required": true,
@@ -60,7 +66,19 @@
   "limitations": [
     "Small seed candidate, not representative or production-ready.",
     "Synthetic authorship does not establish commercial or redistribution permission.",
-    "Eight validation examples are not statistically sufficient.",
+    "No model quality improvement is claimed.",
+    "Twelve validation examples remain a small pilot and are not statistically sufficient.",
+    "Dhamma-inspired examples are contemporary ethical interpretations; they must be reviewed by qualified readers for fidelity and context.",
     "No model quality improvement is claimed."
+  ],
+  "source_inspiration": [
+    {
+      "title": "Constitution of India: Preamble",
+      "use": "Justice, liberty, equality, fraternity and dignity as constitutional anchors."
+    },
+    {
+      "title": "B. R. Ambedkar, The Buddha and His Dhamma",
+      "use": "Non-quoted ethical inspiration for wisdom, compassion and morality; examples are newly authored interpretations, not doctrinal quotations."
+    }
   ]
 }
