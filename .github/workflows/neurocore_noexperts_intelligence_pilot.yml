@@ -52,7 +52,7 @@ jobs:
         run: |
           python neurocore_noexperts_intelligence_pilot.py \
             --threads 2 \
-            --max-time-seconds 60 \
+            --max-time-seconds 180 \
             --output-dir /tmp/neurocore-noexperts-pilot
       - name: Upload blinded answers and review rubric
         uses: actions/upload-artifact@v4

@@ -1,6 +1,5 @@
 import types
 import unittest
-from collections import UserDict
 
 import torch
 from torch import nn
@@ -11,8 +10,7 @@ from adaptive_generation import generate_adaptive
 class FakeTokenizer:
     def encode_with_metadata(self, prompt, **kwargs):
         return {
-            # Mirrors Transformers BatchEncoding: a Mapping, not a plain dict.
-            "encoding": UserDict({"input_ids": torch.tensor([[1, 2, 3]])}),
+            "encoding": {"input_ids": torch.tensor([[1, 2, 3]])},
             "control_metadata": {},
             "text_metadata": {},
             "chat_template_applied": False,

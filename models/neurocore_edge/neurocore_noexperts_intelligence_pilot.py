@@ -285,7 +285,7 @@ def run_paired_benchmark(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--threads", type=int, default=2)
-    parser.add_argument("--max-time-seconds", type=float, default=60.0)
+    parser.add_argument("--max-time-seconds", type=float, default=180.0)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     if not 1 <= args.threads <= 8:

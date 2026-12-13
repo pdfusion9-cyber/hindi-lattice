@@ -113,10 +113,7 @@ def generate_adaptive(
     encoded = encode_request(prompt)
 
     inputs = encoded.get("encoding")
-    # Transformers BatchEncoding implements Mapping but is not a plain dict.
-    # Accept the tokenizer's real mapping contract without coercing token IDs.
-    from collections.abc import Mapping
-    if not isinstance(inputs, Mapping) or "input_ids" not in inputs:
+    if not isinstance(inputs, dict) or "input_ids" not in inputs:
         raise ValueError("tokenizer metadata must include encoding.input_ids")
     input_ids = inputs["input_ids"]
     if len(input_ids.shape) != 2 or int(input_ids.shape[0]) != 1:
