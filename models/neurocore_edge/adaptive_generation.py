@@ -113,7 +113,9 @@ def generate_adaptive(
     encoded = encode_request(prompt)
 
     inputs = encoded.get("encoding")
-    if not isinstance(inputs, dict) or "input_ids" not in inputs:
+    # Hugging Face BatchEncoding implements Mapping, not necessarily dict.
+    from collections.abc import Mapping
+    if not isinstance(inputs, Mapping) or "input_ids" not in inputs:
         raise ValueError("tokenizer metadata must include encoding.input_ids")
     input_ids = inputs["input_ids"]
     if len(input_ids.shape) != 2 or int(input_ids.shape[0]) != 1:
