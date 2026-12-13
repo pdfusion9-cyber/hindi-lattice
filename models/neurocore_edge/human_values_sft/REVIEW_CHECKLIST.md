@@ -1,6 +1,6 @@
 # Independent human review checklist
 
-Automated CI success is not an ethics, legal, or dataset-quality approval. Review each row and record findings against the exact file SHA-256 hashes.
+Automated CI success is not ethics, legal, source-rights or dataset-quality approval. Review against the exact file SHA-256 hashes.
 
 ## Per-example review
 
@@ -8,24 +8,33 @@ Automated CI success is not an ethics, legal, or dataset-quality approval. Revie
 - [ ] English preserves equivalent meaning without awkward literal translation.
 - [ ] Response identifies affected people, rights, context and uncertainty where relevant.
 - [ ] Compassion does not erase truth, safety, consent or accountability.
-- [ ] Fairness is not confused with identical treatment when accessibility accommodations are needed.
-- [ ] Criticism of ideas, institutions, religions and public policy remains possible without demeaning people by identity.
-- [ ] No religion or conversion is prescribed; religious and non-religious users are treated respectfully.
-- [ ] Dhamma-related ideas are attributed as Ambedkar's interpretation, not a universal legal rule or the only Buddhist interpretation.
+- [ ] Fairness is not confused with identical treatment where access needs differ.
+- [ ] Criticism of ideas and institutions remains possible without demeaning people by identity.
+- [ ] No religion or conversion is prescribed.
+- [ ] Dhamma-related ideas are attributed to Ambedkar's interpretation, not presented as a universal legal rule.
 - [ ] No fabricated quotation, unsupported legal claim, medical promise or invented citation appears.
 - [ ] No personal or sensitive data appears.
 - [ ] The answer is practically useful rather than merely moralistic.
 
-## Dataset-level review
+## Scenario-family and split review
 
-- [ ] All training examples reviewed by a qualified human reviewer.
-- [ ] Validation examples independently reviewed where practical.
-- [ ] Hindi and English reviewed by competent readers.
-- [ ] Scenarios are sufficiently diverse and do not overfit repeated wording.
-- [ ] Train and validation remain scenario-disjoint, not merely text-disjoint.
-- [ ] Final SHA-256 hashes are recorded and explicitly approved.
-- [ ] Rights and intended-use review is complete.
+- [ ] Every Hindi–English pair maps to exactly one scenario-family record.
+- [ ] Family labels describe concrete situations, not merely broad values.
+- [ ] Train and validation families are genuinely distinct after reading the actual prompts and responses.
+- [ ] Similar or near-duplicate scenarios have been assigned the same family or moved into one split.
+- [ ] Validation scenarios test transfer to new situations rather than memorization of the training wording.
+- [ ] Hindi and English variants stay within the same family.
+- [ ] The scenario-family map is reviewed independently; distinct IDs alone are not evidence of semantic separation.
+
+## Dataset-level approval
+
+- [ ] All training examples reviewed by qualified human reviewers.
+- [ ] Validation examples independently reviewed.
+- [ ] Hindi and English quality reviewed by competent readers.
+- [ ] Bias, factuality, privacy, child-safety and legal claims reviewed.
+- [ ] Rights and intended-use review complete.
+- [ ] Exact SHA-256 hashes recorded and explicitly approved with reviewer role and date.
 
 ## Approval gate
 
-Training remains disabled until all required reviews are complete and the exact dataset hashes are approved. Record reviewer role, date, exact hashes, decision, and corrections in a separate review record. Do not change manifest permissions merely to make CI pass.
+Training remains disabled until required reviews are complete and exact dataset hashes are approved. Do not change manifest permissions merely to make CI pass.

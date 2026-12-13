@@ -13,7 +13,7 @@
   },
   "expected_counts": {
     "train": 188,
-    "validation": 44
+    "validation": 46
   },
   "languages": [
     "hi",
@@ -89,8 +89,8 @@
       "en": 94
     },
     "validation": {
-      "hi": 22,
-      "en": 22
+      "hi": 23,
+      "en": 23
     }
   },
   "expansion_target": {
@@ -163,27 +163,36 @@
     "status": "PRELIMINARY_MODEL_ASSISTED_REVIEW_ONLY",
     "reviewed_pair_counts": {
       "train": 94,
-      "validation": 22
+      "validation": 23
     },
-    "bilingual_pair_alignment": "All rows are ordered Hindi then English, with matching prompt/response script checks passing.",
+    "bilingual_pair_alignment": "All rows remain Hindi then English within each pair; lightweight script alignment is checked by CI.",
     "exact_prompt_overlap": 0,
-    "validation_scenario_family_overlap": "POTENTIAL_OVERLAP_IDENTIFIED",
+    "validation_scenario_family_overlap": "ZERO_DECLARED_ID_OVERLAP_PENDING_SEMANTIC_HUMAN_REVIEW",
     "validation_holdout_approved": false,
     "independent_human_review": "PENDING",
     "training_approved": false,
     "notes": [
-      "Prompt-level exact deduplication does not detect semantically similar scenario families.",
-      "Potential topic overlap includes water allocation and relief prioritization, privacy/data handling, AI error correction, caste/equality, religious freedom and public accountability.",
-      "Validation set should be treated as a development set until scenario-family holdout is reviewed or rebuilt.",
-      "All examples are short single-turn synthetic prompt-response pairs; they are not evidence of increased reasoning capability.",
+      "The prior validation split was replaced with 23 new bilingual scenarios spanning research reproducibility, data integrity, negative-result reporting, participant consent, peer review, contributor credit, procurement, heritage stewardship, copyright, astronomy, wildlife corridors, grants, scientific uncertainty, engineering safety and related domains.",
+      "The validator requires exactly one scenario-family record per bilingual pair and rejects shared family IDs across train and validation.",
+      "Family labels are model-authored editorial classifications; ID disjointness is not proof of semantic disjointness. Human reviewers must inspect actual scenarios before holdout approval.",
+      "High-level values may recur intentionally across different domains to test transfer; scenario families refer to concrete situations, not moral principles.",
+      "All examples remain short, synthetic, single-turn prompt-response pairs and are not evidence of improved reasoning capability.",
       "PII checks cover only configured phone, email, Aadhaar-like and PAN-like patterns; they are not a full privacy audit."
     ]
   },
   "review_index": {
     "file": "human_values_sft/review_pairs.jsonl",
-    "total_pairs": 116,
+    "total_pairs": 117,
     "train_pairs": 94,
-    "validation_pairs": 22,
+    "validation_pairs": 23,
     "all_status": "PENDING"
+  },
+  "scenario_family_map": {
+    "file": "human_values_sft/scenario_families.json",
+    "train_families": 94,
+    "validation_families": 23,
+    "declared_cross_split_id_overlap": 0,
+    "status": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+    "human_verified": false
   }
 }

@@ -31,6 +31,43 @@ def load(path: Path):
         raise ValueError(f"{path}: empty split")
     return rows
 
+
+def validate_scenario_families(root: Path, train, val):
+    """Require one explicit scenario-family entry per bilingual pair and disjoint IDs."""
+    path=root/"scenario_families.json"
+    if not path.exists():
+        raise ValueError("scenario_families.json is required")
+    data=json.loads(path.read_text(encoding="utf-8"))
+    if data.get("status")!="PENDING_INDEPENDENT_HUMAN_REVIEW" or data.get("human_verified") is not False:
+        raise ValueError("scenario-family map must remain pending independent human review")
+    seen={}
+    prefixes={"train":"TRAIN","validation":"VAL"}
+    for split, rows in (("train",train),("validation",val)):
+        if len(rows)%2:
+            raise ValueError(f"{split} must contain complete Hindi/English pairs")
+        entries=data.get("splits",{}).get(split)
+        if not isinstance(entries,list) or len(entries)!=len(rows)//2:
+            raise ValueError(f"scenario-family entry count differs from {split} pair count")
+        ids=set()
+        for index,entry in enumerate(entries):
+            expected_id=f"{prefixes[split]}-{index+1:03d}"
+            if entry.get("pair_id")!=expected_id:
+                raise ValueError(f"unexpected or missing {split} pair id at position {index+1}")
+            family=entry.get("family_id")
+            label=entry.get("label")
+            if not isinstance(family,str) or not family.strip() or not isinstance(label,str) or not label.strip():
+                raise ValueError(f"missing scenario family id/label in {expected_id}")
+            if entry.get("rows") != [index*2+1,index*2+2]:
+                raise ValueError(f"scenario family row mapping mismatch in {expected_id}")
+            if family in ids:
+                raise ValueError(f"duplicate scenario family id within {split}: {family}")
+            ids.add(family)
+        seen[split]=ids
+    overlap=seen["train"] & seen["validation"]
+    if overlap:
+        raise ValueError(f"train/validation scenario-family overlap: {sorted(overlap)}")
+    return data
+
 def validate(root: Path):
     manifest=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
     if manifest.get("status")!="PENDING_INDEPENDENT_HUMAN_REVIEW":
@@ -44,6 +81,7 @@ def validate(root: Path):
     val=load(root/"validation.jsonl")
     if len(train)!=manifest["expected_counts"]["train"] or len(val)!=manifest["expected_counts"]["validation"]:
         raise ValueError("row counts differ from manifest")
+    scenario_families=validate_scenario_families(root,train,val)
     def norm(s):
         return " ".join(s.casefold().split())
     train_prompts={norm(x["prompt"]) for x in train}
@@ -68,7 +106,9 @@ def validate(root: Path):
       "train_sha256":hashlib.sha256((root/"train.jsonl").read_bytes()).hexdigest(),
       "validation_sha256":hashlib.sha256((root/"validation.jsonl").read_bytes()).hexdigest(),
       "manifest_sha256":hashlib.sha256((root/"manifest.json").read_bytes()).hexdigest(),
-      "prompt_leakage":False,"pii_pattern_matches":0,
+      "prompt_leakage":False,"scenario_family_overlap":False,
+      "scenario_family_map_sha256":hashlib.sha256((root/"scenario_families.json").read_bytes()).hexdigest(),
+      "pii_pattern_matches":0,
       "human_review":"PENDING","training_approval":"DENIED_PENDING_REVIEW"
     }
 

@@ -13,6 +13,10 @@ class CandidateValidationTests(unittest.TestCase):
           "expected_counts":{"train":1,"validation":1},
           "expected_language_counts":{"train":{"hi":1,"en":0},"validation":{"hi":0,"en":1}}}
         (root/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
+        families={"status":"PENDING_INDEPENDENT_HUMAN_REVIEW","human_verified":False,
+          "splits":{"train":[{"pair_id":"TRAIN-001","family_id":"FAMILY-A","label":"Train scenario","rows":[1,2]}],
+                    "validation":[{"pair_id":"VAL-001","family_id":"FAMILY-B","label":"Validation scenario","rows":[1,2]}]}}
+        (root/"scenario_families.json").write_text(json.dumps(families),encoding="utf-8")
 
     def test_candidate_passes_without_authorizing_training(self):
         with tempfile.TemporaryDirectory() as d:
@@ -53,6 +57,30 @@ class CandidateValidationTests(unittest.TestCase):
             root=Path(d); self.make_root(root)
             (root/"train.jsonl").write_text(json.dumps({"prompt":"प्रश्न एक","response":"An English answer"})+"\n",encoding="utf-8")
             with self.assertRaisesRegex(ValueError,"language-script mismatch"): validate(root)
+
+    def test_scenario_family_overlap_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); self.make_root(root)
+            p=root/"scenario_families.json"; families=json.loads(p.read_text())
+            families["splits"]["validation"][0]["family_id"]="FAMILY-A"
+            p.write_text(json.dumps(families),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"scenario-family overlap"): validate(root)
+
+    def test_scenario_family_coverage_required(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); self.make_root(root)
+            p=root/"scenario_families.json"; families=json.loads(p.read_text())
+            families["splits"]["validation"]=[]
+            p.write_text(json.dumps(families),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"entry count"): validate(root)
+
+    def test_scenario_family_review_must_remain_pending(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d); self.make_root(root)
+            p=root/"scenario_families.json"; families=json.loads(p.read_text())
+            families["human_verified"]=True
+            p.write_text(json.dumps(families),encoding="utf-8")
+            with self.assertRaisesRegex(ValueError,"pending independent human review"): validate(root)
 
 if __name__=="__main__":
     unittest.main(verbosity=2)

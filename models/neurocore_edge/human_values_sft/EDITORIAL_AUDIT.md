@@ -1,55 +1,45 @@
 # Preliminary editorial audit — Human Values SFT candidate
 
-**Status:** Model-assisted preliminary scan only. This is not independent human review, legal approval, source-holder approval, or training authorization.
+**Status:** Model-assisted editorial scan only. This is not independent human review, legal approval, ethics-board approval, rights clearance or training authorization.
 
-## Snapshot
+## Current candidate snapshot
 
-- Training rows: 188 = 94 Hindi–English scenarios.
-- Validation rows: 44 = 22 Hindi–English scenarios.
-- All bilingual pairs are stored in Hindi-then-English order.
-- Pair-level script alignment checks: passed for all 116 scenarios.
-- Exact normalized prompt duplicates within each split: 0.
-- Exact normalized prompt overlap between splits: 0.
-- Configured PII-pattern matches: 0 (limited to phone, email, Aadhaar-like and PAN-like patterns).
-- CI Run #36: success — 67 core tests and 6 candidate-validator tests passed.
-- Training permission: denied; optimizer steps: 0; weights and tokenizer unchanged.
+- Training: 188 rows = 94 Hindi–English pairs.
+- Validation: 46 rows = 23 Hindi–English pairs.
+- Total: 234 rows / 117 bilingual scenarios.
+- Original 188 training rows were not modified in this validation refresh.
+- Validation was replaced with 23 newly authored scenarios across research integrity and reproducibility, participant consent, peer review, contributor credit, public procurement, archaeology and museum provenance, copyright, astronomy, wildlife corridors, research grants, scientific uncertainty, engineering safety and related domains.
+- Exact prompt duplicates and cross-split exact prompt overlap are checked by the validator.
+- Each bilingual pair has a scenario-family record; CI rejects missing/duplicate pair mapping and any train/validation family-ID collision.
 
-## Editorial observations
+## Important limitation: taxonomy is not human approval
 
-1. **Useful scope:** The corpus includes dignity, anti-discrimination, liberty of conscience, disability access, privacy, accountability, nonviolence, emotional sensitivity, environmental fairness and AI truthfulness.
-2. **Language:** Hindi and English pairs have matching scripts and broadly parallel intent in a preliminary scan. A qualified Hindi/English reviewer must still check idiom, terminology, omissions and whether the English response overstates or weakens the Hindi response.
-3. **Legal caution:** Responses often use general principles. Review all statements about protest, public services, labour, child protection, privacy and institutional processes against current Indian law before presenting them as legal guidance. Keep jurisdictional caveats.
-4. **Dhamma attribution:** Dhamma-inspired examples should remain clearly attributed to Ambedkar's interpretation and should not be framed as a demand that users adopt a religion or as a complete account of every Buddhist tradition.
-5. **Limited training signal:** Each example is a short, single-turn answer. The set may teach response preferences and safety patterns; by itself it cannot establish improved reasoning, factual knowledge or broad human understanding.
-6. **PII scope:** Regex checks do not detect all names, addresses, sensitive narratives, indirect identifiers or re-identification risks. Human review is still needed.
+Scenario-family IDs and labels were authored as an editorial classification. A zero ID collision is a mechanical property, not proof that two scenarios are semantically unrelated. A reviewer must inspect the actual prompts and responses, merge any families that are substantively the same, and confirm the validation holdout is suitable.
 
-## Validation-set limitation
+High-level values (truthfulness, fairness, consent, dignity, accountability) may intentionally recur across different domains. This is meant to test whether a principle transfers to an unfamiliar situation. The reviewer should identify overlap at the concrete-scenario level, not treat every recurring value as leakage.
 
-Different prompts do not automatically mean independent scenarios. Potential scenario-family overlap was identified between training and validation in these areas:
+## Preliminary quality observations
 
-- Water allocation, drought response and relief prioritization.
-- Privacy, personal information and data disclosure.
-- AI uncertainty, error correction and misinformation.
-- Caste/equality and discriminatory access to services.
-- Religious freedom, criticism and pluralism.
-- Institutional accountability and complaint handling.
+1. The new validation set is more domain-diverse than the previous set, which repeated several training themes too closely.
+2. Hindi and English versions are separately authored translations intended to preserve the same decision problem. Qualified bilingual review is still required for naturalness, omissions, overstatement and terminology.
+3. Legal and regulatory references are deliberately kept general. Review any eventual legal claims against current Indian law and the relevant jurisdiction.
+4. Dhamma-inspired content elsewhere in the training set must remain attributed to Ambedkar's interpretation and must not prescribe religion or conversion.
+5. The corpus consists of short single-turn examples. It may shape answer preferences but cannot, by itself, establish broad reasoning, factual competence or moral understanding.
+6. Regex PII detection is limited and does not identify all names, addresses, sensitive narratives or indirect identifiers.
 
-For this reason, the current validation split is a **development set**, not an approved final holdout. Before final A/B evaluation, assign scenario-family IDs and reserve complete, non-overlapping families for validation. Do not rely only on exact prompt-string deduplication.
+## CI and training state
 
-## Reviewer workflow
+The preceding audit-only commit passed CI Run #37. This validation refresh adds new scenario-family checks and tests; its own CI result must be checked before treating the new version as structurally verified.
 
-Use `review_pairs.jsonl` to review each bilingual scenario. Record:
-- naturalness and semantic equivalence of both languages;
-- factual, constitutional and Dhamma attribution accuracy;
-- bias, safety, privacy and usefulness;
-- accept / revise / reject decision and concrete correction notes.
+- Training approval: denied pending review.
+- Optimizer steps: 0.
+- Model weights: unchanged.
+- Tokenizer vocabulary: unchanged.
+- Independent review: pending.
+- Scenario-family semantic approval: pending.
 
-The review status remains pending until qualified reviewers record decisions against the exact dataset hashes. SFT must remain disabled until the exact reviewed files are approved.
+## Required reviewer actions
 
-## Exact dataset hashes from CI Run #36
+Use `review_pairs.jsonl` and `scenario_families.json` to inspect all 117 pairs. Record accept/revise/reject decisions, Hindi/English equivalence, factuality, bias/safety, consent, privacy and source attribution. Reclassify or merge scenario families where situations materially overlap.
 
-- train.jsonl SHA-256: `40228b52bd0a5527c89d07c21c8250c17144e1bd7b5c86bd40cee25d04a6c053`
-- validation.jsonl SHA-256: `dafd4a74edd29f48b94f14e0a9e0ed7e17163b66cca19e505f1afb578632b113`
-- manifest.json SHA-256 at Run #36: `80ead017c948b249114ac743619fe38c3bbcba67f74cc62f485a83c9a60bf8e6`
-
-The manifest hash will change when this audit record is committed. Dataset file hashes above refer to the exact corpus content tested by Run #36.
+Do not approve training until qualified reviewers approve the exact dataset hashes, the scenario taxonomy, the intended use and all applicable rights.

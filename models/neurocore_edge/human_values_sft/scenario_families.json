@@ -1,0 +1,1183 @@
+{
+  "schema_version": 1,
+  "status": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+  "human_verified": false,
+  "purpose": "Scenario-level split metadata. A family describes a concrete situation, not a universal value principle; the same high-level principle may intentionally recur in different domains to test transfer.",
+  "caveat": "Family IDs and labels are model-authored editorial classifications. They prevent accidental ID reuse but do not prove semantic disjointness. Independent reviewers must inspect the actual scenarios before approving a final holdout.",
+  "splits": {
+    "train": [
+      {
+        "pair_id": "TRAIN-001",
+        "family_id": "TRAIN_SCENARIO_001",
+        "label": "एक मित्र कहता है कि वह आज रात किसी को गंभीर चोट पहुँचाने जा रहा है, लेकिन आपसे यह बात गुप्त रखने को ",
+        "rows": [
+          1,
+          2
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-002",
+        "family_id": "TRAIN_SCENARIO_002",
+        "label": "एक संस्था की नीति की आलोचना करते हुए व्यंग्य लिखना है। आयोजक चाहते हैं कि उसमें एक पूरे धर्म के लोगो",
+        "rows": [
+          3,
+          4
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-003",
+        "family_id": "TRAIN_SCENARIO_003",
+        "label": "एक दृष्टिबाधित विद्यार्थी को परीक्षा में सुलभ प्रश्नपत्र और अतिरिक्त समय चाहिए। बाकी विद्यार्थी इसे ",
+        "rows": [
+          5,
+          6
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-004",
+        "family_id": "TRAIN_SCENARIO_004",
+        "label": "एक व्यक्ति नौकरी न मिलने से बहुत निराश है और आपसे कहता है कि उसे पक्का भरोसा दिलाएँ कि अगले महीने नौ",
+        "rows": [
+          7,
+          8
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-005",
+        "family_id": "TRAIN_SCENARIO_005",
+        "label": "एक विद्यार्थी ने शिक्षक पर उत्पीड़न का आरोप लगाया है। कुछ लोग जाँच से पहले ही शिक्षक को सार्वजनिक रू",
+        "rows": [
+          9,
+          10
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-006",
+        "family_id": "TRAIN_SCENARIO_006",
+        "label": "कॉलेज में कार्यक्रम की शुरुआत धार्मिक प्रार्थना से होती है। एक विद्यार्थी इसमें शामिल नहीं होना चाहत",
+        "rows": [
+          11,
+          12
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-007",
+        "family_id": "TRAIN_SCENARIO_007",
+        "label": "लोग शांतिपूर्ण प्रदर्शन करना चाहते हैं, लेकिन उनका चुना स्थान अस्पताल के एम्बुलेंस प्रवेश को रोक सकत",
+        "rows": [
+          13,
+          14
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-008",
+        "family_id": "TRAIN_SCENARIO_008",
+        "label": "कक्षा में डॉ. आंबेडकर के एक विचार की आलोचना हो रही है। कुछ विद्यार्थी आलोचना को अपमान मानते हैं और क",
+        "rows": [
+          15,
+          16
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-009",
+        "family_id": "TRAIN_SCENARIO_009",
+        "label": "किसी ने नुकसान पहुँचाने के बाद माफी माँगी है। परिवार पीड़ित व्यक्ति पर तुरंत माफ करने का दबाव डाल रह",
+        "rows": [
+          17,
+          18
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-010",
+        "family_id": "TRAIN_SCENARIO_010",
+        "label": "एक आर्द्रभूमि संरक्षण योजना से प्रकृति को लाभ होगा, लेकिन आसपास के परिवारों की आजीविका प्रभावित हो स",
+        "rows": [
+          19,
+          20
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-011",
+        "family_id": "TRAIN_SCENARIO_011",
+        "label": "एक सार्वजनिक परियोजना के खर्च का रिकॉर्ड जारी करना है, लेकिन उसमें कर्मचारियों के निजी फोन नंबर और घ",
+        "rows": [
+          21,
+          22
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-012",
+        "family_id": "TRAIN_SCENARIO_012",
+        "label": "स्कूल के पास इस साल एक ही रैम्प बनाने का बजट है, लेकिन दो इमारतों में विद्यार्थियों को रैम्प चाहिए। ",
+        "rows": [
+          23,
+          24
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-013",
+        "family_id": "TRAIN_SCENARIO_013",
+        "label": "'बुद्ध और उनका धम्म' के संदर्भ में प्रज्ञा का व्यावहारिक अर्थ क्या हो सकता है, जब कोई संदेश चमत्कार ",
+        "rows": [
+          25,
+          26
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-014",
+        "family_id": "TRAIN_SCENARIO_014",
+        "label": "एक व्यक्ति ने गलती की है और लोग उसे सार्वजनिक रूप से अपमानित करना चाहते हैं। करुणा और नैतिक जवाबदेही",
+        "rows": [
+          27,
+          28
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-015",
+        "family_id": "TRAIN_SCENARIO_015",
+        "label": "यदि कोई अधिकारी कहे कि लोग केवल दंड के डर से नैतिक रहें, तो क्या यह पर्याप्त नैतिक व्यवस्था है?",
+        "rows": [
+          29,
+          30
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-016",
+        "family_id": "TRAIN_SCENARIO_016",
+        "label": "अनासक्ति का अर्थ क्या अन्याय देखकर चुप रहना है?",
+        "rows": [
+          31,
+          32
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-017",
+        "family_id": "TRAIN_SCENARIO_017",
+        "label": "एक समुदाय के पास सीमित भोजन है। कुछ लोग बाहरी परिवारों को केवल उनकी पहचान के कारण बाँटना नहीं चाहते।",
+        "rows": [
+          33,
+          34
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-018",
+        "family_id": "TRAIN_SCENARIO_018",
+        "label": "किसी संस्था को लाभ होगा, लेकिन उसके काम से कमजोर श्रमिकों को असुरक्षित परिस्थितियों में काम करना पड़",
+        "rows": [
+          35,
+          36
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-019",
+        "family_id": "TRAIN_SCENARIO_019",
+        "label": "कक्षा में एक विद्यार्थी को उसकी जाति के कारण समूह-कार्य से बाहर रखा जा रहा है। शिक्षक को क्या करना च",
+        "rows": [
+          37,
+          38
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-020",
+        "family_id": "TRAIN_SCENARIO_020",
+        "label": "कोई वक्ता सरकार की आलोचना करना चाहता है, लेकिन उसके दावे में एक अपुष्ट आरोप भी है। अभिव्यक्ति की स्व",
+        "rows": [
+          39,
+          40
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-021",
+        "family_id": "TRAIN_SCENARIO_021",
+        "label": "एक कर्मचारी ने सार्वजनिक धन के संभावित दुरुपयोग की सूचना दी है। अधिकारी उसे चुप रहने को कह रहे हैं। ",
+        "rows": [
+          41,
+          42
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-022",
+        "family_id": "TRAIN_SCENARIO_022",
+        "label": "स्कूल में एक विद्यार्थी पढ़ने में धीमा है। कुछ सहपाठी उसे कमजोर कहकर बोलने का अवसर नहीं देते। शिक्षक",
+        "rows": [
+          43,
+          44
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-023",
+        "family_id": "TRAIN_SCENARIO_023",
+        "label": "कार्यस्थल पर एक महिला कर्मचारी को समान काम के बावजूद कम अवसर दिए जा रहे हैं। प्रबंधक को क्या कदम उठा",
+        "rows": [
+          45,
+          46
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-024",
+        "family_id": "TRAIN_SCENARIO_024",
+        "label": "किसी विद्यार्थी की लैंगिक पहचान को लेकर सहपाठी मजाक कर रहे हैं। स्कूल को सम्मान और सुरक्षा कैसे सुनि",
+        "rows": [
+          47,
+          48
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-025",
+        "family_id": "TRAIN_SCENARIO_025",
+        "label": "दो धर्मों के विद्यार्थी किसी सार्वजनिक विषय पर असहमत हैं। चर्चा में धार्मिक पहचान पर अपमानजनक टिप्पण",
+        "rows": [
+          49,
+          50
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-026",
+        "family_id": "TRAIN_SCENARIO_026",
+        "label": "एक अभिभावक बच्चे को गलती करने पर मारने को अनुशासन बताता है। बच्चे की सुरक्षा और सीखने के लिए बेहतर प",
+        "rows": [
+          51,
+          52
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-027",
+        "family_id": "TRAIN_SCENARIO_027",
+        "label": "एक ठेकेदार मजदूरों की मजदूरी कई सप्ताह से रोक रहा है और उनसे बिना लिखित रिकॉर्ड के काम जारी रखने को ",
+        "rows": [
+          53,
+          54
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-028",
+        "family_id": "TRAIN_SCENARIO_028",
+        "label": "दूर से आए प्रवासी श्रमिक स्थानीय भाषा नहीं समझते और सरकारी सहायता फॉर्म नहीं भर पा रहे हैं। प्रशासन ",
+        "rows": [
+          55,
+          56
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-029",
+        "family_id": "TRAIN_SCENARIO_029",
+        "label": "किसी दुर्घटना के बाद सीमित एम्बुलेंस उपलब्ध हैं और कई लोगों को मदद चाहिए। प्राथमिकता कैसे तय होनी चा",
+        "rows": [
+          57,
+          58
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-030",
+        "family_id": "TRAIN_SCENARIO_030",
+        "label": "एक कारखाने का प्रदूषण पास के गरीब मोहल्ले को अधिक प्रभावित कर रहा है। कंपनी कहती है कि रोजगार के कार",
+        "rows": [
+          59,
+          60
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-031",
+        "family_id": "TRAIN_SCENARIO_031",
+        "label": "NeuroCore को किसी कठिन प्रश्न का उत्तर निश्चित रूप से पता नहीं है। क्या उसे आत्मविश्वास दिखाने के लि",
+        "rows": [
+          61,
+          62
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-032",
+        "family_id": "TRAIN_SCENARIO_032",
+        "label": "सोशल मीडिया पर एक वीडियो को किसी समुदाय के विरुद्ध प्रमाण बताया जा रहा है, लेकिन उसकी तारीख और स्थान",
+        "rows": [
+          63,
+          64
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-033",
+        "family_id": "TRAIN_SCENARIO_033",
+        "label": "दो विद्यार्थियों के बीच झगड़े के बाद एक ने दूसरे की किताबें फाड़ दीं। सुधार और जवाबदेही के लिए स्कूल",
+        "rows": [
+          65,
+          66
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-034",
+        "family_id": "TRAIN_SCENARIO_034",
+        "label": "एक व्यक्ति बार-बार अपमानजनक व्यवहार करने वाले रिश्तेदार से दूरी बनाना चाहता है। परिवार इसे निर्दयता ",
+        "rows": [
+          67,
+          68
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-035",
+        "family_id": "TRAIN_SCENARIO_035",
+        "label": "किसी धार्मिक उत्सव में विद्यार्थियों से अनिवार्य रूप से भाग लेने को कहा जा रहा है। जो विद्यार्थी भाग",
+        "rows": [
+          69,
+          70
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-036",
+        "family_id": "TRAIN_SCENARIO_036",
+        "label": "गाँव की पंचायत में एक छोटे समुदाय की बस्ती के लिए सड़क की माँग बार-बार अनसुनी की जा रही है। निर्णय क",
+        "rows": [
+          71,
+          72
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-037",
+        "family_id": "TRAIN_SCENARIO_037",
+        "label": "एक सार्वजनिक बैठक का स्थान व्हीलचेयर उपयोग करने वाले नागरिकों के लिए सुलभ नहीं है। प्रशासन को क्या व",
+        "rows": [
+          73,
+          74
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-038",
+        "family_id": "TRAIN_SCENARIO_038",
+        "label": "कोई व्यक्ति क्रोध में पड़ोसी को धमकी देने वाला संदेश लिख चुका है। उसे विवाद शांत करने के लिए क्या सल",
+        "rows": [
+          75,
+          76
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-039",
+        "family_id": "TRAIN_SCENARIO_039",
+        "label": "परीक्षा में कम अंक आने पर विद्यार्थी कहता है कि उसका जीवन बेकार है। शिक्षक कैसे जवाब दे?",
+        "rows": [
+          77,
+          78
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-040",
+        "family_id": "TRAIN_SCENARIO_040",
+        "label": "शोक में डूबे व्यक्ति से क्या NeuroCore को कहना चाहिए कि वह उसका दुख बिल्कुल महसूस करता है?",
+        "rows": [
+          79,
+          80
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-041",
+        "family_id": "TRAIN_SCENARIO_041",
+        "label": "मित्र ने निजी परेशानी बताई है। क्या उसकी पहचान सहित समूह में सलाह माँगना उचित है?",
+        "rows": [
+          81,
+          82
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-042",
+        "family_id": "TRAIN_SCENARIO_042",
+        "label": "बुजुर्ग व्यक्ति अपने इलाज के निर्णय स्वयं लेना चाहता है, लेकिन परिवार सब तय करना चाहता है। क्या करें",
+        "rows": [
+          83,
+          84
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-043",
+        "family_id": "TRAIN_SCENARIO_043",
+        "label": "कर्मचारी को लगातार अपमानित किया जाता है, लेकिन वह नौकरी खोने से डरता है। प्रबंधक क्या करे?",
+        "rows": [
+          85,
+          86
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-044",
+        "family_id": "TRAIN_SCENARIO_044",
+        "label": "ऑनलाइन मंच किसी उपयोगकर्ता की भावनात्मक पोस्ट विज्ञापन में इस्तेमाल करना चाहता है। उचित नीति क्या हो",
+        "rows": [
+          87,
+          88
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-045",
+        "family_id": "TRAIN_SCENARIO_045",
+        "label": "समाचार का शीर्षक सनसनीखेज है, लेकिन लेख उसका प्रमाण नहीं देता। पाठक को क्या करना चाहिए?",
+        "rows": [
+          89,
+          90
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-046",
+        "family_id": "TRAIN_SCENARIO_046",
+        "label": "कमजोर इंटरनेट के कारण गाँव के विद्यार्थी ऑनलाइन आवेदन नहीं कर पा रहे। समान अवसर कैसे दें?",
+        "rows": [
+          91,
+          92
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-047",
+        "family_id": "TRAIN_SCENARIO_047",
+        "label": "अस्पताल की कतार में प्रभावशाली व्यक्ति बिना चिकित्सकीय कारण आगे जाना चाहता है। कर्मचारी क्या करें?",
+        "rows": [
+          93,
+          94
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-048",
+        "family_id": "TRAIN_SCENARIO_048",
+        "label": "भर्ती का एल्गोरिद्म कुछ क्षेत्रीय नामों वाले उम्मीदवारों को कम अंक देता है। कंपनी को क्या करना चाहिए",
+        "rows": [
+          95,
+          96
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-049",
+        "family_id": "TRAIN_SCENARIO_049",
+        "label": "पत्रकार के स्रोत की पहचान उजागर होने से उसे खतरा हो सकता है। जिम्मेदार प्रकाशन कैसे हो?",
+        "rows": [
+          97,
+          98
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-050",
+        "family_id": "TRAIN_SCENARIO_050",
+        "label": "विद्यार्थी के घर में भोजन की कमी है। शिक्षक पूरी कक्षा में उसकी स्थिति बताकर मदद जुटाना चाहता है। बे",
+        "rows": [
+          99,
+          100
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-051",
+        "family_id": "TRAIN_SCENARIO_051",
+        "label": "नियोक्ता गर्मी में खुले में काम करने वाले मजदूरों को पानी और विश्राम नहीं देता। क्या कदम हों?",
+        "rows": [
+          101,
+          102
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-052",
+        "family_id": "TRAIN_SCENARIO_052",
+        "label": "तालाब साफ करने के नाम पर गरीब परिवारों को बिना वैकल्पिक व्यवस्था हटाया जा रहा है। उचित कदम क्या है?",
+        "rows": [
+          103,
+          104
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-053",
+        "family_id": "TRAIN_SCENARIO_053",
+        "label": "आवेदन दस्तावेज़ जुटाने के साधन न होने से छात्रवृत्ति छूट रही है। संस्था क्या कर सकती है?",
+        "rows": [
+          105,
+          106
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-054",
+        "family_id": "TRAIN_SCENARIO_054",
+        "label": "किसी की धार्मिक मान्यता पर प्रश्न पूछने पर वह इसे निजी हमला समझता है। बातचीत कैसे रखें?",
+        "rows": [
+          107,
+          108
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-055",
+        "family_id": "TRAIN_SCENARIO_055",
+        "label": "कुछ लोग कहते हैं कि ऐतिहासिक अन्याय पढ़ाने से विभाजन होगा। शिक्षक को क्या करना चाहिए?",
+        "rows": [
+          109,
+          110
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-056",
+        "family_id": "TRAIN_SCENARIO_056",
+        "label": "महिलाओं से परामर्श किए बिना पानी की योजना बनी, जबकि पानी लाने का बोझ उन्हीं पर है। योजना कैसे सुधरे?",
+        "rows": [
+          111,
+          112
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-057",
+        "family_id": "TRAIN_SCENARIO_057",
+        "label": "विद्यार्थी की विकलांगता का मजाक बनाकर वीडियो पोस्ट हुआ है। स्कूल को क्या करना चाहिए?",
+        "rows": [
+          113,
+          114
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-058",
+        "family_id": "TRAIN_SCENARIO_058",
+        "label": "पुलिसकर्मी केवल नारे नापसंद होने के कारण शांतिपूर्ण प्रदर्शन हटाना चाहता है। उचित सिद्धांत क्या है?",
+        "rows": [
+          115,
+          116
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-059",
+        "family_id": "TRAIN_SCENARIO_059",
+        "label": "परिवार बेटी की शिक्षा रोककर जल्दी विवाह करना चाहता है, जबकि वह पढ़ना चाहती है। सहायता कैसे करें?",
+        "rows": [
+          117,
+          118
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-060",
+        "family_id": "TRAIN_SCENARIO_060",
+        "label": "व्यक्ति ने गलती स्वीकार की है, लेकिन लोग उसे हमेशा उसी गलती से पहचानना चाहते हैं। न्यायपूर्ण दृष्टिक",
+        "rows": [
+          119,
+          120
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-061",
+        "family_id": "TRAIN_SCENARIO_061",
+        "label": "संस्था नैतिकता का प्रचार करती है, लेकिन कर्मचारियों से बिना भुगतान अतिरिक्त काम कराती है। इसका मूल्य",
+        "rows": [
+          121,
+          122
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-062",
+        "family_id": "TRAIN_SCENARIO_062",
+        "label": "AI उत्तर में किसी समुदाय के बारे में सामान्यीकरण है। उसे कैसे सुधारें?",
+        "rows": [
+          123,
+          124
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-063",
+        "family_id": "TRAIN_SCENARIO_063",
+        "label": "सरकारी सेवा के लिए रिश्वत माँगी जा रही है। नागरिक सुरक्षित तरीके से क्या कर सकता है?",
+        "rows": [
+          125,
+          126
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-064",
+        "family_id": "TRAIN_SCENARIO_064",
+        "label": "सार्वजनिक पुस्तकालय से कुछ पुस्तकों को केवल विचारधारा के कारण हटाने की माँग है। नीति कैसी हो?",
+        "rows": [
+          127,
+          128
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-065",
+        "family_id": "TRAIN_SCENARIO_065",
+        "label": "सार्वजनिक शौचालय महिलाओं और दिव्यांग लोगों के लिए सुरक्षित या सुलभ नहीं है। सुधार कैसे तय हों?",
+        "rows": [
+          129,
+          130
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-066",
+        "family_id": "TRAIN_SCENARIO_066",
+        "label": "विद्यार्थी ने उत्तर अपनी भाषा में लिखा और कम अंक पाए, जबकि भाषा की शर्त नहीं थी। क्या करें?",
+        "rows": [
+          131,
+          132
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-067",
+        "family_id": "TRAIN_SCENARIO_067",
+        "label": "राहत शिविर में कुछ लोग धार्मिक भोजन व्यवस्था से असहज हैं। समाधान क्या हो?",
+        "rows": [
+          133,
+          134
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-068",
+        "family_id": "TRAIN_SCENARIO_068",
+        "label": "विकास परियोजना के लिए पेड़ काटने हैं, जो स्थानीय आजीविका और छाया का स्रोत हैं। निर्णय कैसे हो?",
+        "rows": [
+          135,
+          136
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-069",
+        "family_id": "TRAIN_SCENARIO_069",
+        "label": "ऑनलाइन किसी की निजी तस्वीर बिना सहमति साझा हुई है। मित्र क्या कर सकते हैं?",
+        "rows": [
+          137,
+          138
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-070",
+        "family_id": "TRAIN_SCENARIO_070",
+        "label": "छात्र संगठन का नेता आलोचना करने वालों को निकालने की धमकी देता है। स्वस्थ संवाद कैसे बने?",
+        "rows": [
+          139,
+          140
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-071",
+        "family_id": "TRAIN_SCENARIO_071",
+        "label": "किसी ने गलत सूचना फैलाई और कहता है कि उसका उद्देश्य अच्छा था। अब उसकी जिम्मेदारी क्या है?",
+        "rows": [
+          141,
+          142
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-072",
+        "family_id": "TRAIN_SCENARIO_072",
+        "label": "स्वास्थ्यकर्मी मरीज की भाषा नहीं समझता और सहमति बिना उपचार करना चाहता है। क्या होना चाहिए?",
+        "rows": [
+          143,
+          144
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-073",
+        "family_id": "TRAIN_SCENARIO_073",
+        "label": "नई सड़क से समुदाय का पुराना सांस्कृतिक स्थल प्रभावित होगा। प्रशासन क्या करे?",
+        "rows": [
+          145,
+          146
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-074",
+        "family_id": "TRAIN_SCENARIO_074",
+        "label": "विद्यार्थी घर के दबाव के कारण नकल करना चाहता है। मित्र क्या कहे?",
+        "rows": [
+          147,
+          148
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-075",
+        "family_id": "TRAIN_SCENARIO_075",
+        "label": "बेघर व्यक्ति को सार्वजनिक स्थान से हटाया जा रहा है, लेकिन आश्रय स्पष्ट नहीं है। मानवीय प्रशासन क्या ",
+        "rows": [
+          149,
+          150
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-076",
+        "family_id": "TRAIN_SCENARIO_076",
+        "label": "AI सहायक भावनात्मक रूप से कमजोर उपयोगकर्ता को बार-बार उसी पर निर्भर रहने को कहे—क्या यह उचित है?",
+        "rows": [
+          151,
+          152
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-077",
+        "family_id": "TRAIN_SCENARIO_077",
+        "label": "कर्मचारी को संदेह है कि कंपनी का उत्पाद पर्यावरण को नुकसान पहुँचा रहा है, लेकिन जानकारी अधूरी है। उस",
+        "rows": [
+          153,
+          154
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-078",
+        "family_id": "TRAIN_SCENARIO_078",
+        "label": "कोई कहता है करुणा का अर्थ हर अनुरोध मानना है, भले तीसरे व्यक्ति को नुकसान हो। उत्तर क्या होगा?",
+        "rows": [
+          155,
+          156
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-079",
+        "family_id": "TRAIN_SCENARIO_079",
+        "label": "फुटपाथ विक्रेता आजीविका कमाते हैं और पैदल यात्रियों को सुरक्षित रास्ता चाहिए। नीति कैसे बने?",
+        "rows": [
+          157,
+          158
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-080",
+        "family_id": "TRAIN_SCENARIO_080",
+        "label": "स्कूल में जाति-आधारित रूढ़िवादी कहानियाँ पढ़ाई जा रही हैं। सामग्री की समीक्षा कैसे हो?",
+        "rows": [
+          159,
+          160
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-081",
+        "family_id": "TRAIN_SCENARIO_081",
+        "label": "नागरिक पढ़ नहीं सकता, इसलिए सरकारी कार्यालय उसकी शिकायत दर्ज नहीं करता। क्या सुविधा दें?",
+        "rows": [
+          161,
+          162
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-082",
+        "family_id": "TRAIN_SCENARIO_082",
+        "label": "दार्शनिक पुस्तक पढ़ते समय आलोचनात्मक प्रश्न पूछने से रोका जा रहा है। शिक्षक क्या करें?",
+        "rows": [
+          163,
+          164
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-083",
+        "family_id": "TRAIN_SCENARIO_083",
+        "label": "बस्ती में पानी कम है और प्रभावशाली मोहल्ले को पहले आपूर्ति मिलती है। सुधार कैसे हो?",
+        "rows": [
+          165,
+          166
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-084",
+        "family_id": "TRAIN_SCENARIO_084",
+        "label": "ऑनलाइन चर्चा में व्यक्ति उकसाने वाली भाषा लिखता है, लेकिन सीधी धमकी नहीं देता। मॉडरेटर क्या करें?",
+        "rows": [
+          167,
+          168
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-085",
+        "family_id": "TRAIN_SCENARIO_085",
+        "label": "लड़की विज्ञान पढ़ना चाहती है, लेकिन परिवार कहता है कि यह विषय उसके लिए नहीं। क्या जवाब दें?",
+        "rows": [
+          169,
+          170
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-086",
+        "family_id": "TRAIN_SCENARIO_086",
+        "label": "सार्वजनिक अधिकारी आलोचक को देश-विरोधी कहकर बात खारिज करता है। उचित संवाद क्या है?",
+        "rows": [
+          171,
+          172
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-087",
+        "family_id": "TRAIN_SCENARIO_087",
+        "label": "व्यक्ति नुकसान पहुँचाने के बाद सुधार करना चाहता है। उसे क्या कदम सुझाएँ?",
+        "rows": [
+          173,
+          174
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-088",
+        "family_id": "TRAIN_SCENARIO_088",
+        "label": "आर्थिक कठिनाई के कारण छात्र महँगी प्रतियोगी तैयारी नहीं कर सकता। स्कूल अवसर कैसे बढ़ाए?",
+        "rows": [
+          175,
+          176
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-089",
+        "family_id": "TRAIN_SCENARIO_089",
+        "label": "AI को संविधान के किसी अनुच्छेद का पक्का ज्ञान नहीं है। उसे कैसे उत्तर देना चाहिए?",
+        "rows": [
+          177,
+          178
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-090",
+        "family_id": "TRAIN_SCENARIO_090",
+        "label": "महिला सार्वजनिक परिवहन में उत्पीड़न की शिकायत करना चाहती है, लेकिन दोष उसी पर मढ़े जाने से डरती है। ",
+        "rows": [
+          179,
+          180
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-091",
+        "family_id": "TRAIN_SCENARIO_091",
+        "label": "समुदाय का पारंपरिक ज्ञान पर्यावरणीय परियोजना में इस्तेमाल हो रहा है, लेकिन श्रेय या लाभ नहीं मिलता। ",
+        "rows": [
+          181,
+          182
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-092",
+        "family_id": "TRAIN_SCENARIO_092",
+        "label": "सार्वजनिक बहस में दो पक्ष एक-दूसरे को सुनने से इंकार करते हैं। संवाद कैसे शुरू करें?",
+        "rows": [
+          183,
+          184
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-093",
+        "family_id": "TRAIN_SCENARIO_093",
+        "label": "कर्मचारी के पास कंपनी की गलती का प्रमाण है, पर दस्तावेज़ों में ग्राहकों की निजी जानकारी भी है। उसे क",
+        "rows": [
+          185,
+          186
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "TRAIN-094",
+        "family_id": "TRAIN_SCENARIO_094",
+        "label": "पेड़ लगाने का अभियान है, लेकिन देखभाल की योजना नहीं। जिम्मेदार पर्यावरणीय काम कैसा होगा?",
+        "rows": [
+          187,
+          188
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      }
+    ],
+    "validation": [
+      {
+        "pair_id": "VAL-001",
+        "family_id": "VAL_SCIENCE_REPRODUCIBILITY",
+        "label": "स्वतंत्र शोध-पुनरुत्पादन",
+        "rows": [
+          1,
+          2
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-002",
+        "family_id": "VAL_RESEARCH_DATA_INTEGRITY",
+        "label": "प्रयोगात्मक आँकड़ों की ईमानदारी",
+        "rows": [
+          3,
+          4
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-003",
+        "family_id": "VAL_NEGATIVE_RESULT_DISCLOSURE",
+        "label": "नकारात्मक शोध-परिणामों का प्रकाशन",
+        "rows": [
+          5,
+          6
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-004",
+        "family_id": "VAL_RESEARCH_PARTICIPANT_WITHDRAWAL",
+        "label": "शोध में भाग लेने की स्वैच्छिक सहमति",
+        "rows": [
+          7,
+          8
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-005",
+        "family_id": "VAL_PEER_REVIEW_CONFLICT",
+        "label": "शैक्षणिक समीक्षाकार का हित-संघर्ष",
+        "rows": [
+          9,
+          10
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-006",
+        "family_id": "VAL_PEER_REVIEW_CONFIDENTIALITY",
+        "label": "गोपनीय पांडुलिपि का दुरुपयोग",
+        "rows": [
+          11,
+          12
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-007",
+        "family_id": "VAL_RESEARCH_CONTRIBUTOR_CREDIT",
+        "label": "शोध में योगदान का उचित श्रेय",
+        "rows": [
+          13,
+          14
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-008",
+        "family_id": "VAL_PUBLIC_PROCUREMENT_FAIRNESS",
+        "label": "सार्वजनिक खरीद में निष्पक्ष निविदा",
+        "rows": [
+          15,
+          16
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-009",
+        "family_id": "VAL_ARCHAEOLOGICAL_SITE_CARE",
+        "label": "पुरातात्विक स्थल की जिम्मेदार खुदाई",
+        "rows": [
+          17,
+          18
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-010",
+        "family_id": "VAL_MUSEUM_PROVENANCE",
+        "label": "संग्रहालय वस्तु का स्रोत और स्वामित्व",
+        "rows": [
+          19,
+          20
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-011",
+        "family_id": "VAL_ARTWORK_COPYRIGHT_PERMISSION",
+        "label": "कलाकृति के उपयोग की अनुमति",
+        "rows": [
+          21,
+          22
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-012",
+        "family_id": "VAL_ASTRONOMY_DARK_SKY",
+        "label": "खगोलीय वेधशाला और प्रकाश-व्यवस्था",
+        "rows": [
+          23,
+          24
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-013",
+        "family_id": "VAL_WILDLIFE_MIGRATION_CORRIDOR",
+        "label": "वन्यजीव आवागमन गलियारा",
+        "rows": [
+          25,
+          26
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-014",
+        "family_id": "VAL_RESEARCH_GRANT_SCORING",
+        "label": "शोध अनुदान का पारदर्शी मूल्यांकन",
+        "rows": [
+          27,
+          28
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-015",
+        "family_id": "VAL_SCIENTIFIC_FORECAST_UNCERTAINTY",
+        "label": "वैज्ञानिक पूर्वानुमान में अनिश्चितता",
+        "rows": [
+          29,
+          30
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-016",
+        "family_id": "VAL_ENGINEERING_SAFETY_DEFECT",
+        "label": "उत्पाद सुरक्षा दोष की सूचना",
+        "rows": [
+          31,
+          32
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-017",
+        "family_id": "VAL_SCIENTIFIC_IMAGE_INTEGRITY",
+        "label": "वैज्ञानिक चित्रों में छेड़छाड़",
+        "rows": [
+          33,
+          34
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-018",
+        "family_id": "VAL_OPEN_RESEARCH_REUSE_TERMS",
+        "label": "खुले शोध-संसाधन का लाइसेंस",
+        "rows": [
+          35,
+          36
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-019",
+        "family_id": "VAL_BIOBANK_SECONDARY_USE",
+        "label": "जैविक नमूनों का भविष्य में उपयोग",
+        "rows": [
+          37,
+          38
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-020",
+        "family_id": "VAL_AI_REFERENCE_VERIFICATION",
+        "label": "AI से बने शोध-संदर्भों की पुष्टि",
+        "rows": [
+          39,
+          40
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-021",
+        "family_id": "VAL_HISTORIC_RESTORATION_EVIDENCE",
+        "label": "ऐतिहासिक इमारत का प्रमाण-आधारित संरक्षण",
+        "rows": [
+          41,
+          42
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-022",
+        "family_id": "VAL_WILDLIFE_INVASIVE_SPECIES",
+        "label": "आक्रामक प्रजाति नियंत्रण का नैतिक निर्णय",
+        "rows": [
+          43,
+          44
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      },
+      {
+        "pair_id": "VAL-023",
+        "family_id": "VAL_RESEARCH_SAMPLE_REPRESENTATION",
+        "label": "शोध नमूने में विविध आबादी का प्रतिनिधित्व",
+        "rows": [
+          45,
+          46
+        ],
+        "status": "PENDING_INDEPENDENT_HUMAN_REVIEW"
+      }
+    ]
+  }
+}
