@@ -97,7 +97,24 @@ class NoExpertsPilotTests(unittest.TestCase):
     def test_blind_mapping_is_reproducible_with_seed(self):
         first = run_paired_benchmark(FakeModel(), FakeTokenizer(), max_time_seconds=2, blind_seed=13)
         second = run_paired_benchmark(FakeModel(), FakeTokenizer(), max_time_seconds=2, blind_seed=13)
-        self.assertEqual(first[0]["results"], second[0]["results"])
+        # Wall-clock timings and throughput are observations, not part of the
+        # seeded blind assignment. They naturally vary between invocations.
+        volatile_metrics = {"elapsed_seconds", "tokens_per_second"}
+
+        def stable_rows(report):
+            rows = []
+            for source in report["results"]:
+                row = dict(source)
+                for metadata_key in ("metadata_A", "metadata_B"):
+                    metadata = dict(row[metadata_key])
+                    for metric in volatile_metrics:
+                        metadata.pop(metric, None)
+                    row[metadata_key] = metadata
+                rows.append(row)
+            return rows
+
+        self.assertEqual(stable_rows(first[0]), stable_rows(second[0]))
+        self.assertEqual(first[1], second[1])
         self.assertEqual(first[2], second[2])
 
     def test_invalid_time_ceiling_rejected(self):
