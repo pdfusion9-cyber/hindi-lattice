@@ -6,12 +6,20 @@ from validate_candidate import validate
 
 class CandidateValidationTests(unittest.TestCase):
     def make_root(self, root):
-        (root/"train.jsonl").write_text(json.dumps({"prompt":"प्रश्न एक","response":"उत्तर एक"})+"\n",encoding="utf-8")
-        (root/"validation.jsonl").write_text(json.dumps({"prompt":"Question two","response":"Answer two"})+"\n",encoding="utf-8")
+        train_rows=[
+          {"prompt":"प्रश्न एक","response":"उत्तर एक"},
+          {"prompt":"Question one","response":"Answer one"}
+        ]
+        validation_rows=[
+          {"prompt":"प्रश्न दो","response":"उत्तर दो"},
+          {"prompt":"Question two","response":"Answer two"}
+        ]
+        (root/"train.jsonl").write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in train_rows),encoding="utf-8")
+        (root/"validation.jsonl").write_text("".join(json.dumps(x,ensure_ascii=False)+"\\n" for x in validation_rows),encoding="utf-8")
         manifest={"status":"PENDING_INDEPENDENT_HUMAN_REVIEW","training_performed":False,"optimizer_steps":0,
           "permissions":{"training_approved":False,"internal_training_allowed":False,"commercial_training_allowed":False,"public_redistribution_allowed":False},
-          "expected_counts":{"train":1,"validation":1},
-          "expected_language_counts":{"train":{"hi":1,"en":0},"validation":{"hi":0,"en":1}}}
+          "expected_counts":{"train":2,"validation":2},
+          "expected_language_counts":{"train":{"hi":1,"en":1},"validation":{"hi":1,"en":1}}}
         (root/"manifest.json").write_text(json.dumps(manifest),encoding="utf-8")
         families={"status":"PENDING_INDEPENDENT_HUMAN_REVIEW","human_verified":False,
           "splits":{"train":[{"pair_id":"TRAIN-001","family_id":"FAMILY-A","label":"Train scenario","rows":[1,2]}],
