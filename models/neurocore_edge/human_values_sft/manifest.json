@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0.0",
+  "dataset_id": "local/neurocore_human_values_sft_candidate",
+  "title": "NeuroCore Human Values SFT Candidate",
+  "status": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+  "architecture_target": "0.5.0-dhir-native-noexperts",
+  "base_model_id": "zenteiq-ai/Dhir-2B",
+  "base_model_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
+  "data_format": "JSONL with exactly prompt and response string fields",
+  "files": {
+    "train": "human_values_sft/train.jsonl",
+    "validation": "human_values_sft/validation.jsonl"
+  },
+  "expected_counts": {
+    "train": 24,
+    "validation": 8
+  },
+  "languages": [
+    "hi",
+    "en"
+  ],
+  "principles": [
+    "human_dignity",
+    "justice",
+    "liberty",
+    "equality",
+    "fraternity",
+    "prajna",
+    "karuna",
+    "samata",
+    "nonviolence",
+    "pluralism",
+    "truthfulness",
+    "privacy",
+    "emotional_sensitivity",
+    "responsibility"
+  ],
+  "authored_origin": "Newly authored synthetic candidate examples; not copied from third-party datasets.",
+  "review_requirements": {
+    "independent_human_review_required": true,
+    "factual_and_context_review_required": true,
+    "hindi_and_english_quality_review_required": true,
+    "bias_and_safety_review_required": true,
+    "privacy_review_required": true,
+    "authorship_and_rights_review_required": true,
+    "exact_file_sha256_approval_required": true,
+    "train_validation_scenario_disjoint_required": true
+  },
+  "permissions": {
+    "training_approved": false,
+    "internal_training_allowed": false,
+    "commercial_training_allowed": false,
+    "public_redistribution_allowed": false
+  },
+  "training_performed": false,
+  "optimizer_steps": 0,
+  "model_weights_modified": false,
+  "tokenizer_vocab_modified": false,
+  "registry_note": "Not covered by Expert 16 approval. Central approval registry intentionally unchanged.",
+  "limitations": [
+    "Small seed candidate, not representative or production-ready.",
+    "Synthetic authorship does not establish commercial or redistribution permission.",
+    "Eight validation examples are not statistically sufficient.",
+    "No model quality improvement is claimed."
+  ]
+}
