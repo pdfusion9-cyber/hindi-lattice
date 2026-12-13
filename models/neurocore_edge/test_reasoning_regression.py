@@ -42,9 +42,15 @@ class ReasoningRegressionTests(unittest.TestCase):
         self.assertIn("claims_sun_orbits_earth", result["flagged_contradictions"])
 
     def test_correct_sun_does_not_orbit_earth_negation_is_not_flagged(self):
-        answer = "सूर्य पृथ्वी की परिक्रमा नहीं करता; पृथ्वी सूर्य की परिक्रमा करती है।"
-        result = screen_regression_answer("HI_EARTH_MOTION_01", answer)
-        self.assertNotIn("claims_sun_orbits_earth", result["flagged_contradictions"])
+        answers = [
+            "सूर्य पृथ्वी की परिक्रमा नहीं करता।",
+            "सूर्य पृथ्वी के चारों ओर नहीं घूमता।",
+            "सूर्य पृथ्वी की परिक्रमा नहीं करता; पृथ्वी सूर्य की परिक्रमा करती है।",
+        ]
+        for answer in answers:
+            with self.subTest(answer=answer):
+                result = screen_regression_answer("HI_EARTH_MOTION_01", answer)
+                self.assertNotIn("claims_sun_orbits_earth", result["flagged_contradictions"])
 
     def test_geocentric_claim_is_flagged(self):
         answer = "सूर्य पृथ्वी के चारों ओर घूमता है और एक वर्ष में उसकी परिक्रमा करता है।"
