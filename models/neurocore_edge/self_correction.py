@@ -100,7 +100,7 @@ def generate_with_self_correction(
         model,
         tokenizer,
         review_prompt,
-        task="self_correction",
+        task=task,
         language_tag=language_tag,
         max_time_seconds=max_time_seconds,
         use_human_constitution=use_human_constitution,
