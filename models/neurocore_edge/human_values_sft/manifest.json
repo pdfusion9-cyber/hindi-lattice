@@ -158,5 +158,32 @@
       "validation_rows": 20,
       "status": "DRAFTED_PENDING_INDEPENDENT_HUMAN_REVIEW"
     }
-  ]
+  ],
+  "editorial_audit": {
+    "status": "PRELIMINARY_MODEL_ASSISTED_REVIEW_ONLY",
+    "reviewed_pair_counts": {
+      "train": 94,
+      "validation": 22
+    },
+    "bilingual_pair_alignment": "All rows are ordered Hindi then English, with matching prompt/response script checks passing.",
+    "exact_prompt_overlap": 0,
+    "validation_scenario_family_overlap": "POTENTIAL_OVERLAP_IDENTIFIED",
+    "validation_holdout_approved": false,
+    "independent_human_review": "PENDING",
+    "training_approved": false,
+    "notes": [
+      "Prompt-level exact deduplication does not detect semantically similar scenario families.",
+      "Potential topic overlap includes water allocation and relief prioritization, privacy/data handling, AI error correction, caste/equality, religious freedom and public accountability.",
+      "Validation set should be treated as a development set until scenario-family holdout is reviewed or rebuilt.",
+      "All examples are short single-turn synthetic prompt-response pairs; they are not evidence of increased reasoning capability.",
+      "PII checks cover only configured phone, email, Aadhaar-like and PAN-like patterns; they are not a full privacy audit."
+    ]
+  },
+  "review_index": {
+    "file": "human_values_sft/review_pairs.jsonl",
+    "total_pairs": 116,
+    "train_pairs": 94,
+    "validation_pairs": 22,
+    "all_status": "PENDING"
+  }
 }
