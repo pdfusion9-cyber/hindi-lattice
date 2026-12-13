@@ -91,5 +91,53 @@
       "hi": 6,
       "en": 6
     }
+  },
+  "expansion_target": {
+    "total_examples": 600,
+    "train_examples": 480,
+    "validation_examples": 120,
+    "language_balance": {
+      "train": {
+        "hi": 240,
+        "en": 240
+      },
+      "validation": {
+        "hi": 60,
+        "en": 60
+      }
+    },
+    "current_examples": {
+      "train": 36,
+      "validation": 12,
+      "train_language_counts": {
+        "hi": 18,
+        "en": 18
+      },
+      "validation_language_counts": {
+        "hi": 6,
+        "en": 6
+      }
+    },
+    "remaining_to_author": {
+      "train": 444,
+      "validation": 108,
+      "train_language_counts": {
+        "hi": 222,
+        "en": 222
+      },
+      "validation_language_counts": {
+        "hi": 54,
+        "en": 54
+      }
+    },
+    "status": "PLANNED_NOT_POPULATED",
+    "important_note": "Targets only; do not pad with automatic paraphrases. Every candidate must pass editorial review before acceptance."
+  },
+  "domain_count": 20,
+  "review_policy": {
+    "train": "At least one qualified domain reviewer and one language-quality review per accepted example; sample second-review for bias and consistency.",
+    "validation": "Two independent reviewers; keep cases and scoring rubrics hidden from training authoring.",
+    "acceptance": "ACCEPT only after language, factuality, constitutional-context, Dhamma-attribution, bias, privacy, safety and rights checks.",
+    "training_gate": "No SFT until exact hashes are reviewed and explicitly approved."
   }
 }
