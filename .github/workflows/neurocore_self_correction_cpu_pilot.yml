@@ -1,0 +1,62 @@
+name: NeuroCore real CPU self-correction regression pilot
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/self_correction.py'
+      - 'models/neurocore_edge/reasoning_regression.py'
+      - 'models/neurocore_edge/run_self_correction_regression.py'
+      - 'models/neurocore_edge/dhir2b_neurocore.py'
+      - 'models/neurocore_edge/adaptive_generation.py'
+      - 'models/neurocore_edge/neurocore_tokenizer.py'
+      - '.github/workflows/neurocore_self_correction_cpu_pilot.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  self-correction-cpu-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_ENABLE_HF_TRANSFER: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU-only Dhīr dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Compile and test regression and self-correction modules
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile reasoning_regression.py self_correction.py run_self_correction_regression.py test_reasoning_regression.py test_self_correction.py
+          python -m unittest -v test_reasoning_regression.py test_self_correction.py
+      - name: Run real Dhīr-2B two-pass CPU self-correction pilot
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python run_self_correction_regression.py \
+            --threads 2 \
+            --max-time-seconds 180 \
+            --output-dir /tmp/neurocore-self-correction
+      - name: Upload self-correction regression report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-self-correction-regression
+          path: /tmp/neurocore-self-correction/self_correction_regression_report.json
+          if-no-files-found: error
+          retention-days: 30
