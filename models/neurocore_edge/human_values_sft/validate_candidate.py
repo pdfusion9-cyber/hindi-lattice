@@ -1,4 +1,4 @@
-"""Fail-closed structural/privacy-pattern validator; never approves training."""
+"""Fail-closed structural, language-balance and privacy-pattern validator; never approves training."""
 from __future__ import annotations
 import argparse, hashlib, json, re
 from pathlib import Path
@@ -7,6 +7,11 @@ PHONE = re.compile(r"(?<!\w)(?:\+?91[-\s]?)?[6-9]\d{9}(?!\w)")
 EMAIL = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)
 AADHAAR = re.compile(r"(?<!\d)\d{4}[\s-]?\d{4}[\s-]?\d{4}(?!\d)")
 PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b", re.I)
+DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+
+def infer_language(text: str) -> str:
+    """A lightweight script heuristic for this Hindi/English seed corpus."""
+    return "hi" if DEVANAGARI.search(text) else "en"
 
 def load(path: Path):
     rows=[]
@@ -19,8 +24,11 @@ def load(path: Path):
         for field,value in row.items():
             if any(p.search(value) for p in (PHONE,EMAIL,AADHAAR,PAN)):
                 raise ValueError(f"{path}:{number}: possible personal-data pattern in {field}")
+        if infer_language(row["prompt"]) != infer_language(row["response"]):
+            raise ValueError(f"{path}:{number}: prompt/response language-script mismatch")
         rows.append(row)
-    if not rows: raise ValueError(f"{path}: empty split")
+    if not rows:
+        raise ValueError(f"{path}: empty split")
     return rows
 
 def validate(root: Path):
@@ -32,20 +40,31 @@ def validate(root: Path):
     if any(manifest.get("permissions",{}).get(k) is not False for k in
            ("training_approved","internal_training_allowed","commercial_training_allowed","public_redistribution_allowed")):
         raise ValueError("all candidate training/redistribution permissions must remain false")
-    train=load(root/"train.jsonl"); val=load(root/"validation.jsonl")
+    train=load(root/"train.jsonl")
+    val=load(root/"validation.jsonl")
     if len(train)!=manifest["expected_counts"]["train"] or len(val)!=manifest["expected_counts"]["validation"]:
         raise ValueError("row counts differ from manifest")
-    def norm(s): return " ".join(s.casefold().split())
+    def norm(s):
+        return " ".join(s.casefold().split())
     train_prompts={norm(x["prompt"]) for x in train}
     val_prompts={norm(x["prompt"]) for x in val}
-    if train_prompts & val_prompts: raise ValueError("train/validation prompt leakage")
+    if train_prompts & val_prompts:
+        raise ValueError("train/validation prompt leakage")
     for name,rows in (("train",train),("validation",val)):
         if len({norm(x["prompt"]) for x in rows})!=len(rows):
             raise ValueError(f"duplicate prompts in {name}")
+        expected=manifest.get("expected_language_counts",{}).get(name)
+        if not isinstance(expected,dict) or set(expected)!={"hi","en"}:
+            raise ValueError(f"expected language counts missing for {name}")
+        actual={lang:sum(infer_language(x["prompt"])==lang for x in rows) for lang in ("hi","en")}
+        if actual != expected:
+            raise ValueError(f"language counts differ from manifest for {name}: {actual} != {expected}")
     return {
       "status":"STRUCTURE_AND_PATTERN_CHECKS_PASSED_PENDING_HUMAN_REVIEW",
       "training_performed":False,"optimizer_steps":0,
       "train_rows":len(train),"validation_rows":len(val),
+      "train_language_counts":manifest["expected_language_counts"]["train"],
+      "validation_language_counts":manifest["expected_language_counts"]["validation"],
       "train_sha256":hashlib.sha256((root/"train.jsonl").read_bytes()).hexdigest(),
       "validation_sha256":hashlib.sha256((root/"validation.jsonl").read_bytes()).hexdigest(),
       "manifest_sha256":hashlib.sha256((root/"manifest.json").read_bytes()).hexdigest(),
