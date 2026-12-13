@@ -12,8 +12,8 @@
     "validation": "human_values_sft/validation.jsonl"
   },
   "expected_counts": {
-    "train": 36,
-    "validation": 12
+    "train": 76,
+    "validation": 24
   },
   "languages": [
     "hi",
@@ -70,7 +70,7 @@
     "No model quality improvement is claimed.",
     "Twelve validation examples remain a small pilot and are not statistically sufficient.",
     "Dhamma-inspired examples are contemporary ethical interpretations; they must be reviewed by qualified readers for fidelity and context.",
-    "No model quality improvement is claimed."
+    "Batch 02 examples are synthetic drafts and require independent human review before training."
   ],
   "source_inspiration": [
     {
@@ -84,12 +84,12 @@
   ],
   "expected_language_counts": {
     "train": {
-      "hi": 18,
-      "en": 18
+      "hi": 38,
+      "en": 38
     },
     "validation": {
-      "hi": 6,
-      "en": 6
+      "hi": 12,
+      "en": 12
     }
   },
   "expansion_target": {
@@ -107,30 +107,30 @@
       }
     },
     "current_examples": {
-      "train": 36,
-      "validation": 12,
+      "train": 76,
+      "validation": 24,
       "train_language_counts": {
-        "hi": 18,
-        "en": 18
+        "hi": 38,
+        "en": 38
       },
       "validation_language_counts": {
-        "hi": 6,
-        "en": 6
+        "hi": 12,
+        "en": 12
       }
     },
     "remaining_to_author": {
-      "train": 444,
-      "validation": 108,
+      "train": 404,
+      "validation": 96,
       "train_language_counts": {
-        "hi": 222,
-        "en": 222
+        "hi": 202,
+        "en": 202
       },
       "validation_language_counts": {
-        "hi": 54,
-        "en": 54
+        "hi": 48,
+        "en": 48
       }
     },
-    "status": "PLANNED_NOT_POPULATED",
+    "status": "PARTIALLY_POPULATED_PENDING_HUMAN_REVIEW",
     "important_note": "Targets only; do not pad with automatic paraphrases. Every candidate must pass editorial review before acceptance."
   },
   "domain_count": 20,
@@ -139,5 +139,15 @@
     "validation": "Two independent reviewers; keep cases and scoring rubrics hidden from training authoring.",
     "acceptance": "ACCEPT only after language, factuality, constitutional-context, Dhamma-attribution, bias, privacy, safety and rights checks.",
     "training_gate": "No SFT until exact hashes are reviewed and explicitly approved."
-  }
+  },
+  "dataset_batches": [
+    {
+      "id": "batch_02",
+      "train_scenarios": 20,
+      "train_rows": 40,
+      "validation_scenarios": 6,
+      "validation_rows": 12,
+      "status": "DRAFTED_PENDING_INDEPENDENT_HUMAN_REVIEW"
+    }
+  ]
 }
