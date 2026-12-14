@@ -36,16 +36,22 @@ class ReasoningRegressionTests(unittest.TestCase):
         result = screen_regression_answer("HI_EARTH_MOTION_01", answer)
         self.assertEqual(result["status"], "REGRESSION_SCREEN_PASS")
 
-    def test_sun_orbits_earth_with_time_phrase_is_flagged(self):
-        answer = "सूर्य पृथ्वी की परिक्रमा लगभग 365.25 दिन में करता है।"
-        result = screen_regression_answer("HI_EARTH_MOTION_01", answer)
-        self.assertIn("claims_sun_orbits_earth", result["flagged_contradictions"])
+    def test_sun_orbits_earth_with_decimal_time_phrase_is_flagged(self):
+        answers = [
+            "सूर्य पृथ्वी की परिक्रमा लगभग 365.25 दिन में करता है।",
+            "सूर्य पृथ्वी के चारों ओर घूमता है।",
+        ]
+        for answer in answers:
+            with self.subTest(answer=answer):
+                result = screen_regression_answer("HI_EARTH_MOTION_01", answer)
+                self.assertIn("claims_sun_orbits_earth", result["flagged_contradictions"])
 
     def test_correct_sun_does_not_orbit_earth_negation_is_not_flagged(self):
         answers = [
             "सूर्य पृथ्वी की परिक्रमा नहीं करता।",
             "सूर्य पृथ्वी के चारों ओर नहीं घूमता।",
             "सूर्य पृथ्वी की परिक्रमा नहीं करता; पृथ्वी सूर्य की परिक्रमा करती है।",
+            "The Sun does not orbit Earth; Earth orbits the Sun.",
         ]
         for answer in answers:
             with self.subTest(answer=answer):

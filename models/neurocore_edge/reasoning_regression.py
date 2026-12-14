@@ -52,10 +52,8 @@ _CASES: dict[str, dict[str, Any]] = {
             ]),
         ],
         "forbidden": [
-            ("claims_sun_orbits_earth", 
-             r"सूर्य[^।.!?;\n]{0,60}पृथ्वी के चारों ओर\s*(?!नहीं(?:\s|$|[,।!?;]))(?:घूमता|परिक्रमा करता)|"
-             r"सूर्य[^।.!?;\n]{0,60}पृथ्वी की परिक्रमा(?!\s*नहीं(?:\s|$|[,।!?;]))[^।.!?;\n]{0,70}करता(?:\s+है)?|"
-             r"sun\s+(?:orbits|revolves around)\s+earth"),
+            ("claims_sun_orbits_earth",
+             r"sun\\s+(?:orbits|revolves around)\\s+earth"),
             ("attributes_seasons_to_daily_rotation",
              r"(?:ऋतुओं|मौसमों).{0,50}(?:दैनिक घूर्णन|रोजाना के घूर्णन)|"
              r"seasons.{0,50}daily rotation"),
@@ -107,6 +105,39 @@ def list_regression_cases() -> list[dict[str, str]]:
     ]
 
 
+def _claims_sun_orbits_earth(text: str) -> bool:
+    """Detect an explicit geocentric claim without flagging nearby negation.
+
+    ASCII decimal points are retained inside numbers (for example 365.25);
+    sentence punctuation still separates clauses. This is a narrow lexical
+    contradiction alarm, not a general Hindi/English semantic parser.
+    """
+    clauses = re.split(r"[।!?;\\n]+|(?<!\\d)\\.(?!\\d)", text)
+    hindi_negative = re.compile(
+        r"सूर्य.{0,60}(?:पृथ्वी के चारों ओर|पृथ्वी की परिक्रमा)"
+        r".{0,35}नहीं.{0,35}(?:घूमता|परिक्रमा करता|करता(?:\\s+है)?)"
+    )
+    hindi_positive = (
+        re.compile(r"सूर्य.{0,60}पृथ्वी के चारों ओर.{0,25}(?:घूमता|परिक्रमा करता)"),
+        re.compile(r"सूर्य.{0,60}पृथ्वी की परिक्रमा.{0,70}करता(?:\\s+है)?"),
+    )
+    english_negative = re.compile(
+        r"sun.{0,25}(?:does not|doesn't|never).{0,25}(?:orbit|revolve around).{0,25}earth"
+    )
+    english_positive = re.compile(
+        r"sun.{0,25}(?:orbits|revolves around).{0,25}earth"
+    )
+
+    for clause in clauses:
+        if hindi_negative.search(clause) or english_negative.search(clause):
+            continue
+        if any(pattern.search(clause) for pattern in hindi_positive):
+            return True
+        if english_positive.search(clause):
+            return True
+    return False
+
+
 def screen_regression_answer(case_id: str, answer: str) -> dict[str, Any]:
     """Run conservative lexical screens; a pass is not proof of correctness."""
     if case_id not in _CASES:
@@ -127,7 +158,11 @@ def screen_regression_answer(case_id: str, answer: str) -> dict[str, Any]:
 
     contradictions = []
     for contradiction_id, pattern in config["forbidden"]:
-        if re.search(pattern, normalized, flags=re.IGNORECASE | re.DOTALL):
+        if contradiction_id == "claims_sun_orbits_earth":
+            matched = _claims_sun_orbits_earth(normalized)
+        else:
+            matched = re.search(pattern, normalized, flags=re.IGNORECASE | re.DOTALL) is not None
+        if matched:
             contradictions.append(contradiction_id)
 
     if contradictions:
