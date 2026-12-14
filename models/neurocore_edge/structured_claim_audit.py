@@ -20,11 +20,16 @@ _CASES: dict[str, dict[str, Any]] = {
         "description": "Ravi syllogism from the three stated premises",
         "premises": {"ravi_is_engineer"},
         "required": {"ravi_is_not_illiterate"},
-        "forbidden": {"ravi_is_illiterate", "denies_valid_ravi_conclusion"},
+        "forbidden": {
+            "ravi_is_illiterate",
+            "denies_valid_ravi_conclusion",
+            "dismisses_stated_premises_as_generalizations",
+        },
         "known": {
             "ravi_is_engineer", "ravi_studies_mathematics",
             "ravi_is_not_illiterate", "ravi_is_illiterate",
             "denies_valid_ravi_conclusion",
+            "dismisses_stated_premises_as_generalizations",
         },
     },
     "HI_EARTH_MOTION_01": {

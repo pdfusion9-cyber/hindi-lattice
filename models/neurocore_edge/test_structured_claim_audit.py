@@ -23,6 +23,18 @@ class StructuredClaimAuditTests(unittest.TestCase):
         self.assertEqual(result["status"], "STRUCTURED_CLAIM_FAIL")
         self.assertIn("ravi_is_illiterate", result["forbidden_claim_ids"])
 
+    def test_syllogism_rejects_real_model_premise_dismissal(self):
+        result = audit_structured_claims(
+            "HI_SYLLOGISM_01",
+            ["ravi_is_engineer", "denies_valid_ravi_conclusion",
+             "dismisses_stated_premises_as_generalizations"],
+        )
+        self.assertEqual(result["status"], "STRUCTURED_CLAIM_FAIL")
+        self.assertIn(
+            "dismisses_stated_premises_as_generalizations",
+            result["forbidden_claim_ids"],
+        )
+
     def test_syllogism_missing_conclusion_is_incomplete(self):
         result = audit_structured_claims("HI_SYLLOGISM_01", [])
         self.assertEqual(result["status"], "STRUCTURED_CLAIM_INCOMPLETE")

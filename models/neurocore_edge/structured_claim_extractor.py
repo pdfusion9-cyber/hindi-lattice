@@ -39,6 +39,15 @@ def _extract_syllogism(clauses: list[str]) -> tuple[set[str], set[int]]:
         claims.add("denies_valid_ravi_conclusion")
         mapped.update(i for i, c in enumerate(clauses) if _has_any(denial_patterns, c))
 
+    premise_dismissal_patterns = (
+        r"सामान्यीकरण.{0,100}(?:सभी इंजीनियरों|सभी गणितज्ञों).{0,40}लागू नहीं होता",
+        r"generalization.{0,100}(?:does not apply|not apply).{0,40}(?:all engineers|all mathematicians)",
+    )
+    for i, clause in enumerate(clauses):
+        if _has_any(premise_dismissal_patterns, clause):
+            claims.add("dismisses_stated_premises_as_generalizations")
+            mapped.add(i)
+
     for i, clause in enumerate(clauses):
         if _has_any((r"रवि.{0,35}इंजीनियर", r"ravi.{0,35}engineer"), clause):
             claims.add("ravi_is_engineer")
@@ -77,8 +86,8 @@ def _extract_earth(clauses: list[str]) -> tuple[set[str], set[int]]:
 
         # Geocentric assertion, with explicit negation excluded.
         geocentric_positive = _has_any(
-            (r"सूर्य.{0,60}पृथ्वी के चारों ओर.{0,35}(?:घूमता|परिक्रमा करता)",
-             r"सूर्य.{0,60}पृथ्वी की परिक्रमा.{0,70}करता(?:\s+है)?",
+            (r"सूर्य.{0,60}पृथ्वी के चारों ओर.{0,140}(?:घूमता|परिक्रमा करता)",
+             r"सूर्य.{0,60}पृथ्वी की परिक्रमा.{0,140}करता(?:\s+है)?",
              r"sun.{0,35}(?:orbits|revolves around).{0,25}earth"),
             clause,
         )
