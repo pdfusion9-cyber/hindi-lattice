@@ -6,6 +6,8 @@ on:
     paths:
       - 'models/neurocore_edge/self_correction.py'
       - 'models/neurocore_edge/reasoning_regression.py'
+      - 'models/neurocore_edge/structured_claim_audit.py'
+      - 'models/neurocore_edge/test_structured_claim_audit.py'
       - 'models/neurocore_edge/run_self_correction_regression.py'
       - 'models/neurocore_edge/dhir2b_neurocore.py'
       - 'models/neurocore_edge/adaptive_generation.py'
@@ -42,8 +44,8 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python -m py_compile reasoning_regression.py self_correction.py guided_revision.py run_self_correction_regression.py test_reasoning_regression.py test_self_correction.py test_guided_revision.py
-          python -m unittest -v test_reasoning_regression.py test_self_correction.py test_guided_revision.py
+          python -m py_compile reasoning_regression.py self_correction.py guided_revision.py run_self_correction_regression.py test_reasoning_regression.py test_self_correction.py test_guided_revision.py structured_claim_audit.py test_structured_claim_audit.py
+          python -m unittest -v test_reasoning_regression.py test_self_correction.py test_guided_revision.py test_structured_claim_audit.py
       - name: Run real Dhīr-2B two-pass CPU self-correction pilot
         working-directory: models/neurocore_edge
         env:
