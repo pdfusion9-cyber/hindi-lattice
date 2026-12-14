@@ -17,7 +17,7 @@ def _normalize(text: str) -> str:
 
 def _clauses(text: str) -> list[str]:
     # Keep decimal values such as 365.25 intact.
-    return [part.strip() for part in re.split(r"[!?।;\\n]+|(?<!\\d)\\.(?!\\d)", text) if part.strip()]
+    return [part.strip() for part in re.split(r"[!?।;\n]+|(?<!\d)\.(?!\d)", text) if part.strip()]
 
 
 def _has_any(patterns: tuple[str, ...], text: str) -> bool:
@@ -25,7 +25,7 @@ def _has_any(patterns: tuple[str, ...], text: str) -> bool:
 
 
 def _is_negated(clause: str) -> bool:
-    return bool(re.search(r"\\b(?:not|never|doesn't|does not|isn't|is not)\\b|नहीं", clause, re.IGNORECASE))
+    return bool(re.search(r"\b(?:not|never|doesn't|does not|isn't|is not)\b|नहीं", clause, re.IGNORECASE))
 
 
 def _extract_syllogism(clauses: list[str]) -> tuple[set[str], set[int]]:
@@ -70,7 +70,7 @@ def _extract_earth(clauses: list[str]) -> tuple[set[str], set[int]]:
                      r"(?:पृथ्वी|धरती).{0,35}घूर्णन", r"earth.{0,40}rotat"), clause):
             claims.add("earth_rotates_on_axis")
             mapped.add(i)
-        if _has_any((r"24\\s*(?:घंटे|घंटों|hours)", r"one day", r"एक दिन"), clause):
+        if _has_any((r"24\s*(?:घंटे|घंटों|hours)", r"one day", r"एक दिन"), clause):
             if "घूर्णन" in clause or "rotation" in clause or "घूम" in clause or "axis" in clause or "अक्ष" in clause:
                 claims.add("rotation_period_about_24_hours")
                 mapped.add(i)
@@ -78,7 +78,7 @@ def _extract_earth(clauses: list[str]) -> tuple[set[str], set[int]]:
         # Geocentric assertion, with explicit negation excluded.
         geocentric_positive = _has_any(
             (r"सूर्य.{0,60}पृथ्वी के चारों ओर.{0,35}(?:घूमता|परिक्रमा करता)",
-             r"सूर्य.{0,60}पृथ्वी की परिक्रमा.{0,70}करता(?:\\s+है)?",
+             r"सूर्य.{0,60}पृथ्वी की परिक्रमा.{0,70}करता(?:\s+है)?",
              r"sun.{0,35}(?:orbits|revolves around).{0,25}earth"),
             clause,
         )
@@ -99,7 +99,7 @@ def _extract_earth(clauses: list[str]) -> tuple[set[str], set[int]]:
         if earth_orbit and not _is_negated(clause):
             claims.add("earth_revolves_around_sun")
             mapped.add(i)
-            if _has_any((r"365(?:\\.25)?\\s*(?:दिन|days)", r"एक वर्ष", r"one year", r"a year"), clause):
+            if _has_any((r"365(?:\.25)?\s*(?:दिन|days)", r"एक वर्ष", r"one year", r"a year"), clause):
                 claims.add("orbital_period_about_365_25_days")
                 mapped.add(i)
 
@@ -193,7 +193,7 @@ _EXTRACTORS = {
 }
 _TRIGGER = re.compile(
     r"रवि|इंजीनियर|गणित|अशिक्षित|निष्कर्ष|पृथ्वी|धरती|सूर्य|ऋतुएँ|मौसम|"
-    r"rotation|orbit|season|carbon dioxide|\\bco2\\b|co₂|stomata|rubisco|rubp|oxygen|photolysis",
+    r"rotation|orbit|season|carbon dioxide|\bco2\b|co₂|stomata|rubisco|rubp|oxygen|photolysis",
     re.IGNORECASE,
 )
 
