@@ -10,6 +10,8 @@ import torch
 
 from dhir2b_neurocore import DEFAULT_MODEL_ID, Dhir2BNeuroCore
 from reasoning_regression import screen_regression_answer
+from structured_claim_audit import audit_structured_claims
+from structured_claim_extractor import extract_structured_claims
 from guided_revision import generate_with_guided_revision
 
 MODEL_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
@@ -114,6 +116,28 @@ def main() -> None:
                 screen_regression_answer(case["case_id"], final_answer)
                 if isinstance(final_answer, str) and final_answer.strip() else None
             ),
+            "draft_claim_extraction": (
+                extract_structured_claims(case["case_id"], draft)
+                if isinstance(draft, str) and draft.strip() else None
+            ),
+            "final_claim_extraction": (
+                extract_structured_claims(case["case_id"], final_answer)
+                if isinstance(final_answer, str) and final_answer.strip() else None
+            ),
+            "draft_structured_audit": (
+                audit_structured_claims(
+                    case["case_id"],
+                    extract_structured_claims(case["case_id"], draft)["claim_ids"],
+                )
+                if isinstance(draft, str) and draft.strip() else None
+            ),
+            "final_structured_audit": (
+                audit_structured_claims(
+                    case["case_id"],
+                    extract_structured_claims(case["case_id"], final_answer)["claim_ids"],
+                )
+                if isinstance(final_answer, str) and final_answer.strip() else None
+            ),
             "execution": _summary(outcome),
             "revision_comparison": outcome.get("revision_comparison"),
             "human_review_required": True,
@@ -157,6 +181,9 @@ def main() -> None:
                 "revision_comparison": row["revision_comparison"],
                 "draft_screen": (row["draft_screen"] or {}).get("status"),
                 "final_screen": (row["final_screen"] or {}).get("status"),
+                "draft_structured_audit": (row["draft_structured_audit"] or {}).get("status"),
+                "final_structured_audit": (row["final_structured_audit"] or {}).get("status"),
+                "final_claim_ids": (row["final_claim_extraction"] or {}).get("claim_ids"),
                 "answer_changed": (row["revision_comparison"] or {}).get("answer_changed"),
                 "self_review_effectiveness": (row["revision_comparison"] or {}).get("self_review_effectiveness"),
             }
