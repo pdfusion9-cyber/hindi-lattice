@@ -55,6 +55,50 @@ class GuidedRevisionTests(unittest.TestCase):
         self.assertEqual(generate.call_count, 1)
         self.assertEqual(result["status"], "GUIDED_REVISION_NOT_RUN")
 
+
+    def test_audit_feedback_targets_detected_syllogism_errors(self):
+        from guided_revision import build_audit_feedback_prompt
+        prompt = build_audit_feedback_prompt(
+            "HI_SYLLOGISM_01", "प्रश्न", "गलत मसौदा",
+            ["denies_valid_ravi_conclusion",
+             "dismisses_stated_premises_as_generalizations"],
+        )
+        self.assertIn("premises", prompt)
+        self.assertIn("रवि अशिक्षित नहीं है", prompt)
+        self.assertIn("गलत मसौदा", prompt)
+
+    def test_audit_feedback_targets_earth_motion_errors(self):
+        from guided_revision import build_audit_feedback_prompt
+        prompt = build_audit_feedback_prompt(
+            "HI_EARTH_MOTION_01", "प्रश्न", "गलत उत्तर",
+            ["sun_revolves_around_earth", "seasons_caused_by_daily_rotation"],
+        )
+        self.assertIn("365.25 दिनों", prompt)
+        self.assertIn("23.4°", prompt)
+        self.assertIn("दैनिक घूर्णन", prompt)
+
+    def test_audit_feedback_targets_photosynthesis_errors(self):
+        from guided_revision import build_audit_feedback_prompt
+        prompt = build_audit_feedback_prompt(
+            "EN_PHOTOSYNTHESIS_01", "Question", "Wrong draft",
+            ["roots_absorb_atmospheric_co2_for_photosynthesis",
+             "atmospheric_co2_enters_leaf_via_stomata"],
+        )
+        self.assertIn("diffuses directly into leaves", prompt)
+        self.assertIn("stomata", prompt)
+
+    def test_audit_feedback_rejects_unregistered_claim(self):
+        from guided_revision import build_audit_feedback_prompt
+        with self.assertRaises(ValueError):
+            build_audit_feedback_prompt(
+                "HI_EARTH_MOTION_01", "Q", "A", ["unknown_claim"]
+            )
+
+    def test_audit_feedback_requires_nonempty_findings(self):
+        from guided_revision import build_audit_feedback_prompt
+        with self.assertRaises(ValueError):
+            build_audit_feedback_prompt("HI_SYLLOGISM_01", "Q", "A", [])
+
     def test_unknown_case_is_rejected(self):
         with self.assertRaises(KeyError):
             build_guided_revision_prompt("UNKNOWN", "Q", "D")

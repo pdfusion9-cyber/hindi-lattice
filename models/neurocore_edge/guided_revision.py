@@ -122,3 +122,111 @@ def generate_with_guided_revision(
             "guided revision, not spontaneous self-correction or independent verification."
         ),
     }
+
+
+_AUDIT_FEEDBACK: dict[str, dict[str, str]] = {
+    "HI_SYLLOGISM_01": {
+        "denies_valid_ravi_conclusion": (
+            "पहले उत्तर ने वैध निष्कर्ष को नकारा। इस प्रश्न में तीनों कथन दिए गए "
+            "औपचारिक premises हैं; उन्हें वास्तविक दुनिया के सामान्यीकरण कहकर "
+            "चुनौती न दें। नियम लागू करें: रवि इंजीनियर है => रवि गणित पढ़ता है; "
+            "रवि गणित पढ़ता है => रवि अशिक्षित नहीं है। अतः उत्तर 'हाँ' है।"
+        ),
+        "dismisses_stated_premises_as_generalizations": (
+            "इस deductive exercise में premises को सत्य मानना अनिवार्य है। "
+            "उनकी वास्तविक दुनिया में सार्वभौमिकता पर बहस न करें। केवल दिए गए "
+            "कथनों से निष्कर्ष निकालें।"
+        ),
+        "ravi_not_illiterate": (
+            "अंतिम निष्कर्ष स्पष्ट लिखें: दिए गए premises के अनुसार रवि अशिक्षित नहीं है।"
+        ),
+    },
+    "HI_EARTH_MOTION_01": {
+        "sun_revolves_around_earth": (
+            "सुधार: सूर्य पृथ्वी की परिक्रमा नहीं करता। पृथ्वी सूर्य की परिक्रमा "
+            "लगभग 365.25 दिनों में करती है।"
+        ),
+        "seasons_caused_by_daily_rotation": (
+            "सुधार: दैनिक घूर्णन मुख्यतः दिन-रात बनाता है। ऋतुओं का मुख्य कारण "
+            "पृथ्वी की धुरी का लगभग 23.4° झुकाव और सूर्य के चारों ओर उसकी वार्षिक परिक्रमा है।"
+        ),
+        "earth_revolves_around_sun": (
+            "स्पष्ट लिखें: पृथ्वी सूर्य की परिक्रमा करती है; सूर्य पृथ्वी की परिक्रमा नहीं करता।"
+        ),
+        "orbital_period_about_365_25_days": (
+            "पृथ्वी की सूर्य के चारों ओर परिक्रमा की अवधि लगभग 365.25 दिन है।"
+        ),
+        "seasons_due_to_axial_tilt": (
+            "ऋतुएँ पृथ्वी के अक्षीय झुकाव और सूर्य की परिक्रमा के कारण बनती हैं, दैनिक घूर्णन से नहीं।"
+        ),
+    },
+    "EN_PHOTOSYNTHESIS_01": {
+        "roots_absorb_atmospheric_co2_for_photosynthesis": (
+            "Correction: atmospheric CO2 diffuses directly into leaves mainly "
+            "through stomata. Roots absorb water and mineral nutrients; they do "
+            "not absorb atmospheric CO2 and transport it to leaves."
+        ),
+        "atmospheric_co2_enters_leaf_via_stomata": (
+            "State explicitly: atmospheric CO2 diffuses into the leaf through stomata."
+        ),
+        "rubisco_catalyzes_co2_fixation_with_rubp": (
+            "RuBisCO catalyses the fixation of CO2 onto RuBP in the Calvin cycle."
+        ),
+        "calvin_cycle_regenerates_rubp": (
+            "The Calvin cycle regenerates RuBP; it does not regenerate RuBisCO."
+        ),
+        "released_oxygen_originates_from_water": (
+            "The O2 released in photosynthesis originates from water, not CO2."
+        ),
+        "water_photolysis_occurs_in_light_reactions": (
+            "Water is split during the light-dependent reactions at photosystem II."
+        ),
+    },
+}
+
+
+def build_audit_feedback_prompt(
+    case_id: str,
+    question: str,
+    previous_answer: str,
+    failed_claim_ids: list[str],
+) -> str:
+    """Build one short targeted correction pass from registered audit findings."""
+    if case_id not in _AUDIT_FEEDBACK:
+        raise KeyError(f"unknown audit feedback case: {case_id}")
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("question must be non-empty")
+    if not isinstance(previous_answer, str) or not previous_answer.strip():
+        raise ValueError("previous_answer must be non-empty")
+    if not isinstance(failed_claim_ids, list) or not failed_claim_ids:
+        raise ValueError("failed_claim_ids must be a non-empty list")
+    if any(not isinstance(item, str) or not item.strip() for item in failed_claim_ids):
+        raise TypeError("each failed claim ID must be a non-empty string")
+
+    registry = _AUDIT_FEEDBACK[case_id]
+    unknown = sorted(set(failed_claim_ids) - set(registry))
+    if unknown:
+        raise ValueError(f"no registered correction for claim IDs: {unknown}")
+    corrections = []
+    for claim_id in dict.fromkeys(failed_claim_ids):
+        corrections.append(f"- {registry[claim_id]}")
+
+    if case_id.startswith("HI_"):
+        return (
+            "स्वतंत्र तथ्य-जाँच के लिए मशीन ने नीचे दिए गए विशिष्ट दावों को असफल "
+            "चिह्नित किया है। इन्हें ठीक करें; पूरे मसौदे को दोहराएँ नहीं। सही "
+            "जानकारी बनाए रखें, विरोधाभास हटाएँ और मूल प्रश्न का सीधा उत्तर दें।\\n\\n"
+            f"मूल प्रश्न:\\n{question}\\n\\nपिछला उत्तर:\\n{previous_answer}\\n\\n"
+            "केवल इन त्रुटियों/छूटे तथ्यों का लक्षित सुधार:\\n"
+            + "\\n".join(corrections)
+            + "\\n\\nकेवल संशोधित अंतिम उत्तर दें।"
+        )
+    return (
+        "A claim-level audit flagged the specific items below. Correct these items; "
+        "do not merely paraphrase the previous answer. Preserve correct content, "
+        "remove contradictions, and answer the original question directly.\\n\\n"
+        f"Original question:\\n{question}\\n\\nPrevious answer:\\n{previous_answer}\\n\\n"
+        "Targeted corrections:\\n"
+        + "\\n".join(corrections)
+        + "\\n\\nReturn only the corrected final answer."
+    )

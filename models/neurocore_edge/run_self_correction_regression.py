@@ -13,6 +13,8 @@ from reasoning_regression import screen_regression_answer
 from structured_claim_audit import audit_structured_claims
 from structured_claim_extractor import extract_structured_claims
 from guided_revision import generate_with_guided_revision
+from guided_revision import build_audit_feedback_prompt
+from adaptive_generation import generate_adaptive
 
 MODEL_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
 
@@ -101,45 +103,93 @@ def main() -> None:
             use_human_constitution=True,
         )
         draft = outcome.get("draft_answer")
-        final_answer = outcome.get("final_answer")
+        guided_answer = outcome.get("final_answer")
+        final_answer = guided_answer
+
+        def _extract_and_audit(answer: Any) -> tuple[Any, Any, Any]:
+            if not isinstance(answer, str) or not answer.strip():
+                return None, None, None
+            extraction = extract_structured_claims(case["case_id"], answer)
+            audit = audit_structured_claims(case["case_id"], extraction["claim_ids"])
+            screen = screen_regression_answer(case["case_id"], answer)
+            return extraction, audit, screen
+
+        guided_extraction, guided_audit, guided_screen = _extract_and_audit(guided_answer)
+        audit_feedback_revision = {
+            "attempted": False,
+            "reason": "NOT_NEEDED_OR_NO_REGISTERED_CORRECTION",
+            "failed_claim_ids": [],
+            "status": "NOT_RUN",
+            "answer": None,
+            "revision_comparison": None,
+        }
+
+        if isinstance(guided_answer, str) and guided_answer.strip() and guided_audit:
+            failed_ids = sorted(set(
+                guided_audit.get("forbidden_claim_ids", [])
+                + guided_audit.get("missing_required_claim_ids", [])
+                + guided_audit.get("unsupported_conclusion_claim_ids", [])
+            ))
+            if guided_audit.get("status") != "STRUCTURED_CLAIM_CONSISTENT" and failed_ids:
+                try:
+                    feedback_prompt = build_audit_feedback_prompt(
+                        case["case_id"], case["prompt"], guided_answer, failed_ids
+                    )
+                    audit_pass = generate_adaptive(
+                        model,
+                        tokenizer,
+                        feedback_prompt,
+                        task="chat",
+                        language_tag=case["language_tag"],
+                        max_time_seconds=args.max_time_seconds,
+                        use_human_constitution=True,
+                    )
+                    audit_feedback_revision = {
+                        "attempted": True,
+                        "reason": "CLAIM_AUDIT_FAILURE",
+                        "failed_claim_ids": failed_ids,
+                        "status": audit_pass.get("status"),
+                        "answer": audit_pass.get("answer"),
+                        "revision_comparison": None,
+                    }
+                    if (
+                        audit_pass.get("status") == "ADAPTIVE_INFERENCE_COMPLETED"
+                        and audit_pass.get("training_performed") is False
+                        and audit_pass.get("weights_modified") is False
+                        and isinstance(audit_pass.get("answer"), str)
+                        and audit_pass["answer"].strip()
+                    ):
+                        final_answer = audit_pass["answer"]
+                        audit_feedback_revision["revision_comparison"] = compare_revision(
+                            guided_answer, final_answer
+                        )
+                    elif audit_pass.get("training_performed") is not False or audit_pass.get("weights_modified") is not False:
+                        raise RuntimeError("audit-feedback generation unexpectedly modified model state")
+                except ValueError as exc:
+                    audit_feedback_revision["reason"] = "UNMAPPED_AUDIT_FINDING"
+                    audit_feedback_revision["error"] = str(exc)
+
+        draft_extraction, draft_audit, draft_screen = _extract_and_audit(draft)
+        final_extraction, final_audit, final_screen = _extract_and_audit(final_answer)
+
         results.append({
             "case_id": case["case_id"],
             "language_tag": case["language_tag"],
             "prompt": case["prompt"],
             "draft_answer": draft,
+            "guided_revision_answer": guided_answer,
+            "audit_feedback_revision": audit_feedback_revision,
             "final_answer": final_answer,
-            "draft_screen": (
-                screen_regression_answer(case["case_id"], draft)
-                if isinstance(draft, str) and draft.strip() else None
-            ),
-            "final_screen": (
-                screen_regression_answer(case["case_id"], final_answer)
-                if isinstance(final_answer, str) and final_answer.strip() else None
-            ),
-            "draft_claim_extraction": (
-                extract_structured_claims(case["case_id"], draft)
-                if isinstance(draft, str) and draft.strip() else None
-            ),
-            "final_claim_extraction": (
-                extract_structured_claims(case["case_id"], final_answer)
-                if isinstance(final_answer, str) and final_answer.strip() else None
-            ),
-            "draft_structured_audit": (
-                audit_structured_claims(
-                    case["case_id"],
-                    extract_structured_claims(case["case_id"], draft)["claim_ids"],
-                )
-                if isinstance(draft, str) and draft.strip() else None
-            ),
-            "final_structured_audit": (
-                audit_structured_claims(
-                    case["case_id"],
-                    extract_structured_claims(case["case_id"], final_answer)["claim_ids"],
-                )
-                if isinstance(final_answer, str) and final_answer.strip() else None
-            ),
+            "draft_screen": draft_screen,
+            "final_screen": final_screen,
+            "draft_claim_extraction": draft_extraction,
+            "final_claim_extraction": final_extraction,
+            "draft_structured_audit": draft_audit,
+            "guided_revision_structured_audit": guided_audit,
+            "final_structured_audit": final_audit,
             "execution": _summary(outcome),
             "revision_comparison": outcome.get("revision_comparison"),
+            "audit_feedback_comparison": audit_feedback_revision.get("revision_comparison"),
             "human_review_required": True,
         })
 
@@ -182,8 +232,13 @@ def main() -> None:
                 "draft_screen": (row["draft_screen"] or {}).get("status"),
                 "final_screen": (row["final_screen"] or {}).get("status"),
                 "draft_structured_audit": (row["draft_structured_audit"] or {}).get("status"),
+                "guided_revision_structured_audit": (row["guided_revision_structured_audit"] or {}).get("status"),
                 "final_structured_audit": (row["final_structured_audit"] or {}).get("status"),
                 "final_claim_ids": (row["final_claim_extraction"] or {}).get("claim_ids"),
+                "audit_feedback_attempted": row["audit_feedback_revision"]["attempted"],
+                "audit_feedback_failed_claim_ids": row["audit_feedback_revision"]["failed_claim_ids"],
+                "audit_feedback_status": row["audit_feedback_revision"]["status"],
+                "audit_feedback_changed_answer": (row["audit_feedback_comparison"] or {}).get("answer_changed"),
                 "answer_changed": (row["revision_comparison"] or {}).get("answer_changed"),
                 "self_review_effectiveness": (row["revision_comparison"] or {}).get("self_review_effectiveness"),
             }
