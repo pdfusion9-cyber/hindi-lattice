@@ -1,0 +1,73 @@
+name: NeuroCore three-way 100-case trained-adapter evaluation
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/neurocore_three_way_adapter_100.py'
+      - 'models/neurocore_edge/test_neurocore_three_way_adapter_100.py'
+      - '.github/workflows/neurocore_three_way_adapter_100.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  three-way-evaluation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_ENABLE_HF_TRANSFER: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU-only Dhīr dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Download the exact completed CPU LoRA pilot artifact
+        uses: actions/download-artifact@v4
+        with:
+          repository: ${{ github.repository }}
+          run-id: 49758051637
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: neurocore-lora-cpu-pilot
+          path: /tmp/neurocore-lora-cpu-pilot
+      - name: Compile and test strict adapter loading and review schema
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile neurocore_three_way_adapter_100.py test_neurocore_three_way_adapter_100.py
+          python -m unittest -v test_neurocore_three_way_adapter_100.py
+      - name: Run 100 paired cases across all three inference conditions
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python neurocore_three_way_adapter_100.py \
+            --adapter /tmp/neurocore-lora-cpu-pilot/reasoning_lora_adapter.safetensors \
+            --adapter-report /tmp/neurocore-lora-cpu-pilot/cpu_lora_pilot_report.json \
+            --threads 2 \
+            --max-new-tokens 128 \
+            --max-time-seconds 60 \
+            --output-dir /tmp/neurocore-three-way-adapter-100
+      - name: Upload three-way answers and independent review template
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-three-way-adapter-100
+          path: |
+            /tmp/neurocore-three-way-adapter-100/three_way_adapter_100.json
+            /tmp/neurocore-three-way-adapter-100/human_review_three_way_100.json
+          if-no-files-found: error
+          retention-days: 30
