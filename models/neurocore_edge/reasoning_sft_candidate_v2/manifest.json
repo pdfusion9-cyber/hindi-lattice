@@ -1,0 +1,69 @@
+{
+  "schema_version": 2,
+  "dataset_id": "neurocore_reasoning_sft_candidate_v2",
+  "status": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+  "source": "Newly authored bilingual reasoning examples in this repository; no third-party or Human Values SFT rows reused.",
+  "scope": [
+    "multi-step arithmetic",
+    "algebra",
+    "formal logic",
+    "physics",
+    "chemistry",
+    "biology",
+    "scientific method",
+    "statistics",
+    "probability",
+    "geometry",
+    "units",
+    "critical thinking",
+    "planning"
+  ],
+  "base_model_id": "zenteiq-ai/Dhir-2B",
+  "base_model_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
+  "human_values_dataset_used": false,
+  "train_rows": 40,
+  "validation_rows": 20,
+  "languages": {
+    "hi": 30,
+    "en": 30
+  },
+  "partition_language_counts": {
+    "train": {
+      "hi": 20,
+      "en": 20
+    },
+    "validation": {
+      "hi": 10,
+      "en": 10
+    }
+  },
+  "train_scenarios": 20,
+  "validation_scenarios": 10,
+  "permissions": {
+    "cpu_mechanics_pilot_only": false,
+    "internal_training_allowed": false,
+    "scale_training_approved": false,
+    "production_merge_approved": false,
+    "commercial_training_allowed": false,
+    "public_redistribution_allowed": false
+  },
+  "requires_independent_review_before_optimizer_steps": true,
+  "internal_training_approval": {
+    "approved": false,
+    "approval_id": null,
+    "reviewer": null,
+    "reviewed_at": null,
+    "train_sha256": null,
+    "validation_sha256": null,
+    "tokenizer_sha256": null
+  },
+  "restrictions": [
+    "This candidate is not authorized for any optimizer step until independent human review approves the exact train, validation, and tokenizer hashes.",
+    "The 20-step pilot, if approved, is internal research only and uses a temporary rank-2 LoRA adapter.",
+    "Never merge the adapter into the canonical model without a separate held-out evaluation and explicit approval.",
+    "Validation scenarios must remain held out and must never be sampled by the optimizer.",
+    "Commercial training and public redistribution remain prohibited."
+  ],
+  "model_weights_modified_in_repository": false,
+  "optimizer_steps_performed": 0
+}

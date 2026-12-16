@@ -1,0 +1,39 @@
+name: NeuroCore reasoning candidate quality gates
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/reasoning_sft_candidate_v2/**'
+      - 'models/neurocore_edge/validate_reasoning_dataset.py'
+      - 'models/neurocore_edge/test_validate_reasoning_dataset.py'
+      - '.github/workflows/neurocore_reasoning_dataset_quality.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate candidate dataset without model loading or training
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile validate_reasoning_dataset.py test_validate_reasoning_dataset.py
+          python -m unittest -v test_validate_reasoning_dataset.py
+          python validate_reasoning_dataset.py --output /tmp/reasoning_dataset_quality_report.json
+      - name: Upload static quality report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-reasoning-dataset-quality-report
+          path: /tmp/reasoning_dataset_quality_report.json
+          if-no-files-found: error
+          retention-days: 30

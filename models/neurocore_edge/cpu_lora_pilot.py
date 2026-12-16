@@ -13,6 +13,7 @@ import json
 import math
 import resource
 import time
+import random
 from pathlib import Path
 from typing import Any
 
@@ -170,8 +171,49 @@ def validate_manifest_counts(manifest: dict[str, Any], train_rows: list[dict[str
     if observed_partitions != manifest.get("partition_language_counts"):
         raise ValueError("dataset partition language counts do not match manifest")
 
+def select_training_rows(train_rows: list[dict[str, Any]], max_steps: int, seed: int = 42) -> list[dict[str, Any]]:
+    """Select unique scenarios by task, keeping bilingual pairs balanced where possible."""
+    if max_steps < 1 or max_steps > len(train_rows):
+        raise ValueError("max_steps must fit the available training rows")
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in train_rows:
+        scenario = str(row.get("scenario_id") or row["id"])
+        groups.setdefault(scenario, []).append(row)
+    by_task: dict[str, list[list[dict[str, Any]]]] = {}
+    for scenario_rows in groups.values():
+        task = str(scenario_rows[0].get("task", "unspecified"))
+        if any(str(row.get("task", "unspecified")) != task for row in scenario_rows):
+            raise ValueError("paired scenario rows disagree on task")
+        by_task.setdefault(task, []).append(scenario_rows)
+    rng = random.Random(seed)
+    for task_rows in by_task.values():
+        rng.shuffle(task_rows)
+    tasks = sorted(by_task)
+    selected: list[dict[str, Any]] = []
+    task_cursor = 0
+    while len(selected) < max_steps:
+        found = False
+        for offset in range(len(tasks)):
+            task = tasks[(task_cursor + offset) % len(tasks)]
+            candidates = by_task[task]
+            if not candidates:
+                continue
+            scenario_rows = candidates.pop()
+            scenario_rows = sorted(scenario_rows, key=lambda row: (row.get("language") != "hi", row["id"]))
+            for row in scenario_rows:
+                if len(selected) < max_steps:
+                    selected.append(row)
+            task_cursor = (tasks.index(task) + 1) % len(tasks)
+            found = True
+            break
+        if not found:
+            break
+    if len(selected) != max_steps:
+        raise ValueError("could not select the requested number of training rows")
+    return selected
+
 def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
-              max_steps: int = 4, learning_rate: float = 1e-3) -> dict[str, Any]:
+              max_steps: int = 4, learning_rate: float = 1e-3, seed: int = 42) -> dict[str, Any]:
     if not 1 <= threads <= 8:
         raise ValueError("threads must be between 1 and 8")
     if not 1 <= max_steps <= 20:
@@ -184,9 +226,26 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
         raise PermissionError("dataset manifest does not permit this isolated pilot")
     if manifest.get("permissions", {}).get("scale_training_approved") is not False:
         raise PermissionError("pilot dataset must remain explicitly unapproved for scale training")
-    train_rows = load_jsonl(data_dir / "train.jsonl")
-    validation_rows = load_jsonl(data_dir / "validation.jsonl")
+    train_path = data_dir / "train.jsonl"
+    validation_path = data_dir / "validation.jsonl"
+    train_rows = load_jsonl(train_path)
+    validation_rows = load_jsonl(validation_path)
     validate_manifest_counts(manifest, train_rows, validation_rows)
+    if manifest.get("requires_independent_review_before_optimizer_steps") is True:
+        approval = manifest.get("internal_training_approval", {})
+        if manifest.get("permissions", {}).get("internal_training_allowed") is not True:
+            raise PermissionError("independent human review has not authorized internal training")
+        if approval.get("approved") is not True or not approval.get("approval_id") or not approval.get("reviewer") or not approval.get("reviewed_at"):
+            raise PermissionError("a complete, recorded human approval is required before optimizer steps")
+        if approval.get("train_sha256") != _hash_file(train_path):
+            raise PermissionError("approved training-file SHA-256 does not match current file")
+        if approval.get("validation_sha256") != _hash_file(validation_path):
+            raise PermissionError("approved validation-file SHA-256 does not match current file")
+        if not approval.get("tokenizer_sha256"):
+            raise PermissionError("approved Dhīr tokenizer SHA-256 is required")
+    if max_steps > 4 and manifest.get("permissions", {}).get("internal_training_allowed") is not True:
+        raise PermissionError("more than four optimizer steps require explicit internal-training approval")
+    selected_train_rows = select_training_rows(train_rows, max_steps=max_steps, seed=seed)
     torch.set_num_threads(threads)
     model, tokenizer, loading = Dhir2BNeuroCore.import_pretrained(
         model_id=DEFAULT_MODEL_ID, revision=MODEL_REVISION, dtype=torch.bfloat16
@@ -205,8 +264,7 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
     backbone.train()
     step_seconds = []
     losses = []
-    for step in range(max_steps):
-        row = train_rows[step % len(train_rows)]
+    for step, row in enumerate(selected_train_rows):
         batch = encode_sft_row(tokenizer, row)
         optimizer.zero_grad(set_to_none=True)
         started = time.perf_counter()
@@ -244,6 +302,10 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
         "train_rows": len(train_rows),
         "validation_rows": len(validation_rows),
         "training_steps": max_steps,
+        "training_seed": seed,
+        "training_rows_used": [row["id"] for row in selected_train_rows],
+        "training_scenario_ids_used": [row.get("scenario_id", row["id"]) for row in selected_train_rows],
+        "training_languages_used": dict(Counter(row.get("language", "unknown") for row in selected_train_rows)),
         "learning_rate": learning_rate,
         "lora_rank": 2,
         "target_layers": targets,
@@ -287,11 +349,12 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
+    parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
     report = run_pilot(
         data_dir=args.data_dir, output_dir=args.output_dir,
         threads=args.threads, max_steps=args.max_steps,
-        learning_rate=args.learning_rate,
+        learning_rate=args.learning_rate, seed=args.seed,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
 

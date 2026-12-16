@@ -6,7 +6,7 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
-from cpu_lora_pilot import LoRALinear, attach_lora, load_jsonl, validate_manifest_counts
+from cpu_lora_pilot import LoRALinear, attach_lora, load_jsonl, validate_manifest_counts, select_training_rows
 
 class CpuLoraPilotTests(unittest.TestCase):
     def test_lora_is_initially_identity_and_freezes_base(self):
@@ -67,6 +67,27 @@ class CpuLoraPilotTests(unittest.TestCase):
         manifest["train_rows"] += 1
         with self.assertRaisesRegex(ValueError, "row counts"):
             validate_manifest_counts(manifest, train_rows, validation_rows)
+
+    def test_balanced_sampler_selects_unique_bilingual_scenarios(self):
+        rows = []
+        for i in range(12):
+            for lang in ("hi", "en"):
+                rows.append({"id": f"s{i}_{lang}", "scenario_id": f"s{i}", "task": f"task{i % 4}", "language": lang})
+        selected = select_training_rows(rows, max_steps=8, seed=7)
+        self.assertEqual(len(selected), 8)
+        self.assertEqual(len({r["scenario_id"] for r in selected}), 4)
+        self.assertEqual(sum(r["language"] == "hi" for r in selected), 4)
+        self.assertEqual(sum(r["language"] == "en" for r in selected), 4)
+
+    def test_sampler_is_deterministic_and_uses_more_than_first_rows(self):
+        rows = []
+        for i in range(12):
+            for lang in ("hi", "en"):
+                rows.append({"id": f"s{i}_{lang}", "scenario_id": f"s{i}", "task": f"task{i % 3}", "language": lang})
+        first = select_training_rows(rows, max_steps=10, seed=42)
+        second = select_training_rows(rows, max_steps=10, seed=42)
+        self.assertEqual([r["id"] for r in first], [r["id"] for r in second])
+        self.assertNotEqual({r["id"] for r in first}, {r["id"] for r in rows[:10]})
 
     def test_jsonl_loader_rejects_duplicate_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
