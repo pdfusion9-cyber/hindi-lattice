@@ -6,7 +6,7 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
-from cpu_lora_pilot import LoRALinear, attach_lora, load_jsonl
+from cpu_lora_pilot import LoRALinear, attach_lora, load_jsonl, validate_manifest_counts
 
 class CpuLoraPilotTests(unittest.TestCase):
     def test_lora_is_initially_identity_and_freezes_base(self):
@@ -51,6 +51,22 @@ class CpuLoraPilotTests(unittest.TestCase):
         self.assertIsInstance(backbone.model.layers[-2].self_attn.v_proj, LoRALinear)
         self.assertIsInstance(backbone.model.layers[0].self_attn.q_proj, nn.Linear)
         self.assertFalse(backbone.model.layers[0].self_attn.q_proj.weight.requires_grad)
+
+    def test_repository_dataset_matches_manifest_counts(self):
+        data_dir = Path(__file__).parent / "reasoning_sft_cpu_pilot"
+        manifest = json.loads((data_dir / "manifest.json").read_text(encoding="utf-8"))
+        train_rows = load_jsonl(data_dir / "train.jsonl")
+        validation_rows = load_jsonl(data_dir / "validation.jsonl")
+        validate_manifest_counts(manifest, train_rows, validation_rows)
+
+    def test_manifest_count_mismatch_is_rejected(self):
+        data_dir = Path(__file__).parent / "reasoning_sft_cpu_pilot"
+        manifest = json.loads((data_dir / "manifest.json").read_text(encoding="utf-8"))
+        train_rows = load_jsonl(data_dir / "train.jsonl")
+        validation_rows = load_jsonl(data_dir / "validation.jsonl")
+        manifest["train_rows"] += 1
+        with self.assertRaisesRegex(ValueError, "row counts"):
+            validate_manifest_counts(manifest, train_rows, validation_rows)
 
     def test_jsonl_loader_rejects_duplicate_ids(self):
         with tempfile.TemporaryDirectory() as tmp:

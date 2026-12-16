@@ -7,6 +7,7 @@ never merged into or substituted for the canonical NeuroCore checkpoint.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
 import math
@@ -155,6 +156,20 @@ def evaluate(backbone: nn.Module, tokenizer: Any, rows: list[dict[str, Any]]) ->
             losses.append(loss)
     return sum(losses) / len(losses)
 
+def validate_manifest_counts(manifest: dict[str, Any], train_rows: list[dict[str, Any]],
+                            validation_rows: list[dict[str, Any]]) -> None:
+    if len(train_rows) != manifest.get("train_rows") or len(validation_rows) != manifest.get("validation_rows"):
+        raise ValueError("dataset row counts do not match manifest")
+    observed_total = dict(Counter(row["language"] for row in train_rows + validation_rows))
+    if observed_total != manifest.get("languages"):
+        raise ValueError("dataset language counts do not match manifest")
+    observed_partitions = {
+        "train": dict(Counter(row["language"] for row in train_rows)),
+        "validation": dict(Counter(row["language"] for row in validation_rows)),
+    }
+    if observed_partitions != manifest.get("partition_language_counts"):
+        raise ValueError("dataset partition language counts do not match manifest")
+
 def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
               max_steps: int = 4, learning_rate: float = 1e-3) -> dict[str, Any]:
     if not 1 <= threads <= 8:
@@ -171,8 +186,7 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
         raise PermissionError("pilot dataset must remain explicitly unapproved for scale training")
     train_rows = load_jsonl(data_dir / "train.jsonl")
     validation_rows = load_jsonl(data_dir / "validation.jsonl")
-    if len(train_rows) != manifest.get("train_rows") or len(validation_rows) != manifest.get("validation_rows"):
-        raise ValueError("dataset counts do not match manifest")
+    validate_manifest_counts(manifest, train_rows, validation_rows)
     torch.set_num_threads(threads)
     model, tokenizer, loading = Dhir2BNeuroCore.import_pretrained(
         model_id=DEFAULT_MODEL_ID, revision=MODEL_REVISION, dtype=torch.bfloat16

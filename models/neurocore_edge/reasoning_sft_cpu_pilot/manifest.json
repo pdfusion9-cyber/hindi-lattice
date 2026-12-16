@@ -5,18 +5,28 @@
   "source": "Original short bilingual examples authored for this repository; no copied benchmark or Human Values SFT rows.",
   "scope": "Objective arithmetic, formal logic, and school-level science reasoning only.",
   "human_values_dataset_used": false,
-  "train_rows": 20,
+  "train_rows": 22,
   "validation_rows": 8,
   "languages": {
-    "hi": 14,
-    "en": 14
+    "hi": 15,
+    "en": 15
+  },
+  "partition_language_counts": {
+    "train": {
+      "hi": 11,
+      "en": 11
+    },
+    "validation": {
+      "hi": 4,
+      "en": 4
+    }
   },
   "permissions": {
     "cpu_mechanics_pilot_only": true,
     "scale_training_approved": false,
     "production_merge_approved": false,
     "commercial_training_approved": false,
-    "public_redistribution_approved": false
+    "public_redistribution_allowed": false
   },
   "restrictions": [
     "The pilot may train a temporary LoRA adapter only.",
