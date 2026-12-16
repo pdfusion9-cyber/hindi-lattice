@@ -1,0 +1,49 @@
+name: NeuroCore pinned Dhīr tokenizer fingerprint only
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/fingerprint_dhir_tokenizer.py'
+      - 'models/neurocore_edge/neurocore_tokenizer.py'
+      - 'models/neurocore_edge/dhir2b_neurocore.py'
+      - '.github/workflows/neurocore_tokenizer_fingerprint.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tokenizer-fingerprint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_ENABLE_HF_TRANSFER: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install tokenizer dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Fingerprint pinned Dhīr tokenizer without loading model weights
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile fingerprint_dhir_tokenizer.py
+          python fingerprint_dhir_tokenizer.py --output-dir /tmp/neurocore-tokenizer-fingerprint
+      - name: Upload tokenizer fingerprint report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-dhir-tokenizer-fingerprint
+          path: |
+            /tmp/neurocore-tokenizer-fingerprint/tokenizer_fingerprint_report.json
+            /tmp/neurocore-tokenizer-fingerprint/tokenizer/neurocore_tokenizer_manifest.json
+          if-no-files-found: error
+          retention-days: 30

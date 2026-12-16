@@ -55,7 +55,8 @@
     "reviewed_at": null,
     "train_sha256": null,
     "validation_sha256": null,
-    "tokenizer_sha256": null
+    "tokenizer_sha256": null,
+    "tokenizer_vocab_sha256": null
   },
   "restrictions": [
     "This candidate is not authorized for any optimizer step until independent human review approves the exact train, validation, and tokenizer hashes.",

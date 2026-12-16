@@ -1,0 +1,39 @@
+name: NeuroCore CPU LoRA approval-gate tests
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/cpu_lora_pilot.py'
+      - 'models/neurocore_edge/test_cpu_lora_pilot.py'
+      - 'models/neurocore_edge/reasoning_sft_candidate_v2/**'
+      - '.github/workflows/neurocore_lora_guard_tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU PyTorch for unit tests only
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+      - name: Run LoRA and dataset approval gate tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile cpu_lora_pilot.py test_cpu_lora_pilot.py
+          python -m unittest -v test_cpu_lora_pilot.py
+          python -m py_compile validate_reasoning_dataset.py test_validate_reasoning_dataset.py
+          python -m unittest -v test_validate_reasoning_dataset.py

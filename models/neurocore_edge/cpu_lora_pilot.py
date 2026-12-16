@@ -241,8 +241,8 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
             raise PermissionError("approved training-file SHA-256 does not match current file")
         if approval.get("validation_sha256") != _hash_file(validation_path):
             raise PermissionError("approved validation-file SHA-256 does not match current file")
-        if not approval.get("tokenizer_sha256"):
-            raise PermissionError("approved Dhīr tokenizer SHA-256 is required")
+        if not approval.get("tokenizer_vocab_sha256"):
+            raise PermissionError("approved Dhīr tokenizer vocabulary SHA-256 is required")
     if max_steps > 4 and manifest.get("permissions", {}).get("internal_training_allowed") is not True:
         raise PermissionError("more than four optimizer steps require explicit internal-training approval")
     selected_train_rows = select_training_rows(train_rows, max_steps=max_steps, seed=seed)
@@ -252,6 +252,12 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
     )
     if any(loading.get(k) for k in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")):
         raise RuntimeError("pinned Dhīr backbone load audit failed")
+    if manifest.get("requires_independent_review_before_optimizer_steps") is True:
+        approval = manifest.get("internal_training_approval", {})
+        tokenizer_manifest = getattr(tokenizer, "neurocore_manifest", {})
+        actual_tokenizer_vocab_sha = tokenizer_manifest.get("tokenizer_vocab_sha256")
+        if actual_tokenizer_vocab_sha != approval.get("tokenizer_vocab_sha256"):
+            raise PermissionError("loaded Dhīr tokenizer vocabulary SHA-256 does not match the approved manifest")
     backbone = model.backbone
     backbone.config.use_cache = False
     targets = attach_lora(backbone, rank=2, last_layers=2)

@@ -30,3 +30,5 @@ Tokenizer hashes are historical values from an earlier pinned Dhīr dry-run. The
 After every row is reviewed and corrected: record reviewer identities, dates and approval ID; recompute train/validation hashes after edits; reconfirm tokenizer hash; then record all three exact hashes in the manifest and explicitly set internal_training_allowed=true and cpu_mechanics_pilot_only=true. Keep scale training, commercial use, public redistribution and production merge false.
 
 Until that approval record exists, the LoRA runner rejects the candidate before loading Dhīr or constructing an optimizer. Validation rows must never enter the training split.
+
+The LoRA runner compares the approved `tokenizer_vocab_sha256` with the hash emitted by the loaded NeuroCore tokenizer. A non-empty placeholder or historical directory hash is not accepted.

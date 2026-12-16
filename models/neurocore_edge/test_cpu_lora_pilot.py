@@ -5,8 +5,9 @@ from pathlib import Path
 
 import torch
 import torch.nn as nn
+from unittest import mock
 
-from cpu_lora_pilot import LoRALinear, attach_lora, load_jsonl, validate_manifest_counts, select_training_rows
+from cpu_lora_pilot import LoRALinear, attach_lora, load_jsonl, validate_manifest_counts, select_training_rows, run_pilot
 
 class CpuLoraPilotTests(unittest.TestCase):
     def test_lora_is_initially_identity_and_freezes_base(self):
@@ -88,6 +89,21 @@ class CpuLoraPilotTests(unittest.TestCase):
         second = select_training_rows(rows, max_steps=10, seed=42)
         self.assertEqual([r["id"] for r in first], [r["id"] for r in second])
         self.assertNotEqual({r["id"] for r in first}, {r["id"] for r in rows[:10]})
+
+    def test_unapproved_candidate_is_blocked_before_model_load(self):
+        source = Path(__file__).parent / "reasoning_sft_candidate_v2"
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "candidate"
+            target.mkdir()
+            for name in ("manifest.json", "train.jsonl", "validation.jsonl"):
+                (target / name).write_bytes((source / name).read_bytes())
+            manifest = json.loads((target / "manifest.json").read_text(encoding="utf-8"))
+            manifest["permissions"]["cpu_mechanics_pilot_only"] = True
+            (target / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with mock.patch("cpu_lora_pilot.Dhir2BNeuroCore.import_pretrained") as loader:
+                with self.assertRaisesRegex(PermissionError, "independent human review"):
+                    run_pilot(data_dir=target, output_dir=Path(tmp) / "out", max_steps=20)
+                loader.assert_not_called()
 
     def test_jsonl_loader_rejects_duplicate_ids(self):
         with tempfile.TemporaryDirectory() as tmp:

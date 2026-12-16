@@ -46,6 +46,7 @@ jobs:
             --max-steps 20 \
             --learning-rate 0.0005 \
             --seed 42 \
+            --data-dir reasoning_sft_candidate_v2 \
             --output-dir /tmp/neurocore-lora-cpu-pilot
       - name: Upload adapter and measured feasibility report
         uses: actions/upload-artifact@v4
