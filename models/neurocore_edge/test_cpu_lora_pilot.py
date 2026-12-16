@@ -1,0 +1,64 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import torch
+import torch.nn as nn
+
+from cpu_lora_pilot import LoRALinear, attach_lora, load_jsonl
+
+class CpuLoraPilotTests(unittest.TestCase):
+    def test_lora_is_initially_identity_and_freezes_base(self):
+        base = nn.Linear(5, 4, bias=False)
+        layer = LoRALinear(base, rank=2, alpha=4.0)
+        x = torch.randn(3, 5)
+        self.assertTrue(torch.allclose(layer(x), base(x), atol=1e-6))
+        self.assertFalse(any(p.requires_grad for p in layer.base.parameters()))
+        self.assertTrue(layer.lora_A.requires_grad)
+        self.assertTrue(layer.lora_B.requires_grad)
+
+    def test_lora_parameters_receive_gradients(self):
+        base = nn.Linear(5, 4, bias=False)
+        layer = LoRALinear(base, rank=2, alpha=2.0)
+        with torch.no_grad():
+            layer.lora_B.fill_(0.1)
+        layer(torch.randn(2, 5)).sum().backward()
+        self.assertIsNotNone(layer.lora_A.grad)
+        self.assertIsNotNone(layer.lora_B.grad)
+        self.assertGreater(float(layer.lora_B.grad.abs().sum()), 0.0)
+
+    def test_attach_lora_targets_only_last_layers_q_and_v(self):
+        class Attention(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.q_proj = nn.Linear(4, 4, bias=False)
+                self.v_proj = nn.Linear(4, 4, bias=False)
+                self.k_proj = nn.Linear(4, 4, bias=False)
+        class Block(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.self_attn = Attention()
+        class Backbone(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.model = nn.Module()
+                self.model.layers = nn.ModuleList([Block(), Block(), Block()])
+        backbone = Backbone()
+        names = attach_lora(backbone, rank=2, last_layers=2)
+        self.assertEqual(len(names), 4)
+        self.assertIsInstance(backbone.model.layers[-1].self_attn.q_proj, LoRALinear)
+        self.assertIsInstance(backbone.model.layers[-2].self_attn.v_proj, LoRALinear)
+        self.assertIsInstance(backbone.model.layers[0].self_attn.q_proj, nn.Linear)
+        self.assertFalse(backbone.model.layers[0].self_attn.q_proj.weight.requires_grad)
+
+    def test_jsonl_loader_rejects_duplicate_ids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rows.jsonl"
+            row = {"id":"same","language":"en","task":"logic","prompt":"p","response":"r"}
+            path.write_text(json.dumps(row)+"\n"+json.dumps(row)+"\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_jsonl(path)
+
+if __name__ == "__main__":
+    unittest.main()

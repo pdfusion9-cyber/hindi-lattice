@@ -1,0 +1,62 @@
+name: NeuroCore 100-case Dhīr parity and reasoning baseline
+
+on:
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - 'models/neurocore_edge/neurocore_base_vs_neurocore_100.py'
+      - 'models/neurocore_edge/test_neurocore_base_vs_neurocore_100.py'
+      - '.github/workflows/neurocore_base_vs_neurocore_100.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paired-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      OMP_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_ENABLE_HF_TRANSFER: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU-only Dhīr dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Compile and validate the 100-case bilingual benchmark
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile neurocore_base_vs_neurocore_100.py test_neurocore_base_vs_neurocore_100.py
+          python -m unittest -v test_neurocore_base_vs_neurocore_100.py
+      - name: Run paired raw Dhīr and NeuroCore generations on CPU
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python neurocore_base_vs_neurocore_100.py \
+            --threads 2 \
+            --max-new-tokens 80 \
+            --max-time-seconds 45 \
+            --output-dir /tmp/neurocore-base-vs-neurocore-100
+      - name: Upload answers and blind review template
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-base-vs-neurocore-100
+          path: |
+            /tmp/neurocore-base-vs-neurocore-100/base_vs_neurocore_100.json
+            /tmp/neurocore-base-vs-neurocore-100/human_review_100.json
+          if-no-files-found: error
+          retention-days: 30

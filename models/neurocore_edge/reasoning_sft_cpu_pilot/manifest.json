@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "dataset_id": "neurocore_reasoning_sft_cpu_pilot_v1",
+  "status": "PILOT_ONLY_PENDING_INDEPENDENT_REVIEW",
+  "source": "Original short bilingual examples authored for this repository; no copied benchmark or Human Values SFT rows.",
+  "scope": "Objective arithmetic, formal logic, and school-level science reasoning only.",
+  "human_values_dataset_used": false,
+  "train_rows": 20,
+  "validation_rows": 8,
+  "languages": {
+    "hi": 14,
+    "en": 14
+  },
+  "permissions": {
+    "cpu_mechanics_pilot_only": true,
+    "scale_training_approved": false,
+    "production_merge_approved": false,
+    "commercial_training_approved": false,
+    "public_redistribution_approved": false
+  },
+  "restrictions": [
+    "The pilot may train a temporary LoRA adapter only.",
+    "Do not merge or publish adapter weights into the canonical model.",
+    "Independent Hindi/English factual and editorial review is required before scaling.",
+    "Validation data is held out from optimizer updates."
+  ],
+  "model_weights_modified_in_repository": false,
+  "optimizer_steps_before_pilot": 0
+}

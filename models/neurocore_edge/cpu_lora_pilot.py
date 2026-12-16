@@ -1,0 +1,285 @@
+"""Small, isolated CPU LoRA feasibility pilot for the pinned Dhīr-2B backbone.
+
+Only rank-2 LoRA matrices on q_proj/v_proj in the final two decoder layers are
+trainable. Base weights remain frozen; the adapter is saved separately and is
+never merged into or substituted for the canonical NeuroCore checkpoint.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import resource
+import time
+from pathlib import Path
+from typing import Any
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from safetensors.torch import save_file
+
+from dhir2b_neurocore import DEFAULT_MODEL_ID, Dhir2BNeuroCore, find_decoder_layers
+
+MODEL_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
+DEFAULT_DATA_DIR = Path(__file__).parent / "reasoning_sft_cpu_pilot"
+
+class LoRALinear(nn.Module):
+    def __init__(self, base: nn.Linear, rank: int = 2, alpha: float = 4.0):
+        super().__init__()
+        if not isinstance(base, nn.Linear):
+            raise TypeError("LoRA target must wrap nn.Linear")
+        if rank < 1 or rank > min(base.in_features, base.out_features):
+            raise ValueError("invalid LoRA rank")
+        self.base = base
+        self.rank = int(rank)
+        self.alpha = float(alpha)
+        for parameter in self.base.parameters():
+            parameter.requires_grad_(False)
+        self.lora_A = nn.Parameter(torch.empty(rank, base.in_features, dtype=torch.float32))
+        self.lora_B = nn.Parameter(torch.zeros(base.out_features, rank, dtype=torch.float32))
+        nn.init.kaiming_uniform_(self.lora_A, a=math.sqrt(5))
+        self.scaling = self.alpha / self.rank
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        base_output = self.base(x)
+        adapter_input = x.to(dtype=self.lora_A.dtype)
+        low_rank = F.linear(F.linear(adapter_input, self.lora_A), self.lora_B)
+        return base_output + (low_rank * self.scaling).to(dtype=base_output.dtype)
+
+def attach_lora(backbone: nn.Module, *, rank: int = 2, last_layers: int = 2) -> list[str]:
+    if last_layers < 1 or last_layers > 4:
+        raise ValueError("last_layers must be between 1 and 4")
+    for parameter in backbone.parameters():
+        parameter.requires_grad_(False)
+    layers = find_decoder_layers(backbone)
+    if len(layers) < last_layers:
+        raise ValueError("model has fewer decoder layers than requested LoRA placement")
+    targets = []
+    for layer_index in range(len(layers) - last_layers, len(layers)):
+        attention = layers[layer_index].self_attn
+        for projection_name in ("q_proj", "v_proj"):
+            base = getattr(attention, projection_name)
+            setattr(attention, projection_name, LoRALinear(base, rank=rank, alpha=2.0 * rank))
+            targets.append(f"model.layers.{layer_index}.self_attn.{projection_name}")
+    return targets
+
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows = []
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if not all(isinstance(row.get(k), str) and row[k].strip()
+                   for k in ("id", "language", "prompt", "response", "task")):
+            raise ValueError(f"invalid training row at {path}:{line_number}")
+        rows.append(row)
+    if not rows:
+        raise ValueError(f"dataset is empty: {path}")
+    if len({row["id"] for row in rows}) != len(rows):
+        raise ValueError(f"duplicate IDs in dataset: {path}")
+    return rows
+
+def _hash_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+def encode_sft_row(tokenizer: Any, row: dict[str, Any]) -> dict[str, torch.Tensor]:
+    """Return full prompt+answer ids with prompt labels masked to -100."""
+    apply_chat = getattr(tokenizer, "apply_chat_template", None)
+    chat_template = getattr(tokenizer, "chat_template", None)
+    if chat_template and callable(apply_chat):
+        prompt_result = apply_chat(
+            [{"role": "user", "content": row["prompt"]}],
+            tokenize=True, add_generation_prompt=True,
+            return_dict=True, return_tensors="pt",
+        )
+        full_result = apply_chat(
+            [{"role": "user", "content": row["prompt"]},
+             {"role": "assistant", "content": row["response"]}],
+            tokenize=True, add_generation_prompt=False,
+            return_dict=True, return_tensors="pt",
+        )
+        prompt_ids = prompt_result["input_ids"]
+        input_ids = full_result["input_ids"]
+        if input_ids.shape[-1] <= prompt_ids.shape[-1]:
+            raise ValueError(f"no supervised answer tokens in {row['id']}")
+        if not torch.equal(input_ids[:, :prompt_ids.shape[-1]], prompt_ids):
+            raise ValueError(f"chat template prompt is not a prefix in {row['id']}")
+        attention_mask = full_result.get(
+            "attention_mask", torch.ones_like(input_ids)
+        )
+        labels = input_ids.clone()
+        labels[:, :prompt_ids.shape[-1]] = -100
+    else:
+        prompt_text = row["prompt"] + "\n"
+        full_text = prompt_text + row["response"]
+        eos = getattr(tokenizer, "eos_token", None)
+        if eos:
+            full_text += eos
+        prompt_enc = tokenizer(prompt_text, return_tensors="pt", add_special_tokens=True)
+        full_enc = tokenizer(full_text, return_tensors="pt", add_special_tokens=True)
+        prompt_ids, input_ids = prompt_enc["input_ids"], full_enc["input_ids"]
+        if input_ids.shape[-1] <= prompt_ids.shape[-1] or not torch.equal(
+            input_ids[:, :prompt_ids.shape[-1]], prompt_ids
+        ):
+            raise ValueError(f"tokenizer prefix mismatch in {row['id']}")
+        attention_mask = full_enc.get("attention_mask", torch.ones_like(input_ids))
+        labels = input_ids.clone()
+        labels[:, :prompt_ids.shape[-1]] = -100
+    return {
+        "input_ids": input_ids,
+        "attention_mask": attention_mask,
+        "labels": labels,
+    }
+
+def evaluate(backbone: nn.Module, tokenizer: Any, rows: list[dict[str, Any]]) -> float:
+    backbone.eval()
+    losses = []
+    with torch.no_grad():
+        for row in rows:
+            batch = encode_sft_row(tokenizer, row)
+            output = backbone(
+                input_ids=batch["input_ids"],
+                attention_mask=batch["attention_mask"],
+                labels=batch["labels"],
+                use_cache=False,
+            )
+            loss = float(output.loss.detach().float().item())
+            if not math.isfinite(loss):
+                raise RuntimeError("non-finite validation loss")
+            losses.append(loss)
+    return sum(losses) / len(losses)
+
+def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
+              max_steps: int = 4, learning_rate: float = 1e-3) -> dict[str, Any]:
+    if not 1 <= threads <= 8:
+        raise ValueError("threads must be between 1 and 8")
+    if not 1 <= max_steps <= 20:
+        raise ValueError("max_steps must be between 1 and 20")
+    if not 1e-5 <= learning_rate <= 1e-2:
+        raise ValueError("learning_rate outside safe pilot range")
+    manifest_path = data_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("permissions", {}).get("cpu_mechanics_pilot_only") is not True:
+        raise PermissionError("dataset manifest does not permit this isolated pilot")
+    if manifest.get("permissions", {}).get("scale_training_approved") is not False:
+        raise PermissionError("pilot dataset must remain explicitly unapproved for scale training")
+    train_rows = load_jsonl(data_dir / "train.jsonl")
+    validation_rows = load_jsonl(data_dir / "validation.jsonl")
+    if len(train_rows) != manifest.get("train_rows") or len(validation_rows) != manifest.get("validation_rows"):
+        raise ValueError("dataset counts do not match manifest")
+    torch.set_num_threads(threads)
+    model, tokenizer, loading = Dhir2BNeuroCore.import_pretrained(
+        model_id=DEFAULT_MODEL_ID, revision=MODEL_REVISION, dtype=torch.bfloat16
+    )
+    if any(loading.get(k) for k in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")):
+        raise RuntimeError("pinned Dhīr backbone load audit failed")
+    backbone = model.backbone
+    backbone.config.use_cache = False
+    targets = attach_lora(backbone, rank=2, last_layers=2)
+    trainable = [p for p in backbone.parameters() if p.requires_grad]
+    trainable_count = sum(p.numel() for p in trainable)
+    if not trainable or not all(p.dtype == torch.float32 for p in trainable):
+        raise RuntimeError("LoRA trainable parameter audit failed")
+    initial_validation_loss = evaluate(backbone, tokenizer, validation_rows)
+    optimizer = torch.optim.AdamW(trainable, lr=learning_rate, weight_decay=0.0)
+    backbone.train()
+    step_seconds = []
+    losses = []
+    for step in range(max_steps):
+        row = train_rows[step % len(train_rows)]
+        batch = encode_sft_row(tokenizer, row)
+        optimizer.zero_grad(set_to_none=True)
+        started = time.perf_counter()
+        output = backbone(
+            input_ids=batch["input_ids"],
+            attention_mask=batch["attention_mask"],
+            labels=batch["labels"],
+            use_cache=False,
+        )
+        loss = output.loss
+        if not torch.isfinite(loss):
+            raise RuntimeError("non-finite training loss")
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(trainable, max_norm=1.0)
+        optimizer.step()
+        step_seconds.append(time.perf_counter() - started)
+        losses.append(float(loss.detach().float().item()))
+    final_validation_loss = evaluate(backbone, tokenizer, validation_rows)
+    adapter_state = {
+        name: parameter.detach().cpu().contiguous()
+        for name, parameter in backbone.named_parameters()
+        if parameter.requires_grad
+    }
+    output_dir.mkdir(parents=True, exist_ok=True)
+    adapter_path = output_dir / "reasoning_lora_adapter.safetensors"
+    save_file(adapter_state, str(adapter_path))
+    report = {
+        "status": "COMPLETED_ISOLATED_CPU_LORA_FEASIBILITY_PILOT",
+        "base_model_id": DEFAULT_MODEL_ID,
+        "base_model_revision": MODEL_REVISION,
+        "architecture_version": "0.5.0-dhir-native-noexperts",
+        "device": "cpu",
+        "dtype": "BF16 frozen base + FP32 LoRA",
+        "threads": threads,
+        "train_rows": len(train_rows),
+        "validation_rows": len(validation_rows),
+        "training_steps": max_steps,
+        "learning_rate": learning_rate,
+        "lora_rank": 2,
+        "target_layers": targets,
+        "trainable_parameters": trainable_count,
+        "initial_validation_loss": round(initial_validation_loss, 6),
+        "final_validation_loss": round(final_validation_loss, 6),
+        "validation_loss_delta": round(final_validation_loss - initial_validation_loss, 6),
+        "mean_training_step_seconds": round(statistics_mean(step_seconds), 3),
+        "training_steps_per_second": round(max_steps / sum(step_seconds), 6),
+        "training_loss_by_step": [round(x, 6) for x in losses],
+        "peak_rss_kib": int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss),
+        "adapter_file": adapter_path.name,
+        "adapter_sha256": _hash_file(adapter_path),
+        "base_weights_trainable": False,
+        "base_weights_merged_or_overwritten": False,
+        "adapter_merged": False,
+        "canonical_checkpoint_modified": False,
+        "tokenizer_vocab_modified": False,
+        "human_values_dataset_used": False,
+        "scale_training_approved": False,
+        "interpretation": (
+            "A mechanics and resource pilot only. Validation-loss movement on this tiny "
+            "synthetic set is not proof of general reasoning improvement. Do not merge "
+            "the adapter or scale training until independent data review and held-out "
+            "human evaluation are complete."
+        ),
+        "reviewed_source_sha256": loading.get("reviewed_source_sha256", {}),
+    }
+    (output_dir / "cpu_lora_pilot_report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    return report
+
+def statistics_mean(values: list[float]) -> float:
+    return sum(values) / max(len(values), 1)
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument("--max-steps", type=int, default=4)
+    parser.add_argument("--learning-rate", type=float, default=1e-3)
+    args = parser.parse_args()
+    report = run_pilot(
+        data_dir=args.data_dir, output_dir=args.output_dir,
+        threads=args.threads, max_steps=args.max_steps,
+        learning_rate=args.learning_rate,
+    )
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+
+if __name__ == "__main__":
+    main()
