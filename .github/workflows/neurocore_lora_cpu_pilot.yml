@@ -1,13 +1,7 @@
 name: NeuroCore isolated reasoning LoRA CPU feasibility pilot
 
 on:
-  push:
-    branches: [feat/neurocore-adaptive-token-budget-20261209]
-    paths:
-      - 'models/neurocore_edge/cpu_lora_pilot.py'
-      - 'models/neurocore_edge/test_cpu_lora_pilot.py'
-      - 'models/neurocore_edge/reasoning_sft_cpu_pilot/**'
-      - '.github/workflows/neurocore_lora_cpu_pilot.yml'
+  # Manual only: candidate data stays blocked until exact-hash human approval is recorded.
   workflow_dispatch:
 
 permissions:
