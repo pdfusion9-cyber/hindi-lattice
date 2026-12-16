@@ -43,8 +43,9 @@ jobs:
         run: |
           python cpu_lora_pilot.py \
             --threads 2 \
-            --max-steps 4 \
-            --learning-rate 0.001 \
+            --max-steps 20 \
+            --learning-rate 0.0005 \
+            --seed 42 \
             --output-dir /tmp/neurocore-lora-cpu-pilot
       - name: Upload adapter and measured feasibility report
         uses: actions/upload-artifact@v4
