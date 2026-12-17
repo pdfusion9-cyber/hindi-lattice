@@ -105,6 +105,61 @@ class CpuLoraPilotTests(unittest.TestCase):
                     run_pilot(data_dir=target, output_dir=Path(tmp) / "out", max_steps=20)
                 loader.assert_not_called()
 
+    def test_cached_tail_loss_and_lora_gradients_match_full_dhir_forward(self):
+        import copy
+        from dhir_vendor.configuration_dhir import DhirConfig
+        from dhir_vendor.modeling_dhir import DhirForCausalLM
+        from cpu_lora_pilot import prepare_prefix_cache, cached_completion_loss
+
+        config = DhirConfig(
+            vocab_size=64, hidden_size=32, intermediate_size=64,
+            num_hidden_layers=4, num_attention_heads=4,
+            num_key_value_heads=2, head_dim=8,
+            max_position_embeddings=32, rope_theta=10000.0,
+            tie_word_embeddings=True,
+        )
+        torch.manual_seed(314159)
+        source = DhirForCausalLM(config).eval()
+        full = copy.deepcopy(source)
+        cached_model = copy.deepcopy(source)
+        torch.manual_seed(2718)
+        attach_lora(full, rank=2, last_layers=2)
+        torch.manual_seed(2718)
+        attach_lora(cached_model, rank=2, last_layers=2)
+        input_ids = torch.tensor([[2, 4, 6, 8, 10, 12, 14, 16, 18]])
+        labels = input_ids.clone()
+        labels[:, :4] = -100
+        batch = {
+            "input_ids": input_ids,
+            "attention_mask": torch.ones_like(input_ids),
+            "labels": labels,
+        }
+        full_loss = full(
+            input_ids=input_ids, attention_mask=batch["attention_mask"],
+            labels=labels, use_cache=False,
+        ).loss
+        full_loss.backward()
+        cached = prepare_prefix_cache(cached_model, batch, prefix_layers=2)
+        fast_loss = cached_completion_loss(
+            cached_model, cached, prefix_layers=2
+        )
+        fast_loss.backward()
+        self.assertTrue(torch.allclose(full_loss, fast_loss, atol=1e-6, rtol=1e-5))
+        full_grads = {
+            name: param.grad for name, param in full.named_parameters()
+            if param.requires_grad
+        }
+        fast_grads = {
+            name: param.grad for name, param in cached_model.named_parameters()
+            if param.requires_grad
+        }
+        self.assertEqual(set(full_grads), set(fast_grads))
+        for name in full_grads:
+            self.assertTrue(
+                torch.allclose(full_grads[name], fast_grads[name], atol=1e-6, rtol=1e-5),
+                msg=f"cached-tail gradient mismatch: {name}",
+            )
+
     def test_jsonl_loader_rejects_duplicate_ids(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "rows.jsonl"

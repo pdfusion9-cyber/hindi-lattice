@@ -23,6 +23,7 @@ import torch.nn.functional as F
 from safetensors.torch import save_file
 
 from dhir2b_neurocore import DEFAULT_MODEL_ID, Dhir2BNeuroCore, find_decoder_layers
+from dhir_vendor.modeling_dhir import _causal_mask
 
 MODEL_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
 DEFAULT_DATA_DIR = Path(__file__).parent / "reasoning_sft_cpu_pilot"
@@ -157,6 +158,97 @@ def evaluate(backbone: nn.Module, tokenizer: Any, rows: list[dict[str, Any]]) ->
             losses.append(loss)
     return sum(losses) / len(losses)
 
+
+def prepare_prefix_cache(backbone: nn.Module, batch: dict[str, torch.Tensor],
+                         *, prefix_layers: int) -> dict[str, torch.Tensor]:
+    """Compute frozen lower decoder layers once; cache their exact hidden states."""
+    body = getattr(backbone, "model", None)
+    if body is None or not hasattr(body, "layers") or not hasattr(body, "embed_tokens"):
+        raise TypeError("cached-prefix path requires the native Dhīr decoder layout")
+    if not 0 <= prefix_layers < len(body.layers):
+        raise ValueError("prefix_layers must leave at least one trainable decoder layer")
+    input_ids = batch["input_ids"]
+    attention_mask = batch["attention_mask"]
+    inputs_embeds = body.embed_tokens(input_ids)
+    position_ids = torch.arange(
+        inputs_embeds.shape[1], device=inputs_embeds.device
+    ).unsqueeze(0)
+    position_embeddings = body.rotary_emb(inputs_embeds, position_ids)
+    causal_mask = _causal_mask(
+        attention_mask, inputs_embeds, 0, body.config._attn_implementation
+    )
+    hidden_states = inputs_embeds
+    with torch.no_grad():
+        for layer in body.layers[:prefix_layers]:
+            hidden_states = layer(
+                hidden_states,
+                attention_mask=causal_mask,
+                position_ids=position_ids,
+                position_embeddings=position_embeddings,
+            )
+    return {
+        "prefix_hidden": hidden_states.detach(),
+        "causal_mask": causal_mask,
+        "position_ids": position_ids,
+        "position_cos": position_embeddings[0],
+        "position_sin": position_embeddings[1],
+        "labels": batch["labels"],
+    }
+
+
+def cached_completion_loss(backbone: nn.Module, cached: dict[str, torch.Tensor],
+                           *, prefix_layers: int) -> torch.Tensor:
+    """Run the trainable tail and project only positions with supervised next-token labels."""
+    body = backbone.model
+    hidden_states = cached["prefix_hidden"]
+    position_embeddings = (cached["position_cos"], cached["position_sin"])
+    for layer in body.layers[prefix_layers:]:
+        hidden_states = layer(
+            hidden_states,
+            attention_mask=cached["causal_mask"],
+            position_ids=cached["position_ids"],
+            position_embeddings=position_embeddings,
+        )
+    hidden_states = body.norm(hidden_states)
+    shifted_labels = cached["labels"][:, 1:].contiguous()
+    supervised = shifted_labels.ne(-100)
+    if not bool(supervised.any()):
+        raise ValueError("cached example has no supervised completion tokens")
+    prediction_states = hidden_states[:, :-1, :][supervised]
+    targets = shifted_labels[supervised]
+    logits = backbone.lm_head(prediction_states)
+    return F.cross_entropy(logits.float(), targets)
+
+
+def prepare_cached_examples(backbone: nn.Module, tokenizer: Any,
+                            rows: list[dict[str, Any]], *,
+                            prefix_layers: int) -> list[dict[str, torch.Tensor]]:
+    """Tokenize rows and cache the frozen prefix once for repeated tail-only epochs."""
+    prepared = []
+    for row in rows:
+        cached = prepare_prefix_cache(
+            backbone, encode_sft_row(tokenizer, row), prefix_layers=prefix_layers
+        )
+        cached["row_id"] = row["id"]
+        prepared.append(cached)
+    return prepared
+
+
+def evaluate_cached(backbone: nn.Module, prepared_rows: list[dict[str, torch.Tensor]],
+                    *, prefix_layers: int) -> float:
+    backbone.eval()
+    losses = []
+    with torch.no_grad():
+        for cached in prepared_rows:
+            loss = float(cached_completion_loss(
+                backbone, cached, prefix_layers=prefix_layers
+            ).detach().float().item())
+            if not math.isfinite(loss):
+                raise RuntimeError("non-finite cached validation loss")
+            losses.append(loss)
+    return sum(losses) / len(losses)
+
+
 def validate_manifest_counts(manifest: dict[str, Any], train_rows: list[dict[str, Any]],
                             validation_rows: list[dict[str, Any]]) -> None:
     if len(train_rows) != manifest.get("train_rows") or len(validation_rows) != manifest.get("validation_rows"):
@@ -212,7 +304,7 @@ def select_training_rows(train_rows: list[dict[str, Any]], max_steps: int, seed:
         raise ValueError("could not select the requested number of training rows")
     return selected
 
-def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
+def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
               max_steps: int = 4, learning_rate: float = 1e-3, seed: int = 42) -> dict[str, Any]:
     if not 1 <= threads <= 8:
         raise ValueError("threads must be between 1 and 8")
@@ -265,22 +357,30 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
     trainable_count = sum(p.numel() for p in trainable)
     if not trainable or not all(p.dtype == torch.float32 for p in trainable):
         raise RuntimeError("LoRA trainable parameter audit failed")
-    initial_validation_loss = evaluate(backbone, tokenizer, validation_rows)
+    decoder_layers = find_decoder_layers(backbone)
+    prefix_layers = len(decoder_layers) - 2
+    backbone.eval()
+    cache_started = time.perf_counter()
+    train_cache = prepare_cached_examples(
+        backbone, tokenizer, selected_train_rows, prefix_layers=prefix_layers
+    )
+    validation_cache = prepare_cached_examples(
+        backbone, tokenizer, validation_rows, prefix_layers=prefix_layers
+    )
+    prefix_cache_build_seconds = time.perf_counter() - cache_started
+    initial_validation_loss = evaluate_cached(
+        backbone, validation_cache, prefix_layers=prefix_layers
+    )
     optimizer = torch.optim.AdamW(trainable, lr=learning_rate, weight_decay=0.0)
-    backbone.train()
     step_seconds = []
     losses = []
-    for step, row in enumerate(selected_train_rows):
-        batch = encode_sft_row(tokenizer, row)
+    training_started = time.perf_counter()
+    for step, cached in enumerate(train_cache):
         optimizer.zero_grad(set_to_none=True)
         started = time.perf_counter()
-        output = backbone(
-            input_ids=batch["input_ids"],
-            attention_mask=batch["attention_mask"],
-            labels=batch["labels"],
-            use_cache=False,
+        loss = cached_completion_loss(
+            backbone, cached, prefix_layers=prefix_layers
         )
-        loss = output.loss
         if not torch.isfinite(loss):
             raise RuntimeError("non-finite training loss")
         loss.backward()
@@ -288,7 +388,10 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
         optimizer.step()
         step_seconds.append(time.perf_counter() - started)
         losses.append(float(loss.detach().float().item()))
-    final_validation_loss = evaluate(backbone, tokenizer, validation_rows)
+    training_loop_seconds = time.perf_counter() - training_started
+    final_validation_loss = evaluate_cached(
+        backbone, validation_cache, prefix_layers=prefix_layers
+    )
     adapter_state = {
         name: parameter.detach().cpu().contiguous()
         for name, parameter in backbone.named_parameters()
@@ -305,6 +408,10 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 2,
         "device": "cpu",
         "dtype": "BF16 frozen base + FP32 LoRA",
         "threads": threads,
+        "cached_frozen_prefix_layers": prefix_layers,
+        "prefix_cache_build_seconds": round(prefix_cache_build_seconds, 3),
+        "cached_tail_training_loop_seconds": round(training_loop_seconds, 3),
+        "loss_projection": "supervised_completion_tokens_only",
         "train_rows": len(train_rows),
         "validation_rows": len(validation_rows),
         "training_steps": max_steps,
@@ -352,7 +459,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--max-steps", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42)

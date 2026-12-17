@@ -12,8 +12,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      OMP_NUM_THREADS: '2'
-      MKL_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
       TOKENIZERS_PARALLELISM: 'false'
       HF_HUB_DISABLE_TELEMETRY: '1'
       HF_HUB_ENABLE_HF_TRANSFER: '0'
@@ -42,7 +42,7 @@ jobs:
           PYTHONPATH: .
         run: |
           python cpu_lora_pilot.py \
-            --threads 2 \
+            --threads 4 \
             --max-steps 20 \
             --learning-rate 0.0005 \
             --seed 42 \
