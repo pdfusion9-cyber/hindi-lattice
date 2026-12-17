@@ -22,8 +22,8 @@
     "approval_rule": "Every row must be reviewed by two independent reviewers. Any 0 or unresolved disagreement requires adjudication. Training approval must record reviewer identities, dates, approval ID, and exact train/validation/tokenizer hashes."
   },
   "hashes": {
-    "train_sha256": "e70ab9f5419abf522fb4ec6d6c3ad5487187a8580247a4784eaff5252dea055b",
-    "validation_sha256": "2ddaa6d9186ea1208f0da36b7cede65477c4cfe179e097d5b086b6e7463ff61f",
+    "train_sha256": "cd82d5f9b0e47c8f057628b3c3d17caadb14a1d5ab7c419e1f210d0d37331efc",
+    "validation_sha256": "1ff479d793b7b577fd2dc350126e83f03d94c33fa7c8131bbc2170768eae3d37",
     "dhir_tokenizer_directory_sha256": "84dba4df7e54dddadd907939abbee248b181753ae97523a5407b48db7eabf990",
     "dhir_tokenizer_saved_files_sha256": "cbbca2da083dfc8a5975263bcedf6a580b9db01ba26b5dd622ac7b8f5a5b8056",
     "tokenizer_hash_note": "Historical pinned-Dhīr tokenizer dry-run values; reconfirm in the exact CPU runner before approval.",
@@ -33,7 +33,7 @@
     "dhir_tokenizer_files_sha256": "cbbca2da083dfc8a5975263bcedf6a580b9db01ba26b5dd622ac7b8f5a5b8056",
     "fingerprint_run_id": 49834947969,
     "fingerprint_status": "TOKENIZER_FINGERPRINT_ONLY_NO_MODEL_WEIGHTS_NO_TRAINING",
-    "candidate_tokenizer_dryrun_status": "PENDING"
+    "candidate_tokenizer_dryrun_status": "PENDING_AFTER_DATASET_EDITS"
   },
   "training_rows": [
     {
@@ -443,7 +443,7 @@
       "language": "hi",
       "task": "algebra",
       "prompt": "x² − 5x + 6 के गुणनखंड कीजिए और x² − 5x + 6 = 0 हल कीजिए। दोनों मूलों की जाँच भी कीजिए।",
-      "response": "ऐसी दो संख्याएँ चाहिए जिनका गुणनफल 6 और योग −5 हो: −2 और −3। इसलिए x² − 5x + 6 = (x − 2)(x − 3)। अतः x = 2 या x = 3। जाँच में दोनों मान रखने पर बहुपद का मान शून्य आता है।",
+      "response": "ऐसी दो संख्याएँ चाहिए जिनका गुणनफल 6 और योग −5 हो: −2 और −3। इसलिए x² − 5x + 6 = (x − 2)(x − 3)। अतः x = 2 या x = 3। जाँच: x = 2 रखने पर 2² − 5×2 + 6 = 4 − 10 + 6 = 0; x = 3 रखने पर 3² − 5×3 + 6 = 9 − 15 + 6 = 0।",
       "expected_points": [
         "(x − 2)(x − 3)",
         "x = 2",
@@ -1220,10 +1220,10 @@
       "language": "en",
       "task": "planning",
       "prompt": "Plan a simple 30-day household water-use audit. Include a baseline, daily measurements, a comparison method and a fallback if meter readings are unavailable.",
-      "response": "Record a baseline meter reading and household size on day 1. Log daily readings and unusual events. Compare litres per person per day at the end with the baseline period. If there is no meter, record container volumes and estimated uses consistently; label estimates as estimates. Do not claim a reduction without comparable records.",
+      "response": "On day 1, record the opening meter reading and household size. Keep the usual routine during days 1–7; take readings at the same time each day and use the day-1 and day-8 readings to calculate the seven-day baseline in litres per person per day. Continue daily readings through day 30, noting household-size changes, guests, leaks and unusual use. Calculate the average per-person daily use for days 8–30 and compare it with the baseline. If there is no meter, record container volumes and counts of uses consistently; label these as estimates. Treat the comparison as descriptive, not proof of a cause, and do not claim a reduction without comparable records.",
       "expected_points": [
-        "baseline meter reading",
-        "daily readings",
+        "opening meter reading",
+        "readings at the same time each day",
         "litres per person per day",
         "estimates"
       ],
@@ -1252,10 +1252,10 @@
       "language": "hi",
       "task": "planning",
       "prompt": "घर में पानी के उपयोग का 30-दिवसीय सरल ऑडिट बनाइए। प्रारंभिक माप, दैनिक रिकॉर्ड, तुलना की विधि और मीटर रीडिंग उपलब्ध न होने पर वैकल्पिक तरीका शामिल कीजिए।",
-      "response": "पहले दिन पानी के मीटर की प्रारंभिक रीडिंग और परिवार के सदस्यों की संख्या लिखें। रोज़ की रीडिंग तथा असामान्य उपयोग दर्ज करें। अंत में प्रति व्यक्ति प्रतिदिन उपयोग की तुलना प्रारंभिक अवधि से करें। मीटर न हो तो बर्तनों की ज्ञात मात्रा और उपयोगों का नियमित रिकॉर्ड रखें तथा अनुमानों को अनुमान ही लिखें। तुलनीय रिकॉर्ड के बिना कमी का दावा न करें।",
+      "response": "पहले दिन मीटर की शुरुआती रीडिंग और परिवार के सदस्यों की संख्या लिखें। दिन 1–7 तक सामान्य दिनचर्या रखें और रोज़ एक ही समय पर रीडिंग लें। पहले दिन और आठवें दिन की रीडिंग के अंतर से सात दिनों का आधारभूत उपयोग निकालें और उसे प्रति व्यक्ति प्रतिदिन लीटर में व्यक्त करें। दिन 8–30 तक भी रोज़ रीडिंग लें तथा परिवार के आकार में बदलाव, मेहमान, रिसाव और असामान्य उपयोग दर्ज करें। दिन 8–30 के प्रति व्यक्ति प्रतिदिन औसत उपयोग की तुलना आधारभूत अवधि से करें। मीटर न हो तो ज्ञात मात्रा वाले बर्तनों और उपयोगों की संख्या का एकसमान रिकॉर्ड रखें तथा उन्हें अनुमान के रूप में चिह्नित करें। इस तुलना को केवल वर्णनात्मक मानें, कारण का प्रमाण नहीं; तुलनीय रिकॉर्ड के बिना कमी का दावा न करें।",
       "expected_points": [
-        "प्रारंभिक रीडिंग",
-        "रोज़ की रीडिंग",
+        "मीटर की शुरुआती रीडिंग",
+        "रोज़ एक ही समय पर रीडिंग",
         "प्रति व्यक्ति प्रतिदिन",
         "अनुमान"
       ],
