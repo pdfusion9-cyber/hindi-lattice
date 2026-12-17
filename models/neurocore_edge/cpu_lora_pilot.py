@@ -368,12 +368,18 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
         backbone, tokenizer, validation_rows, prefix_layers=prefix_layers
     )
     prefix_cache_build_seconds = time.perf_counter() - cache_started
+    initial_validation_started = time.perf_counter()
     initial_validation_loss = evaluate_cached(
         backbone, validation_cache, prefix_layers=prefix_layers
     )
+    initial_validation_seconds = time.perf_counter() - initial_validation_started
     optimizer = torch.optim.AdamW(trainable, lr=learning_rate, weight_decay=0.0)
     step_seconds = []
     losses = []
+    train_supervised_tokens = sum(
+        int(cached["labels"][:, 1:].ne(-100).sum().item())
+        for cached in train_cache
+    )
     training_started = time.perf_counter()
     for step, cached in enumerate(train_cache):
         optimizer.zero_grad(set_to_none=True)
@@ -389,8 +395,14 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
         step_seconds.append(time.perf_counter() - started)
         losses.append(float(loss.detach().float().item()))
     training_loop_seconds = time.perf_counter() - training_started
+    final_validation_started = time.perf_counter()
     final_validation_loss = evaluate_cached(
         backbone, validation_cache, prefix_layers=prefix_layers
+    )
+    final_validation_seconds = time.perf_counter() - final_validation_started
+    end_to_end_training_seconds = (
+        prefix_cache_build_seconds + initial_validation_seconds
+        + training_loop_seconds + final_validation_seconds
     )
     adapter_state = {
         name: parameter.detach().cpu().contiguous()
@@ -411,6 +423,16 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
         "cached_frozen_prefix_layers": prefix_layers,
         "prefix_cache_build_seconds": round(prefix_cache_build_seconds, 3),
         "cached_tail_training_loop_seconds": round(training_loop_seconds, 3),
+        "initial_validation_seconds": round(initial_validation_seconds, 3),
+        "final_validation_seconds": round(final_validation_seconds, 3),
+        "end_to_end_training_seconds": round(end_to_end_training_seconds, 3),
+        "end_to_end_seconds_per_optimizer_step": round(
+            end_to_end_training_seconds / max_steps, 3
+        ),
+        "training_supervised_completion_tokens": train_supervised_tokens,
+        "end_to_end_supervised_tokens_per_second": round(
+            train_supervised_tokens / max(end_to_end_training_seconds, 1e-9), 3
+        ),
         "loss_projection": "supervised_completion_tokens_only",
         "train_rows": len(train_rows),
         "validation_rows": len(validation_rows),

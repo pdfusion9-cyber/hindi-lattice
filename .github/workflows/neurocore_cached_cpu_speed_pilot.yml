@@ -1,0 +1,59 @@
+name: NeuroCore cached-prefix CPU speed pilot (legacy mechanics dataset)
+
+on:
+  # Manual only. This is a 4-step mechanics benchmark, not candidate-v2 or scale training.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cached-prefix-speed-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      TOKENIZERS_PARALLELISM: 'false'
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_ENABLE_HF_TRANSFER: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-adaptive-token-budget-20261209
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install CPU-only PyTorch and pinned Dhīr dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Compile and run mechanics pilot guard tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile cpu_lora_pilot.py test_cpu_lora_pilot.py
+          python -m unittest -v test_cpu_lora_pilot.py
+      - name: Run 4-step cached-prefix Dhīr-2B CPU pilot
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python cpu_lora_pilot.py \
+            --threads 4 \
+            --max-steps 4 \
+            --learning-rate 0.0005 \
+            --seed 42 \
+            --data-dir reasoning_sft_cpu_pilot \
+            --output-dir /tmp/neurocore-cached-prefix-speed-pilot
+      - name: Upload temporary adapter and complete timing report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-cached-prefix-speed-pilot
+          path: |
+            /tmp/neurocore-cached-prefix-speed-pilot/reasoning_lora_adapter.safetensors
+            /tmp/neurocore-cached-prefix-speed-pilot/cpu_lora_pilot_report.json
+          if-no-files-found: error
+          retention-days: 14
