@@ -40,8 +40,8 @@ class ReasoningDatasetValidationTests(unittest.TestCase):
  def test_audited_training_examples_show_required_reasoning_steps(self):
   rows={r["id"]:r for r in read_jsonl(DATA/"train.jsonl")}
   quadratic=rows["tr_tr07_quadratic_hi"]["response"]
-  self.assertIn("2² − 5×2 + 6 = 0",quadratic)
-  self.assertIn("3² − 5×3 + 6 = 0",quadratic)
+  self.assertIn("2² − 5×2 + 6 = 4 − 10 + 6 = 0",quadratic)
+  self.assertIn("3² − 5×3 + 6 = 9 − 15 + 6 = 0",quadratic)
   audit=rows["tr_tr20_water_audit_en"]["response"]
   self.assertIn("seven-day baseline",audit)
   self.assertIn("days 8–30",audit)
