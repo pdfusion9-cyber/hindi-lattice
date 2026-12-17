@@ -32,3 +32,12 @@ After every row is reviewed and corrected: record reviewer identities, dates and
 Until that approval record exists, the LoRA runner rejects the candidate before loading Dhīr or constructing an optimizer. Validation rows must never enter the training split.
 
 The LoRA runner compares the approved `tokenizer_vocab_sha256` with the hash emitted by the loaded NeuroCore tokenizer. A non-empty placeholder or historical directory hash is not accepted.
+
+## Verified Dhīr tokenizer fingerprint — 2026-12-16
+- Vocabulary size: 131,072.
+- Vocabulary SHA-256: cff9e969e05108763f796df6dafd614ee8159ebbf3cc165594265fa0ea02ee9c.
+- Chat-template SHA-256: 4bc9a0aac3faabc9a7399b1df253929f73d0448329f55d6700a73a0fff7c2305.
+- Saved tokenizer files SHA-256: cbbca2da083dfc8a5975263bcedf6a580b9db01ba26b5dd622ac7b8f5a5b8056.
+- Fingerprint workflow run: 49834947969 (success); model weights loaded: false; optimizer steps: 0.
+
+An additional tokenizer-only dry run of all 60 candidate rows is being performed. It will verify native chat-template prefix handling, supervised completion masks, sequence lengths and exact source hashes. This remains a parser/tokenizer validation only, not model training or human semantic approval.
