@@ -1,7 +1,14 @@
 name: NeuroCore cached-prefix CPU speed pilot (legacy mechanics dataset)
 
 on:
-  # Manual only. This is a 4-step mechanics benchmark, not candidate-v2 or scale training.
+  # Push-triggered only by changes to this workflow or the isolated mechanics runner.
+  # It is capped at 4 steps and uses the separately authorized legacy mechanics dataset.
+  push:
+    branches: [feat/neurocore-adaptive-token-budget-20261209]
+    paths:
+      - '.github/workflows/neurocore_cached_cpu_speed_pilot.yml'
+      - 'models/neurocore_edge/cpu_lora_pilot.py'
+      - 'models/neurocore_edge/test_cpu_lora_pilot.py'
   workflow_dispatch:
 
 permissions:
