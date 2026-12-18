@@ -50,9 +50,9 @@
   "expected_reviewers_per_row": 2,
   "requires_independent_review_before_optimizer_steps": true,
   "content_hashes": {
-    "train_sha256": null,
-    "validation_sha256": null,
-    "note": "Recompute after final editing; independent review and approval must bind these exact hashes."
+    "train_sha256": "9460602b11d471088c43c94d96a5899feca19a149a482c4d0c8ee15ff33d3eca",
+    "validation_sha256": "9901d48326711248239abdf93e53393ef2cde5b39a94e588d192a1ddca2580a6",
+    "note": "SHA-256 computed by the successful v3 quality workflow; any dataset edit invalidates these hashes and requires fresh independent review."
   },
   "permissions": {
     "cpu_mechanics_pilot_only": false,
