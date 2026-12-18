@@ -1,0 +1,84 @@
+{
+  "schema_version": 3,
+  "dataset_id": "neurocore_advanced_reasoning_candidate_v3",
+  "status": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+  "source": "Newly authored bilingual reasoning challenge examples; each example must receive authorship and rights confirmation before any training or redistribution.",
+  "purpose": "Expand multi-step deduction, quantitative reasoning, scientific reasoning, counterexample use, planning, error diagnosis and self-correction beyond the basic v2 candidate.",
+  "base_model_id": "zenteiq-ai/Dhir-2B",
+  "base_model_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
+  "architecture_version": "0.5.0-dhir-native-noexperts",
+  "languages": {
+    "hi": 18,
+    "en": 18
+  },
+  "train_rows": 24,
+  "validation_rows": 12,
+  "train_scenarios": 12,
+  "validation_scenarios": 6,
+  "partition_language_counts": {
+    "train": {
+      "hi": 12,
+      "en": 12
+    },
+    "validation": {
+      "hi": 6,
+      "en": 6
+    }
+  },
+  "training_task_families": [
+    "planning",
+    "algebra",
+    "probability",
+    "logic",
+    "critical_thinking",
+    "physics",
+    "chemistry",
+    "biology",
+    "statistics",
+    "self_correction",
+    "algorithm",
+    "scientific_method"
+  ],
+  "validation_task_families": [
+    "probability",
+    "geometry",
+    "logic",
+    "physics",
+    "planning",
+    "critical_thinking"
+  ],
+  "expected_reviewers_per_row": 2,
+  "requires_independent_review_before_optimizer_steps": true,
+  "content_hashes": {
+    "train_sha256": null,
+    "validation_sha256": null,
+    "note": "Recompute after final editing; independent review and approval must bind these exact hashes."
+  },
+  "permissions": {
+    "cpu_mechanics_pilot_only": false,
+    "internal_training_allowed": false,
+    "scale_training_approved": false,
+    "production_merge_approved": false,
+    "commercial_training_allowed": false,
+    "public_redistribution_allowed": false
+  },
+  "approval": {
+    "approved": false,
+    "approval_id": null,
+    "reviewer_1": null,
+    "reviewer_2": null,
+    "reviewed_at": null,
+    "train_sha256": null,
+    "validation_sha256": null,
+    "tokenizer_vocab_sha256": null
+  },
+  "optimizer_steps_performed": 0,
+  "model_weights_modified_in_repository": false,
+  "restrictions": [
+    "No optimizer step is authorized before two independent reviewers approve every training and held-out validation row at the exact content hashes.",
+    "No rights are presumed from authorship or repository presence; verify creator, rights holder, license and commercial-training permissions per row or clearly equivalent batch.",
+    "Commercial training and public redistribution remain prohibited until separately evidenced and expressly approved.",
+    "Validation rows must remain held out and must never enter optimizer batches.",
+    "An AI-assisted preliminary review is not independent human review."
+  ]
+}
