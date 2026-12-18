@@ -35,3 +35,17 @@ Complete `RIGHTS_PROVENANCE.json` for all 36 rows. Confirm the real author/right
 Recompute SHA-256 for both JSONL files after all edits. Re-run the pinned Dhīr tokenizer-only fingerprint and record its exact vocabulary hash. Record reviewer identities and dates, final train/validation/tokenizer hashes, and a unique approval ID in a reviewed approval record.
 
 No optimizer step is authorized by this candidate. Internal training, scale training, production merge, commercial training and public redistribution all remain explicitly false. Validation rows must never be used for optimizer updates.
+
+
+## Machine-check the completed workbook
+
+Install the pinned dependency and run from `models/neurocore_edge`:
+
+```bash
+python -m pip install -r requirements-review-v3.txt
+python validate_reasoning_v3_review_workbook.py --workbook /path/to/NeuroCore_v3_Independent_Review_Workbook.xlsx --data-dir reasoning_sft_candidate_v3 --output /path/to/review_report.json
+```
+
+The validator checks frozen hashes and exact row text, 36-row coverage, distinct and consistently named reviewer slots, dates, ten scores per row, APPROVE decisions, zero scores, score disagreements, and rights evidence/permission fields. It fails closed on missing or changed information.
+
+A pass is only `READY_FOR_MANUAL_GOVERNANCE_REVIEW`. The script cannot authenticate identities or independence, never changes the manifest, and does not authorize training or optimizer steps. Keep validation rows held out.
