@@ -1,0 +1,128 @@
+name: NeuroCore No-Experts approved training
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/neurocore_noexperts_self_correction_train.py"
+      - "models/neurocore_edge/dataset_approval.json"
+      - ".github/workflows/neurocore_noexperts_approved_training.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-approved-self-correction-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  approved-self-correction:
+    name: Approved self-correction adapter pilot
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install project dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "torch>=2.6,<2.8" "transformers>=4.57.3,<5" "safetensors>=0.4.5" "accelerate>=0.26"
+      - name: Restore previous resumable checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-self-correction-latest-checkpoint
+          path: .neurocore-resume
+        continue-on-error: true
+      - name: Validate approval registry
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("models/neurocore_edge/dataset_approval.json").read_text())
+          rows = [x for x in data["datasets"] if x.get("expert_id") == 16 and x.get("dataset_id") == "local/neurocore_synthetic_sft/expert16_self_correction"]
+          artifacts = [x for x in data["approved_training_artifacts"] if x.get("expert_id") == 16 and x.get("approved") is True]
+          tokens = [x for x in data["approved_tokenizers"] if x.get("approved") is True and x.get("approval_scope") == "internal_research_only"]
+          assert len(rows) == 1 and len(artifacts) == 1 and len(tokens) == 1
+          assert rows[0].get("approved") is True and rows[0].get("internal_research_allowed") is True
+          assert rows[0].get("max_approved_steps") == 100
+          assert artifacts[0].get("sha256") == "ce148fd31b2850b18f0b398dd55cda12f30a33844b315c98dc8a16847ed23e66"
+          assert tokens[0].get("sha256") == "84dba4df7e54dddadd907939abbee248b181753ae97523a5407b48db7eabf990"
+          print("Approval registry preflight passed: Expert 16, internal research only, <=100 steps.")
+          PY
+      - name: Run or resume bounded CPU LoRA training
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+        run: |
+          RESUME_ARGS=()
+          if [ -f .neurocore-resume/neurocore_self_correction_checkpoint.pt ]; then
+            RESUME_ARGS+=(--resume-from .neurocore-resume/neurocore_self_correction_checkpoint.pt)
+          fi
+          python models/neurocore_edge/neurocore_noexperts_self_correction_train.py \
+            --output-dir artifacts/neurocore-self-correction \
+            --total-steps 100 --threads 2 --max-walltime-minutes 330 \
+            "\${RESUME_ARGS[@]}"
+      - name: Always preserve latest checkpoint and audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-self-correction-latest-checkpoint
+          path: |
+            artifacts/neurocore-self-correction/neurocore_self_correction_checkpoint.pt
+            artifacts/neurocore-self-correction/neurocore_self_correction_lora.safetensors
+            artifacts/neurocore-self-correction/training_report.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  parallel-domain-readiness:
+    name: Parallel domain readiness audit (\${{ matrix.domain }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        domain:
+          - hindi_reasoning
+          - mathematics_logic
+          - science_reasoning
+          - planning
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - name: Audit domain approval without downloading or training on data
+        env:
+          DOMAIN: \${{ matrix.domain }}
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          domain = os.environ["DOMAIN"]
+          approval = json.loads(Path("models/neurocore_edge/dataset_approval.json").read_text())
+          candidates = [x for x in approval.get("datasets", []) if domain.lower() in str(x.get("expert_name", "")).lower() or domain.lower() in str(x.get("dataset_id", "")).lower()]
+          approved = [x for x in candidates if x.get("approved") is True and x.get("internal_research_allowed") is True]
+          result = {
+              "domain": domain,
+              "candidate_records": len(candidates),
+              "internally_approved_records": len(approved),
+              "training_started": False,
+              "reason": "No matching approved dataset record; readiness audit only." if not approved else "Approval record found; separate compatibility and provenance review still required."
+          }
+          print(json.dumps(result, indent=2))
+          Path(f"domain-readiness-{domain}.json").write_text(json.dumps(result, indent=2) + "\n")
+          PY
+      - name: Upload readiness result
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-domain-readiness-\${{ matrix.domain }}
+          path: domain-readiness-\${{ matrix.domain }}.json
+          retention-days: 30
