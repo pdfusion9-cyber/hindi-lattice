@@ -135,6 +135,21 @@ def validate_approval(
     ]
     if len(artifacts) != 1:
         raise PermissionError("exact training-corpus SHA-256 is not approved for this run")
+    if not all(artifacts[0].get(key) for key in ("approval_id", "reviewer", "reviewed_at")):
+        raise PermissionError("training corpus approval record is missing ID/reviewer/date")
+
+    tokenizer_records = [
+        row for row in approval.get("approved_tokenizers", [])
+        if row.get("sha256") == APPROVED_TOKENIZER_SHA256
+        and row.get("approved") is True
+        and row.get("approval_scope") == "internal_research_only"
+        and row.get("commercial_training_allowed") is False
+        and row.get("public_redistribution_allowed") is False
+    ]
+    if len(tokenizer_records) != 1:
+        raise PermissionError("exact Dhīr tokenizer SHA-256 is not approved for internal research")
+    if not all(tokenizer_records[0].get(key) for key in ("approval_id", "reviewer", "reviewed_at")):
+        raise PermissionError("tokenizer approval record is missing ID/reviewer/date")
     return record
 
 
