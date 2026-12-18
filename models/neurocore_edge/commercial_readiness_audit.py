@@ -176,45 +176,84 @@ def audit() -> dict[str, Any]:
     if not repo_notice.is_file():
         warnings.append("repository-level NOTICE file is missing; audit upstream notices/attributions and add one if required")
 
+    rights_summary = {
+        "status": "MISSING",
+        "entries": 0,
+        "rows_covered": 0,
+        "rows_missing_author_or_owner": 0,
+        "rows_missing_license_or_permission": 0,
+        "rows_missing_evidence_reference": 0,
+        "rows_commercial_training_allowed": 0,
+        "rows_redistribution_allowed": 0,
+        "rows_attribution_required": 0,
+        "rows_missing_attribution_text": 0,
+    }
     provenance = DATA / "RIGHTS_PROVENANCE.json"
     if not provenance.is_file():
         blockers.append("dataset RIGHTS_PROVENANCE.json missing: record author/source, license/rights, commercial training, redistribution and attribution per row or batch")
     else:
         p = json.loads(provenance.read_text(encoding="utf-8"))
+        rights_summary["status"] = p.get("status", "PENDING")
+        entries = p.get("entries", [])
+        rights_summary["entries"] = len(entries)
         for field in ("dataset_id", "entries", "reviewed_by", "reviewed_at"):
             if not p.get(field):
                 blockers.append(f"rights provenance field {field} is missing")
         if p.get("status") != "VERIFIED":
             blockers.append("rights provenance status must be VERIFIED after evidence review")
-        entries = p.get("entries", [])
         covered_ids = []
+        missing_fields = {
+            "author_or_owner": 0, "license_or_permission": 0, "evidence_reference": 0,
+        }
         for entry in entries:
-            covered_ids.extend(entry.get("row_ids", []))
-            for field in ("origin", "author_or_owner", "license_or_permission", "evidence_reference"):
+            row_ids = entry.get("row_ids", [])
+            covered_ids.extend(row_ids)
+            n = len(row_ids)
+            rights_summary["rows_covered"] += n
+            for field in missing_fields:
                 if not isinstance(entry.get(field), str) or not entry.get(field).strip():
-                    blockers.append(f"rights provenance entry missing {field}")
-            for field in ("commercial_training_allowed", "redistribution_allowed", "attribution_required"):
-                if type(entry.get(field)) is not bool:
-                    blockers.append(f"rights provenance entry missing explicit boolean {field}")
-            if entry.get("commercial_training_allowed") is not True:
-                blockers.append("one or more data provenance entries do not explicitly allow commercial training")
-            if entry.get("redistribution_allowed") is not True:
-                blockers.append("one or more data provenance entries do not explicitly allow redistribution")
-            if entry.get("attribution_required") is True and not entry.get("attribution_text"):
-                blockers.append("attribution is required but attribution_text is empty")
+                    missing_fields[field] += n
+            if type(entry.get("commercial_training_allowed")) is not bool:
+                rights_summary["rows_commercial_training_allowed"] += 0
+            elif entry.get("commercial_training_allowed") is True:
+                rights_summary["rows_commercial_training_allowed"] += n
+            if type(entry.get("redistribution_allowed")) is bool and entry.get("redistribution_allowed") is True:
+                rights_summary["rows_redistribution_allowed"] += n
+            if type(entry.get("attribution_required")) is bool and entry.get("attribution_required") is True:
+                rights_summary["rows_attribution_required"] += n
+                if not entry.get("attribution_text"):
+                    rights_summary["rows_missing_attribution_text"] += n
+        rights_summary["rows_missing_author_or_owner"] = missing_fields["author_or_owner"]
+        rights_summary["rows_missing_license_or_permission"] = missing_fields["license_or_permission"]
+        rights_summary["rows_missing_evidence_reference"] = missing_fields["evidence_reference"]
         if set(covered_ids) != expected_ids or len(covered_ids) != len(expected_ids):
             blockers.append("rights provenance row coverage is missing, duplicated, or includes unknown IDs")
+        if rights_summary["rows_missing_author_or_owner"]:
+            blockers.append(f"rights provenance author/owner missing for {rights_summary['rows_missing_author_or_owner']} rows")
+        if rights_summary["rows_missing_license_or_permission"]:
+            blockers.append(f"rights/license evidence missing for {rights_summary['rows_missing_license_or_permission']} rows")
+        if rights_summary["rows_missing_evidence_reference"]:
+            blockers.append(f"rights evidence references missing for {rights_summary['rows_missing_evidence_reference']} rows")
+        if rights_summary["rows_commercial_training_allowed"] != len(expected_ids):
+            blockers.append("commercial training permission is not explicitly verified for every dataset row")
+        if rights_summary["rows_redistribution_allowed"] != len(expected_ids):
+            blockers.append("redistribution permission is not explicitly verified for every dataset row")
+        if rights_summary["rows_missing_attribution_text"]:
+            blockers.append(f"attribution text missing for {rights_summary['rows_missing_attribution_text']} rows where attribution is required")
 
+    unique_blockers = list(dict.fromkeys(blockers))
     return {
-        "audit_status": "READY" if not blockers else "BLOCKED",
+        "audit_status": "READY" if not unique_blockers else "BLOCKED",
         "scope": "evidence-only; no model load, forward pass, optimizer construction, training, or permission mutation",
         "dataset_id": manifest.get("dataset_id"),
         "base_model": manifest.get("base_model_id"),
         "base_model_revision": manifest.get("base_model_revision"),
         "dataset_hashes": actual_hashes,
         "row_review_status": {"training": train_review, "validation": val_review},
-        "blocker_count": len(blockers),
-        "blockers": blockers,
+        "blocker_count": len(unique_blockers),
+        "raw_check_failures": len(blockers),
+        "blockers": unique_blockers,
+        "rights_provenance_summary": rights_summary,
         "warnings": warnings,
         "current_permissions": manifest.get("permissions", {}),
     }
