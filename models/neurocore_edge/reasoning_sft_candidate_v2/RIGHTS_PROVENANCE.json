@@ -1,0 +1,850 @@
+{
+  "schema_version": 1,
+  "dataset_id": "neurocore_reasoning_sft_candidate_v2",
+  "status": "PENDING_AUTHOR_RIGHTS_CONFIRMATION",
+  "instructions": "Fill every field using evidence from the dataset author or rights holder. Do not assume repository authorship implies commercial-training or redistribution permission. Boolean fields must be explicitly true or false only after verification.",
+  "reviewed_by": "",
+  "reviewed_at": "",
+  "entries": [
+    {
+      "row_ids": [
+        "tr_tr01_tank_multistep_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr01_tank_multistep_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr02_discount_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr02_discount_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr03_successive_percent_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr03_successive_percent_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr04_ratio_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr04_ratio_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr05_fraction_subtract_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr05_fraction_subtract_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr06_linear_equation_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr06_linear_equation_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr07_quadratic_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr07_quadratic_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr08_affirming_consequent_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr08_affirming_consequent_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr09_syllogism_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr09_syllogism_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr10_necessary_condition_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr10_necessary_condition_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr11_newton_force_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr11_newton_force_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr12_work_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr12_work_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr13_power_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr13_power_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr14_density_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr14_density_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr15_water_moles_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr15_water_moles_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr16_balance_water_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr16_balance_water_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr17_photosynthesis_oxygen_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr17_photosynthesis_oxygen_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr18_osmosis_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr18_osmosis_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr19_experiment_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr19_experiment_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr20_water_audit_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "tr_tr20_water_audit_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va01_speed_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va01_speed_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va02_dice_probability_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va02_dice_probability_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va03_ohms_law_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va03_ohms_law_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va04_ph_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va04_ph_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va05_doctor_logic_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va05_doctor_logic_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va06_rectangle_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va06_rectangle_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va07_dna_protein_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va07_dna_protein_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va08_correlation_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va08_correlation_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va09_time_conversion_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va09_time_conversion_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va10_median_en"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "va_va10_median_hi"
+      ],
+      "origin": "Newly authored bilingual reasoning example in this repository; confirm authorship and provenance.",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "evidence_reference": "",
+      "notes": ""
+    }
+  ]
+}
