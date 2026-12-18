@@ -1,0 +1,514 @@
+{
+  "schema_version": 1,
+  "dataset_id": "neurocore_advanced_reasoning_candidate_v3",
+  "status": "PENDING_AUTHOR_RIGHTS_CONFIRMATION",
+  "instructions": "Complete from evidence. Do not infer rights from authorship or GitHub presence. Explicitly verify commercial model training, redistribution and attribution conditions.",
+  "reviewed_by": "",
+  "reviewed_at": "",
+  "entries": [
+    {
+      "row_ids": [
+        "trv3_tx01_constraint_plan_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx01_constraint_plan_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx02_algebra_systems_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx02_algebra_systems_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx03_bayes_base_rate_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx03_bayes_base_rate_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx04_logic_countermodel_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx04_logic_countermodel_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx05_percent_reversal_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx05_percent_reversal_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx06_work_energy_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx06_work_energy_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx07_limiting_reagent_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx07_limiting_reagent_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx08_experiment_bias_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx08_experiment_bias_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx09_outlier_statistics_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx09_outlier_statistics_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx10_self_correct_fraction_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx10_self_correct_fraction_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx11_jug_algorithm_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx11_jug_algorithm_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx12_causal_inference_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "trv3_tx12_causal_inference_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx01_bayes_new_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx01_bayes_new_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx02_geometry_scaling_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx02_geometry_scaling_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx03_shutdown_logic_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx03_shutdown_logic_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx04_efficiency_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx04_efficiency_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx05_deadline_plan_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx05_deadline_plan_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx06_regression_mean_en"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    },
+    {
+      "row_ids": [
+        "vav3_vx06_regression_mean_hi"
+      ],
+      "origin": "newly authored bilingual challenge example; author confirmation required",
+      "author_or_owner": "",
+      "license_or_permission": "",
+      "evidence_reference": "",
+      "commercial_training_allowed": null,
+      "redistribution_allowed": null,
+      "attribution_required": null,
+      "attribution_text": "",
+      "notes": ""
+    }
+  ]
+}
