@@ -33,7 +33,7 @@
     "dhir_tokenizer_files_sha256": "cbbca2da083dfc8a5975263bcedf6a580b9db01ba26b5dd622ac7b8f5a5b8056",
     "fingerprint_run_id": 49834947969,
     "fingerprint_status": "TOKENIZER_FINGERPRINT_ONLY_NO_MODEL_WEIGHTS_NO_TRAINING",
-    "candidate_tokenizer_dryrun_status": "PENDING_AFTER_DATASET_EDITS"
+    "candidate_tokenizer_dryrun_status": "CANDIDATE_TOKENIZER_DRYRUN_PASSED_NO_MODEL_WEIGHTS_NO_TRAINING"
   },
   "training_rows": [
     {
@@ -1902,5 +1902,18 @@
         "comments": ""
       }
     }
-  ]
+  ],
+  "verification_evidence": {
+    "candidate_tokenizer_dryrun": {
+      "workflow_run_id": 50017652936,
+      "workflow_url": "https://github.com/pdfusion9-cyber/hindi-lattice/actions/runs/50017652936",
+      "head_sha": "4d78d5e15e8106dd6132656e9c8a4648084c0eaf",
+      "conclusion": "success",
+      "train_sha256": "324bbf7182d587ad7c47a7d09c47da80fe0faea62e004db597b13eb481b4ae45",
+      "validation_sha256": "2ddaa6d9186ea1208f0da36b7cede65477c4cfe179e097d5b086b6e7463ff61f",
+      "model_weights_loaded": false,
+      "forward_pass_performed": false,
+      "optimizer_steps": 0
+    }
+  }
 }
