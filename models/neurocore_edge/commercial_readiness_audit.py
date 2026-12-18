@@ -184,18 +184,26 @@ def audit() -> dict[str, Any]:
         for field in ("dataset_id", "entries", "reviewed_by", "reviewed_at"):
             if not p.get(field):
                 blockers.append(f"rights provenance field {field} is missing")
+        if p.get("status") != "VERIFIED":
+            blockers.append("rights provenance status must be VERIFIED after evidence review")
         entries = p.get("entries", [])
-        if len(entries) < len(total):
-            blockers.append("rights provenance does not cover every dataset row")
+        covered_ids = []
         for entry in entries:
-            for field in ("row_ids", "origin", "author_or_owner", "license_or_permission",
-                          "commercial_training_allowed", "redistribution_allowed", "attribution_required"):
-                if not entry.get(field):
+            covered_ids.extend(entry.get("row_ids", []))
+            for field in ("origin", "author_or_owner", "license_or_permission", "evidence_reference"):
+                if not isinstance(entry.get(field), str) or not entry.get(field).strip():
                     blockers.append(f"rights provenance entry missing {field}")
+            for field in ("commercial_training_allowed", "redistribution_allowed", "attribution_required"):
+                if type(entry.get(field)) is not bool:
+                    blockers.append(f"rights provenance entry missing explicit boolean {field}")
             if entry.get("commercial_training_allowed") is not True:
                 blockers.append("one or more data provenance entries do not explicitly allow commercial training")
             if entry.get("redistribution_allowed") is not True:
                 blockers.append("one or more data provenance entries do not explicitly allow redistribution")
+            if entry.get("attribution_required") is True and not entry.get("attribution_text"):
+                blockers.append("attribution is required but attribution_text is empty")
+        if set(covered_ids) != expected_ids or len(covered_ids) != len(expected_ids):
+            blockers.append("rights provenance row coverage is missing, duplicated, or includes unknown IDs")
 
     return {
         "audit_status": "READY" if not blockers else "BLOCKED",
