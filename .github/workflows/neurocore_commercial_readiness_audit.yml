@@ -1,0 +1,49 @@
+name: NeuroCore commercial readiness audit (evidence only)
+
+on:
+  push:
+    branches: [feat/neurocore-commercial-readiness-audit-20261218]
+    paths:
+      - 'models/neurocore_edge/commercial_readiness_audit.py'
+      - 'models/neurocore_edge/test_commercial_readiness_audit.py'
+      - 'models/neurocore_edge/reasoning_sft_candidate_v2/**'
+      - '.github/workflows/neurocore_commercial_readiness_audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evidence-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-commercial-readiness-audit-20261218
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run audit unit tests and syntax check
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile commercial_readiness_audit.py test_commercial_readiness_audit.py
+          python -m unittest -v test_commercial_readiness_audit.py
+      - name: Generate fail-closed readiness report (blocked is expected before approvals)
+        working-directory: models/neurocore_edge
+        run: |
+          set +e
+          python commercial_readiness_audit.py --output /tmp/neurocore_commercial_readiness.json
+          code=$?
+          set -e
+          if [ "$code" -ne 2 ]; then
+            echo "Audit expected exit 2 while candidate remains unapproved; got $code"
+            exit 1
+          fi
+      - name: Upload readiness report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-commercial-readiness-audit
+          path: /tmp/neurocore_commercial_readiness.json
+          if-no-files-found: error
+          retention-days: 30
