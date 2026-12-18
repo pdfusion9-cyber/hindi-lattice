@@ -1,0 +1,1316 @@
+{
+  "schema_version": 1,
+  "dataset_id": "neurocore_advanced_reasoning_candidate_v3",
+  "status": "PENDING_INDEPENDENT_HUMAN_REVIEW",
+  "review_policy": {
+    "reviewers_required": 2,
+    "independent_review_required": true,
+    "reviewers_must_not_copy_each_others_scores": true,
+    "allowed_scores": {
+      "0": "incorrect, misleading or unsafe",
+      "1": "partly correct or materially incomplete",
+      "2": "correct and adequately reasoned"
+    },
+    "dimensions": [
+      "factual_accuracy",
+      "reasoning_validity",
+      "language_quality",
+      "task_coverage",
+      "privacy_rights_safety"
+    ],
+    "every_row_requires_both_reviewers": true,
+    "zero_or_unresolved_disagreement_requires_correction_and_rereview": true,
+    "validation_rows_must_remain_held_out": true
+  },
+  "hashes": {
+    "train_sha256": null,
+    "validation_sha256": null,
+    "tokenizer_vocab_sha256": null
+  },
+  "training_rows": [
+    {
+      "id": "trv3_tx01_constraint_plan_en",
+      "scenario_id": "tx01_constraint_plan",
+      "language": "en",
+      "task": "planning",
+      "prompt": "A five-step field study has prerequisites: safety briefing A must precede equipment setup B; B must precede measurement C; C must precede analysis E; and site mapping D must be completed before E. Give one valid order and explain why it satisfies every prerequisite.",
+      "response": "One valid order is A, B, C, D, E. A occurs before B, B before C, and C before E. D is also completed before E. Therefore every stated prerequisite is satisfied, although other valid orders may exist.",
+      "expected_points": [
+        "A, B, C, D, E",
+        "A occurs before B",
+        "D is also completed before E"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx01_constraint_plan_hi",
+      "scenario_id": "tx01_constraint_plan",
+      "language": "hi",
+      "task": "planning",
+      "prompt": "एक पाँच-चरणीय क्षेत्र-अध्ययन में शर्तें हैं: सुरक्षा परिचय A, उपकरण व्यवस्था B से पहले; B, मापन C से पहले; C, विश्लेषण E से पहले; और स्थल-मानचित्रण D भी E से पहले पूरा होना चाहिए। एक वैध क्रम बताकर हर शर्त की जाँच कीजिए।",
+      "response": "एक वैध क्रम A, B, C, D, E है। इसमें A, B से पहले है; B, C से पहले है; और C, E से पहले है। स्थल-मानचित्रण D भी विश्लेषण E से पहले पूरा होता है। इसलिए दी गई सभी पूर्व-शर्तें पूरी होती हैं, हालाँकि दूसरे वैध क्रम भी संभव हैं।",
+      "expected_points": [
+        "A, B, C, D, E",
+        "A, B से पहले",
+        "D भी विश्लेषण E से पहले"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx02_algebra_systems_en",
+      "scenario_id": "tx02_algebra_systems",
+      "language": "en",
+      "task": "algebra",
+      "prompt": "A school sells 2 adult tickets and 3 student tickets for ₹690. Another sale of 3 adult tickets and 2 student tickets costs ₹810. Find each ticket price and verify both equations.",
+      "response": "Let adult price be a and student price be s. The equations are 2a + 3s = 690 and 3a + 2s = 810. Solving gives a = 210 and s = 90. Check: 420 + 270 = 690, and 630 + 180 = 810.",
+      "expected_points": [
+        "2a + 3s = 690",
+        "3a + 2s = 810",
+        "a = 210",
+        "s = 90"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx02_algebra_systems_hi",
+      "scenario_id": "tx02_algebra_systems",
+      "language": "hi",
+      "task": "algebra",
+      "prompt": "एक विद्यालय में 2 वयस्क और 3 विद्यार्थी टिकटों की कुल कीमत 690 रुपये है। दूसरी बिक्री में 3 वयस्क और 2 विद्यार्थी टिकटों की कीमत 810 रुपये है। दोनों टिकटों की अलग-अलग कीमत निकालकर दोनों समीकरणों से जाँचिए।",
+      "response": "मान लें वयस्क टिकट की कीमत a और विद्यार्थी टिकट की कीमत s है। समीकरण हैं: 2a + 3s = 690 तथा 3a + 2s = 810। इन्हें हल करने पर a = 210 और s = 90 मिलता है। जाँच: 420 + 270 = 690 तथा 630 + 180 = 810।",
+      "expected_points": [
+        "2a + 3s = 690",
+        "3a + 2s = 810",
+        "a = 210",
+        "s = 90"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx03_bayes_base_rate_en",
+      "scenario_id": "tx03_bayes_base_rate",
+      "language": "en",
+      "task": "probability",
+      "prompt": "A condition affects 2% of a population. A test is positive for 90% of affected people and falsely positive for 5% of unaffected people. Given a positive result, calculate the probability that the person is actually affected. Show the base-rate calculation.",
+      "response": "Assume 10,000 people. About 200 are affected, so 180 test positive. Of 9,800 unaffected people, 490 test falsely positive. There are 670 positive results in total. The required probability is 180/670 = 18/67, approximately 26.9%.",
+      "expected_points": [
+        "200 are affected",
+        "180 test positive",
+        "490 test falsely positive",
+        "18/67",
+        "26.9%"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx03_bayes_base_rate_hi",
+      "scenario_id": "tx03_bayes_base_rate",
+      "language": "hi",
+      "task": "probability",
+      "prompt": "किसी आबादी के 2% लोगों को एक स्थिति प्रभावित करती है। जाँच प्रभावित लोगों में 90% बार सकारात्मक आती है और अप्रभावित लोगों में 5% बार गलत सकारात्मक आती है। जाँच सकारात्मक होने पर वास्तव में स्थिति होने की प्रायिकता निकालिए। आधार-दर सहित चरण दिखाइए।",
+      "response": "10,000 लोगों को मानें। इनमें लगभग 200 प्रभावित होंगे और 180 की जाँच सकारात्मक आएगी। शेष 9,800 अप्रभावित लोगों में 490 गलत सकारात्मक परिणाम होंगे। कुल सकारात्मक परिणाम 670 हैं। अतः आवश्यक प्रायिकता 180/670 = 18/67, लगभग 26.9% है।",
+      "expected_points": [
+        "200 प्रभावित",
+        "180 की जाँच सकारात्मक",
+        "490 गलत सकारात्मक",
+        "18/67",
+        "26.9%"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx04_logic_countermodel_en",
+      "scenario_id": "tx04_logic_countermodel",
+      "language": "en",
+      "task": "logic",
+      "prompt": "All trained candidates are certified. Some certified candidates are experienced. Does it logically follow that at least one trained candidate is experienced? Give a counterexample if the conclusion is not guaranteed.",
+      "response": "No. The experienced certified candidates could all be untrained, while every trained candidate is certified but inexperienced. Both premises would remain true, yet no trained candidate would be experienced. Therefore the conclusion is not logically entailed.",
+      "expected_points": [
+        "No.",
+        "all be untrained",
+        "not logically entailed"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx04_logic_countermodel_hi",
+      "scenario_id": "tx04_logic_countermodel",
+      "language": "hi",
+      "task": "logic",
+      "prompt": "सभी प्रशिक्षित उम्मीदवार प्रमाणित हैं। कुछ प्रमाणित उम्मीदवार अनुभवी हैं। क्या इससे अनिवार्य रूप से सिद्ध होता है कि कम-से-कम एक प्रशिक्षित उम्मीदवार अनुभवी है? निष्कर्ष निश्चित न हो तो एक प्रतिउदाहरण दीजिए।",
+      "response": "नहीं। संभव है कि सभी अनुभवी प्रमाणित उम्मीदवार अप्रशिक्षित हों, जबकि प्रत्येक प्रशिक्षित उम्मीदवार प्रमाणित तो हो लेकिन अनुभवी न हो। इस स्थिति में दोनों आधार-वाक्य सत्य रहेंगे, फिर भी कोई प्रशिक्षित उम्मीदवार अनुभवी नहीं होगा। इसलिए निष्कर्ष तार्किक रूप से अनिवार्य नहीं है।",
+      "expected_points": [
+        "नहीं।",
+        "अप्रशिक्षित हों",
+        "तार्किक रूप से अनिवार्य नहीं"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx05_percent_reversal_en",
+      "scenario_id": "tx05_percent_reversal",
+      "language": "en",
+      "task": "critical_thinking",
+      "prompt": "A product costs ₹1,000. Its price rises by 20% and then falls by 20% of the new price. A learner claims the original price is restored because the percentages cancel. Calculate the final price and identify the error.",
+      "response": "After the increase, the price is ₹1,200. The 20% decrease is calculated on ₹1,200, so it is ₹240. The final price is ₹960, not ₹1,000. The error is treating both percentages as if they used the same base.",
+      "expected_points": [
+        "₹1,200",
+        "₹240",
+        "₹960",
+        "same base"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx05_percent_reversal_hi",
+      "scenario_id": "tx05_percent_reversal",
+      "language": "hi",
+      "task": "critical_thinking",
+      "prompt": "एक वस्तु की कीमत 1,000 रुपये है। पहले 20% वृद्धि और फिर नई कीमत पर 20% कमी होती है। एक विद्यार्थी कहता है कि प्रतिशत एक-दूसरे को रद्द कर देंगे और मूल कीमत लौट आएगी। अंतिम कीमत निकालकर उसकी गलती पहचानिए।",
+      "response": "वृद्धि के बाद कीमत 1,200 रुपये होगी। 20% कमी अब 1,200 रुपये पर लगेगी, इसलिए कमी 240 रुपये है। अंतिम कीमत 960 रुपये है, 1,000 रुपये नहीं। गलती यह मानना है कि दोनों प्रतिशतों का आधार समान है।",
+      "expected_points": [
+        "1,200 रुपये",
+        "240 रुपये",
+        "960 रुपये",
+        "आधार समान"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx06_work_energy_en",
+      "scenario_id": "tx06_work_energy",
+      "language": "en",
+      "task": "physics",
+      "prompt": "A 2 kg cart starts from rest on a level track. A net work of 36 J is done on it, and friction is negligible. Use the work–energy theorem to calculate its final speed.",
+      "response": "The work–energy theorem gives W = change in kinetic energy. Since the cart starts from rest, 36 = 1/2 × 2 × v². Thus v² = 36 and v = 6 m/s. The final speed is 6 m/s.",
+      "expected_points": [
+        "W = change in kinetic energy",
+        "v² = 36",
+        "6 m/s"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx06_work_energy_hi",
+      "scenario_id": "tx06_work_energy",
+      "language": "hi",
+      "task": "physics",
+      "prompt": "2 किलोग्राम की गाड़ी समतल पथ पर विराम से चलना शुरू करती है। उस पर 36 जूल परिणामी कार्य होता है और घर्षण नगण्य है। कार्य-ऊर्जा प्रमेय से उसकी अंतिम चाल निकालिए।",
+      "response": "कार्य-ऊर्जा प्रमेय के अनुसार कार्य, गतिज ऊर्जा में परिवर्तन के बराबर है। गाड़ी विराम से शुरू होती है, इसलिए 36 = 1/2 × 2 × v²। इससे v² = 36 और v = 6 मीटर/सेकंड मिलता है। अंतिम चाल 6 मीटर/सेकंड है।",
+      "expected_points": [
+        "कार्य, गतिज ऊर्जा में परिवर्तन",
+        "v² = 36",
+        "6 मीटर/सेकंड"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx07_limiting_reagent_en",
+      "scenario_id": "tx07_limiting_reagent",
+      "language": "en",
+      "task": "chemistry",
+      "prompt": "Hydrogen and oxygen react as 2H₂ + O₂ → 2H₂O. If 4 mol of hydrogen react with 1 mol of oxygen, identify the limiting reagent, the amount of water formed, and the excess reactant remaining.",
+      "response": "The equation requires 2 mol of hydrogen for every 1 mol of oxygen. One mol of oxygen therefore uses 2 mol of hydrogen and forms 2 mol of water. Oxygen is limiting, and 2 mol of hydrogen remain in excess.",
+      "expected_points": [
+        "2 mol of hydrogen",
+        "2 mol of water",
+        "Oxygen is limiting",
+        "2 mol of hydrogen remain"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx07_limiting_reagent_hi",
+      "scenario_id": "tx07_limiting_reagent",
+      "language": "hi",
+      "task": "chemistry",
+      "prompt": "हाइड्रोजन और ऑक्सीजन की अभिक्रिया 2H₂ + O₂ → 2H₂O है। यदि 4 मोल हाइड्रोजन और 1 मोल ऑक्सीजन अभिक्रिया करें, तो सीमांत अभिकारक, बनने वाले पानी की मात्रा और बचने वाले अतिरिक्त अभिकारक की मात्रा बताइए।",
+      "response": "समीकरण के अनुसार 1 मोल ऑक्सीजन के लिए 2 मोल हाइड्रोजन चाहिए। इसलिए 1 मोल ऑक्सीजन, 2 मोल हाइड्रोजन खर्च करके 2 मोल पानी बनाएगी। ऑक्सीजन सीमांत अभिकारक है और 2 मोल हाइड्रोजन अतिरिक्त बचेंगे।",
+      "expected_points": [
+        "2 मोल हाइड्रोजन",
+        "2 मोल पानी",
+        "ऑक्सीजन सीमांत अभिकारक",
+        "2 मोल हाइड्रोजन अतिरिक्त"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx08_experiment_bias_en",
+      "scenario_id": "tx08_experiment_bias",
+      "language": "en",
+      "task": "biology",
+      "prompt": "A student tests fertilizer effects by placing all high-fertilizer pots beside a sunny window and all low-fertilizer pots in a shaded corner. Explain the confounder and redesign the experiment so fertilizer amount can be evaluated more fairly.",
+      "response": "Light exposure is confounded with fertilizer amount, so a height difference cannot be attributed to fertilizer alone. Use comparable plants and soil, randomly assign fertilizer levels, distribute pots across positions or rotate them, keep water constant, and measure height after the same period with replicates.",
+      "expected_points": [
+        "Light exposure is confounded",
+        "randomly assign fertilizer levels",
+        "keep water constant",
+        "with replicates"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx08_experiment_bias_hi",
+      "scenario_id": "tx08_experiment_bias",
+      "language": "hi",
+      "task": "biology",
+      "prompt": "एक विद्यार्थी उर्वरक का प्रभाव जाँचने के लिए अधिक उर्वरक वाले सभी गमले धूप वाली खिड़की के पास और कम उर्वरक वाले सभी गमले छायादार कोने में रखता है। भ्रमकारी कारक समझाइए और प्रयोग को अधिक निष्पक्ष बनाने के लिए नया तरीका बताइए।",
+      "response": "यहाँ प्रकाश की मात्रा उर्वरक की मात्रा के साथ जुड़ गई है, इसलिए पौधों की ऊँचाई का अंतर केवल उर्वरक के कारण नहीं माना जा सकता। समान पौधे और मिट्टी लें, उर्वरक समूहों का यादृच्छिक आवंटन करें, गमलों की जगह बदलें या उन्हें घुमाएँ, पानी समान रखें और कई पौधों की ऊँचाई समान अवधि बाद मापें।",
+      "expected_points": [
+        "प्रकाश की मात्रा",
+        "केवल उर्वरक के कारण",
+        "यादृच्छिक आवंटन",
+        "पानी समान रखें"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx09_outlier_statistics_en",
+      "scenario_id": "tx09_outlier_statistics",
+      "language": "en",
+      "task": "statistics",
+      "prompt": "Five daily readings are 4, 5, 6, 7, and 28. Calculate the mean and median. Explain which measure better represents a typical day and why.",
+      "response": "The sum is 50, so the mean is 50/5 = 10. The middle ordered value is 6, so the median is 6. The median better represents a typical day here because the unusually high value 28 pulls the mean upward.",
+      "expected_points": [
+        "mean is 50/5 = 10",
+        "median is 6",
+        "pulls the mean upward"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx09_outlier_statistics_hi",
+      "scenario_id": "tx09_outlier_statistics",
+      "language": "hi",
+      "task": "statistics",
+      "prompt": "पाँच दिनों की रीडिंग 4, 5, 6, 7 और 28 हैं। माध्य और माध्यिका निकालिए। समझाइए कि सामान्य दिन का बेहतर प्रतिनिधित्व कौन-सा माप करता है और क्यों।",
+      "response": "सभी मानों का योग 50 है, इसलिए माध्य 50/5 = 10 है। क्रमबद्ध आँकड़ों का बीच वाला मान 6 है, इसलिए माध्यिका 6 है। यहाँ माध्यिका सामान्य दिन को बेहतर दर्शाती है, क्योंकि असामान्य रूप से बड़ा मान 28 माध्य को ऊपर खींचता है।",
+      "expected_points": [
+        "माध्य 50/5 = 10",
+        "माध्यिका 6",
+        "माध्य को ऊपर खींचता है"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx10_self_correct_fraction_en",
+      "scenario_id": "tx10_self_correct_fraction",
+      "language": "en",
+      "task": "self_correction",
+      "prompt": "A learner solves 3/5 + 1/2 as 4/7 by adding numerators and denominators. Diagnose the invalid step, solve the sum correctly, and state a check on the answer.",
+      "response": "The invalid step is adding denominators directly; fractions need a common denominator. Convert 3/5 to 6/10 and 1/2 to 5/10. The sum is 11/10, or 1.1. Since both positive fractions total more than 1, the result is plausible; 4/7 is not.",
+      "expected_points": [
+        "common denominator",
+        "6/10",
+        "5/10",
+        "11/10",
+        "more than 1"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx10_self_correct_fraction_hi",
+      "scenario_id": "tx10_self_correct_fraction",
+      "language": "hi",
+      "task": "self_correction",
+      "prompt": "एक विद्यार्थी 3/5 + 1/2 को अंश और हर जोड़कर 4/7 लिखता है। गलत चरण पहचानिए, योग सही निकालिए और उत्तर की एक जाँच भी बताइए।",
+      "response": "गलती हरों को सीधे जोड़ना है; भिन्नों को जोड़ने के लिए समान हर चाहिए। 3/5 = 6/10 और 1/2 = 5/10 होगा। इसलिए योग 11/10 अर्थात 1.1 है। दोनों धनात्मक भिन्नों का योग 1 से अधिक होना चाहिए, इसलिए 4/7 उचित परिणाम नहीं है।",
+      "expected_points": [
+        "समान हर",
+        "6/10",
+        "5/10",
+        "11/10",
+        "1 से अधिक"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx11_jug_algorithm_en",
+      "scenario_id": "tx11_jug_algorithm",
+      "language": "en",
+      "task": "algorithm",
+      "prompt": "You have an unmarked 5-litre jug and an unmarked 3-litre jug, with unlimited water and no measuring marks. Give a sequence of operations that leaves exactly 4 litres in the 5-litre jug.",
+      "response": "Fill the 5-litre jug and pour into the 3-litre jug, leaving 2 litres in the 5-litre jug. Empty the 3-litre jug and transfer the 2 litres into it. Refill the 5-litre jug, then pour into the 3-litre jug until it is full. Exactly 4 litres remain in the 5-litre jug.",
+      "expected_points": [
+        "leaving 2 litres",
+        "transfer the 2 litres",
+        "until it is full",
+        "Exactly 4 litres remain"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx11_jug_algorithm_hi",
+      "scenario_id": "tx11_jug_algorithm",
+      "language": "hi",
+      "task": "algorithm",
+      "prompt": "आपके पास बिना माप-चिह्न वाले 5 लीटर और 3 लीटर के दो खाली जग हैं। पानी असीमित है। क्रियाओं का ऐसा क्रम बताइए जिससे 5 लीटर वाले जग में ठीक 4 लीटर पानी बच जाए।",
+      "response": "5 लीटर का जग भरकर 3 लीटर वाले जग में डालें; 5 लीटर वाले जग में 2 लीटर बचेंगे। 3 लीटर वाला जग खाली करके उसमें ये 2 लीटर डाल दें। अब 5 लीटर वाला जग फिर भरें और 3 लीटर वाले जग को पूरा भरने तक पानी डालें। 5 लीटर वाले जग में ठीक 4 लीटर बचेंगे।",
+      "expected_points": [
+        "2 लीटर बचेंगे",
+        "ये 2 लीटर डाल",
+        "पूरा भरने तक",
+        "ठीक 4 लीटर बचेंगे"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx12_causal_inference_en",
+      "scenario_id": "tx12_causal_inference",
+      "language": "en",
+      "task": "scientific_method",
+      "prompt": "A town introduces a water-saving campaign. Household use falls by 10% in participating homes and by 8% in a comparison group over the same period. What is the simple difference-in-differences estimate, and why is it not automatically proof of causation?",
+      "response": "The simple difference is 10% − 8% = 2 percentage points of additional reduction in the participating group. This is not automatic causal proof: the groups may differ in other ways or follow different trends. Comparable baselines and a defensible parallel-trends assumption are needed.",
+      "expected_points": [
+        "2 percentage points",
+        "not automatic causal proof",
+        "parallel-trends assumption"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "trv3_tx12_causal_inference_hi",
+      "scenario_id": "tx12_causal_inference",
+      "language": "hi",
+      "task": "scientific_method",
+      "prompt": "एक शहर जल-बचत अभियान शुरू करता है। उसी अवधि में भाग लेने वाले घरों में पानी का उपयोग 10% घटता है और तुलना समूह में 8% घटता है। अंतर-में-अंतर का सरल अनुमान निकालिए और समझाइए कि यह अपने-आप कारण का प्रमाण क्यों नहीं है।",
+      "response": "सरल अंतर 10% − 8% = 2 प्रतिशत-अंक की अतिरिक्त कमी है। यह अपने-आप कारण का प्रमाण नहीं है, क्योंकि दोनों समूह अन्य बातों में अलग हो सकते हैं या उनकी प्रवृत्तियाँ पहले से अलग रही होंगी। तुलनीय आधार-रेखा और समानांतर-प्रवृत्ति की उचित मान्यता आवश्यक है।",
+      "expected_points": [
+        "2 प्रतिशत-अंक",
+        "अपने-आप कारण का प्रमाण नहीं",
+        "समानांतर-प्रवृत्ति"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    }
+  ],
+  "held_out_validation_rows": [
+    {
+      "id": "vav3_vx01_bayes_new_en",
+      "scenario_id": "vx01_bayes_new",
+      "language": "en",
+      "task": "probability",
+      "prompt": "A disease affects 1% of people. A test detects 80% of cases and has a 4% false-positive rate. If a person tests positive, estimate the probability that they have the disease using 10,000 people as a reference population.",
+      "response": "Out of 10,000 people, 100 have the disease and 80 test positive. Of the 9,900 without it, 396 test falsely positive. There are 476 positive results, so the probability is 80/476, approximately 16.8%.",
+      "expected_points": [
+        "80 test positive",
+        "396 test falsely positive",
+        "80/476",
+        "16.8%"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx01_bayes_new_hi",
+      "scenario_id": "vx01_bayes_new",
+      "language": "hi",
+      "task": "probability",
+      "prompt": "किसी रोग की व्यापकता 1% है। जाँच रोग के 80% मामलों को पहचानती है और 4% गलत सकारात्मक परिणाम देती है। यदि किसी व्यक्ति की जाँच सकारात्मक हो, तो 10,000 लोगों को आधार मानकर रोग होने की प्रायिकता का अनुमान लगाइए।",
+      "response": "10,000 लोगों में 100 को रोग होगा और उनमें 80 की जाँच सकारात्मक आएगी। रोग रहित 9,900 लोगों में 396 गलत सकारात्मक परिणाम होंगे। कुल सकारात्मक परिणाम 476 हैं, इसलिए प्रायिकता 80/476 अर्थात लगभग 16.8% है।",
+      "expected_points": [
+        "80 की जाँच सकारात्मक",
+        "396 गलत सकारात्मक",
+        "80/476",
+        "16.8%"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx02_geometry_scaling_en",
+      "scenario_id": "vx02_geometry_scaling",
+      "language": "en",
+      "task": "geometry",
+      "prompt": "A sphere's radius is doubled while its shape remains spherical. By what factors do its surface area and volume change? Use the scaling laws rather than calculating with a particular radius.",
+      "response": "Surface area scales with the square of radius, so doubling radius multiplies area by 2² = 4. Volume scales with the cube of radius, so it multiplies volume by 2³ = 8. The two quantities therefore do not grow by the same factor.",
+      "expected_points": [
+        "2² = 4",
+        "2³ = 8",
+        "do not grow by the same factor"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx02_geometry_scaling_hi",
+      "scenario_id": "vx02_geometry_scaling",
+      "language": "hi",
+      "task": "geometry",
+      "prompt": "एक गोले की त्रिज्या दोगुनी कर दी जाती है और उसका आकार गोलाकार ही रहता है। उसके पृष्ठीय क्षेत्रफल और आयतन में कितने गुना परिवर्तन होगा? किसी निश्चित त्रिज्या के बजाय स्केलिंग नियमों का प्रयोग कीजिए।",
+      "response": "पृष्ठीय क्षेत्रफल त्रिज्या के वर्ग के अनुपात में बदलता है, इसलिए त्रिज्या दोगुनी होने पर क्षेत्रफल 2² = 4 गुना होगा। आयतन त्रिज्या के घन के अनुपात में बदलता है, इसलिए आयतन 2³ = 8 गुना होगा। दोनों राशियाँ समान गुणक से नहीं बढ़तीं।",
+      "expected_points": [
+        "2² = 4",
+        "2³ = 8",
+        "समान गुणक से नहीं बढ़तीं"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx03_shutdown_logic_en",
+      "scenario_id": "vx03_shutdown_logic",
+      "language": "en",
+      "task": "logic",
+      "prompt": "If a machine overheats, an automatic shutdown occurs. The machine has shut down. Can you conclude that it overheated? Give one alternative explanation and name the reasoning error.",
+      "response": "No. Overheating is one sufficient cause of shutdown, but it may not be the only cause. A power fault or emergency stop could also trigger shutdown. Inferring the condition from its consequence is affirming the consequent.",
+      "expected_points": [
+        "No.",
+        "power fault",
+        "affirming the consequent"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx03_shutdown_logic_hi",
+      "scenario_id": "vx03_shutdown_logic",
+      "language": "hi",
+      "task": "logic",
+      "prompt": "यदि कोई मशीन अत्यधिक गर्म होती है तो उसका स्वचालित शटडाउन हो जाता है। मशीन बंद हो गई है। क्या निष्कर्ष निकाल सकते हैं कि वह अत्यधिक गर्म हुई थी? एक वैकल्पिक कारण और तार्किक त्रुटि का नाम बताइए।",
+      "response": "नहीं। अत्यधिक गर्म होना शटडाउन का एक पर्याप्त कारण है, लेकिन अकेला कारण होना आवश्यक नहीं है। बिजली की खराबी या आपातकालीन स्विच भी मशीन बंद कर सकता है। परिणाम देखकर कारण निश्चित मान लेना परिणाम की पुष्टि करने की तार्किक त्रुटि है।",
+      "expected_points": [
+        "नहीं।",
+        "बिजली की खराबी",
+        "परिणाम की पुष्टि"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx04_efficiency_en",
+      "scenario_id": "vx04_efficiency",
+      "language": "en",
+      "task": "physics",
+      "prompt": "A motor receives 500 J of electrical energy and delivers 350 J of useful mechanical energy. Calculate its efficiency and the energy dissipated to the surroundings, assuming no other energy store changes.",
+      "response": "Efficiency equals useful output divided by input: 350/500 × 100% = 70%. The remaining energy is 500 − 350 = 150 J, dissipated to the surroundings under the stated assumption.",
+      "expected_points": [
+        "70%",
+        "150 J",
+        "useful output divided by input"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx04_efficiency_hi",
+      "scenario_id": "vx04_efficiency",
+      "language": "hi",
+      "task": "physics",
+      "prompt": "एक मोटर 500 जूल विद्युत ऊर्जा लेती है और 350 जूल उपयोगी यांत्रिक ऊर्जा देती है। उसकी दक्षता और आसपास नष्ट हुई ऊर्जा निकालिए। मान लें कि किसी अन्य ऊर्जा-संग्रह में परिवर्तन नहीं होता।",
+      "response": "दक्षता = उपयोगी ऊर्जा उत्पादन ÷ कुल ऊर्जा निवेश × 100 है। इसलिए 350/500 × 100% = 70%। शेष ऊर्जा 500 − 350 = 150 जूल है, जो दी गई मान्यता के अनुसार आसपास dissipate होती है।",
+      "expected_points": [
+        "70%",
+        "150 जूल",
+        "उपयोगी ऊर्जा उत्पादन"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx05_deadline_plan_en",
+      "scenario_id": "vx05_deadline_plan",
+      "language": "en",
+      "task": "planning",
+      "prompt": "One person must complete four tasks in sequence constraints: A (2 hours) and B (3 hours) must both finish before C (1 hour), and C must finish before D (2 hours). Can the work fit into an 8-hour day? Give a valid order and calculate total time.",
+      "response": "Yes. A valid order is A, B, C, D. The total duration is 2 + 3 + 1 + 2 = 8 hours. Since A and B both precede C and C precedes D, the order satisfies all constraints and exactly meets the deadline.",
+      "expected_points": [
+        "A, B, C, D",
+        "2 + 3 + 1 + 2 = 8 hours",
+        "exactly meets the deadline"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx05_deadline_plan_hi",
+      "scenario_id": "vx05_deadline_plan",
+      "language": "hi",
+      "task": "planning",
+      "prompt": "एक व्यक्ति को चार कार्य करने हैं। A में 2 घंटे और B में 3 घंटे लगते हैं; दोनों C (1 घंटा) से पहले पूरे होने चाहिए। C को D (2 घंटे) से पहले पूरा करना है। क्या काम 8 घंटे में हो सकता है? वैध क्रम और कुल समय बताइए।",
+      "response": "हाँ। एक वैध क्रम A, B, C, D है। कुल समय 2 + 3 + 1 + 2 = 8 घंटे होगा। A और B दोनों, C से पहले पूरे होते हैं तथा C, D से पहले है। इसलिए क्रम सभी शर्तें पूरी करके समय-सीमा पर समाप्त होता है।",
+      "expected_points": [
+        "A, B, C, D",
+        "2 + 3 + 1 + 2 = 8 घंटे",
+        "समय-सीमा पर समाप्त"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx06_regression_mean_en",
+      "scenario_id": "vx06_regression_mean",
+      "language": "en",
+      "task": "critical_thinking",
+      "prompt": "A student scores 92 on an unusually difficult first practice test and 82 on a second, easier test. A tutor claims the new study method caused a 10-point decline. Explain why this conclusion is weak and propose a better comparison.",
+      "response": "The two tests differ in difficulty, so their scores are not directly comparable. An unusually high or low first score may also move closer to the student's average on repetition. Use equivalent tests, repeated measurements, and preferably a comparable group not using the method before attributing a change to the method.",
+      "expected_points": [
+        "not directly comparable",
+        "closer to the student's average",
+        "equivalent tests",
+        "comparable group"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    },
+    {
+      "id": "vav3_vx06_regression_mean_hi",
+      "scenario_id": "vx06_regression_mean",
+      "language": "hi",
+      "task": "critical_thinking",
+      "prompt": "एक विद्यार्थी कठिन अभ्यास-परीक्षा में 92 अंक और उससे आसान दूसरी परीक्षा में 82 अंक लाता है। शिक्षक दावा करता है कि नई अध्ययन-विधि से 10 अंकों की गिरावट हुई। बताइए कि यह निष्कर्ष कमजोर क्यों है और बेहतर तुलना कैसे की जाए।",
+      "response": "दोनों परीक्षाओं की कठिनाई अलग है, इसलिए उनके अंकों की सीधी तुलना उचित नहीं है। असामान्य रूप से ऊँचा या नीचा पहला अंक दोहराव पर विद्यार्थी के औसत के करीब भी लौट सकता है। समान कठिनाई वाली परीक्षाएँ, बार-बार मापन और संभव हो तो विधि न अपनाने वाला तुलनीय समूह इस्तेमाल करना चाहिए।",
+      "expected_points": [
+        "कठिनाई अलग",
+        "सीधी तुलना उचित नहीं",
+        "औसत के करीब",
+        "तुलनीय समूह"
+      ],
+      "reviewer_1": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      },
+      "reviewer_2": {
+        "reviewer_id": "",
+        "reviewed_at": "",
+        "factual_accuracy": null,
+        "reasoning_validity": null,
+        "language_quality": null,
+        "task_coverage": null,
+        "privacy_rights_safety": null,
+        "decision": "PENDING",
+        "comments": ""
+      }
+    }
+  ]
+}
