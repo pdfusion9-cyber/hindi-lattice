@@ -106,6 +106,10 @@ class ReviewWorkbookValidatorTests(unittest.TestCase):
         self.assertFalse(report["human_independence_authenticated_by_script"])
         self.assertFalse(report["commercial_training_allowed_in_rights_ledger"])
         self.assertFalse(report["public_redistribution_allowed_in_rights_ledger"])
+        self.assertTrue(report["commercial_training_yes_declared_for_all_rows"])
+        self.assertFalse(report["public_redistribution_yes_declared_for_all_rows"])
+        self.assertFalse(report["commercial_training_authorized_by_governance"])
+        self.assertFalse(report["public_redistribution_authorized_by_governance"])
 
     def test_incomplete_scores_fail_closed(self):
         report = self.run_validation(incomplete=True)
