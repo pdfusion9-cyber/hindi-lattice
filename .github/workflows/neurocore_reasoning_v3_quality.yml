@@ -1,0 +1,43 @@
+name: NeuroCore reasoning SFT candidate v3 quality gates
+
+on:
+  push:
+    branches: [feat/neurocore-commercial-readiness-audit-20261218]
+    paths:
+      - 'models/neurocore_edge/reasoning_sft_candidate_v3/**'
+      - 'models/neurocore_edge/validate_reasoning_dataset.py'
+      - 'models/neurocore_edge/test_validate_reasoning_dataset_v3.py'
+      - '.github/workflows/neurocore_reasoning_v3_quality.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  v3-candidate-quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-commercial-readiness-audit-20261218
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compile validator and v3 tests
+        working-directory: models/neurocore_edge
+        run: python -m py_compile validate_reasoning_dataset.py test_validate_reasoning_dataset_v3.py
+      - name: Run v3 dataset and review gate tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_validate_reasoning_dataset_v3.py
+      - name: Validate dataset and emit hashes without model loading or training
+        working-directory: models/neurocore_edge
+        run: |
+          python validate_reasoning_dataset.py --data-dir reasoning_sft_candidate_v3 --output /tmp/neurocore_reasoning_v3_quality_report.json
+      - name: Upload static validation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-reasoning-v3-static-quality-report
+          path: /tmp/neurocore_reasoning_v3_quality_report.json
+          if-no-files-found: error
+          retention-days: 30
