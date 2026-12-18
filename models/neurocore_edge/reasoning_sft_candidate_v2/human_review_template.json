@@ -19,7 +19,12 @@
       "task_coverage",
       "privacy_rights_safety"
     ],
-    "approval_rule": "Every row must be reviewed by two independent reviewers. Any 0 or unresolved disagreement requires adjudication. Training approval must record reviewer identities, dates, approval ID, and exact train/validation/tokenizer hashes."
+    "approval_rule": "Every row must be reviewed by two independent reviewers. Any 0 or unresolved disagreement requires adjudication. Training approval must record reviewer identities, dates, approval ID, and exact train/validation/tokenizer hashes.",
+    "reviewer_identity_fields": [
+      "reviewer_id",
+      "reviewed_at"
+    ],
+    "independence_note": "Use a stable identifier for each human reviewer; the same two different people must independently score every row before any approval."
   },
   "hashes": {
     "train_sha256": "324bbf7182d587ad7c47a7d09c47da80fe0faea62e004db597b13eb481b4ae45",
@@ -55,7 +60,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -64,7 +71,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -86,7 +95,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -95,7 +106,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -116,7 +129,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -125,7 +140,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -146,7 +163,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -155,7 +174,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -177,7 +198,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -186,7 +209,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -208,7 +233,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -217,7 +244,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -239,7 +268,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -248,7 +279,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -270,7 +303,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -279,7 +314,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -301,7 +338,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -310,7 +349,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -332,7 +373,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -341,7 +384,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -363,7 +408,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -372,7 +419,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -394,7 +443,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -403,7 +454,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -425,7 +478,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -434,7 +489,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -456,7 +513,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -465,7 +524,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -487,7 +548,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -496,7 +559,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -518,7 +583,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -527,7 +594,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -548,7 +617,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -557,7 +628,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -578,7 +651,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -587,7 +662,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -609,7 +686,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -618,7 +697,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -640,7 +721,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -649,7 +732,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -671,7 +756,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -680,7 +767,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -702,7 +791,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -711,7 +802,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -733,7 +826,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -742,7 +837,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -764,7 +861,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -773,7 +872,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -795,7 +896,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -804,7 +907,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -826,7 +931,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -835,7 +942,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -857,7 +966,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -866,7 +977,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -888,7 +1001,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -897,7 +1012,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -919,7 +1036,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -928,7 +1047,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -950,7 +1071,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -959,7 +1082,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -981,7 +1106,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -990,7 +1117,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1012,7 +1141,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1021,7 +1152,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1043,7 +1176,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1052,7 +1187,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1074,7 +1211,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1083,7 +1222,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1105,7 +1246,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1114,7 +1257,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1136,7 +1281,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1145,7 +1292,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1169,7 +1318,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1178,7 +1329,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1202,7 +1355,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1211,7 +1366,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1234,7 +1391,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1243,7 +1402,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1266,7 +1427,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1275,7 +1438,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     }
   ],
@@ -1299,7 +1464,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1308,7 +1475,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1330,7 +1499,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1339,7 +1510,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1361,7 +1534,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1370,7 +1545,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1392,7 +1569,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1401,7 +1580,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1424,7 +1605,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1433,7 +1616,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1456,7 +1641,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1465,7 +1652,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1487,7 +1676,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1496,7 +1687,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1518,7 +1711,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1527,7 +1722,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1549,7 +1746,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1558,7 +1757,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1580,7 +1781,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1589,7 +1792,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1610,7 +1815,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1619,7 +1826,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1640,7 +1849,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1649,7 +1860,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1673,7 +1886,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1682,7 +1897,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1706,7 +1923,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1715,7 +1934,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1738,7 +1959,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1747,7 +1970,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1770,7 +1995,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1779,7 +2006,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1800,7 +2029,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1809,7 +2040,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1830,7 +2063,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1839,7 +2074,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1860,7 +2097,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1869,7 +2108,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     },
     {
@@ -1890,7 +2131,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       },
       "reviewer_2": {
         "factual_accuracy": null,
@@ -1899,7 +2142,9 @@
         "task_coverage": null,
         "privacy_rights_safety": null,
         "decision": "PENDING",
-        "comments": ""
+        "comments": "",
+        "reviewer_id": "",
+        "reviewed_at": ""
       }
     }
   ],
