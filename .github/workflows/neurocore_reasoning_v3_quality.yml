@@ -7,6 +7,7 @@ on:
       - 'models/neurocore_edge/reasoning_sft_candidate_v3/**'
       - 'models/neurocore_edge/validate_reasoning_dataset.py'
       - 'models/neurocore_edge/test_validate_reasoning_dataset_v3.py'
+      - 'models/neurocore_edge/test_frozen_reasoning_v3_hashes.py'
       - '.github/workflows/neurocore_reasoning_v3_quality.yml'
   workflow_dispatch:
 
@@ -24,12 +25,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Compile validator and v3 tests
+      - name: Compile validators and tests
         working-directory: models/neurocore_edge
-        run: python -m py_compile validate_reasoning_dataset.py test_validate_reasoning_dataset_v3.py
-      - name: Run v3 dataset and review gate tests
+        run: python -m py_compile validate_reasoning_dataset.py test_validate_reasoning_dataset_v3.py test_frozen_reasoning_v3_hashes.py
+      - name: Run structural and frozen-hash tests
         working-directory: models/neurocore_edge
-        run: python -m unittest -v test_validate_reasoning_dataset_v3.py
+        run: |
+          python -m unittest -v test_validate_reasoning_dataset_v3.py
+          python -m unittest -v test_frozen_reasoning_v3_hashes.py
       - name: Validate dataset and emit hashes without model loading or training
         working-directory: models/neurocore_edge
         run: |
