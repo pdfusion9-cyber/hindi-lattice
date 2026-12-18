@@ -315,12 +315,14 @@ def validate_review_workbook(workbook_path: Path, data_dir: Path) -> dict[str, A
         for row_id in sorted(expected_ids.difference(rights_seen)):
             _error(errors, "RIGHTS_ROW_MISSING", row_id, "No rights provenance record exists for this row.")
 
-        # Keep rights decisions distinct: complete evidence does not imply a grant.
-        commercial_yes = all(
+        # These are reviewer-entered declarations, not model-training or release
+        # authorization. Preserve them as evidence fields only; governance approval
+        # remains a separate, explicit decision outside this validator.
+        commercial_yes_declared = all(
             _text(rights_by_id.get(row_id, {}).get("Commercial training allowed? (YES/NO/UNVERIFIED)")).upper() == "YES"
             for row_id in expected_ids if row_id in rights_by_id
         ) and expected_ids.issubset(rights_seen)
-        redistribution_yes = all(
+        redistribution_yes_declared = all(
             _text(rights_by_id.get(row_id, {}).get("Redistribution allowed? (YES/NO/UNVERIFIED)")).upper() == "YES"
             for row_id in expected_ids if row_id in rights_by_id
         ) and expected_ids.issubset(rights_seen)
@@ -330,8 +332,8 @@ def validate_review_workbook(workbook_path: Path, data_dir: Path) -> dict[str, A
 
     return _report(
         errors, actual_hashes, len(train_rows), len(validation_rows),
-        commercial_training_allowed=commercial_yes if "commercial_yes" in locals() else False,
-        redistribution_allowed=redistribution_yes if "redistribution_yes" in locals() else False,
+        commercial_training_yes_declared=commercial_yes_declared if "commercial_yes_declared" in locals() else False,
+        redistribution_yes_declared=redistribution_yes_declared if "redistribution_yes_declared" in locals() else False,
     )
 
 
@@ -340,8 +342,8 @@ def _report(
     hashes: dict[str, str],
     train_count: int,
     validation_count: int,
-    commercial_training_allowed: bool = False,
-    redistribution_allowed: bool = False,
+    commercial_training_yes_declared: bool = False,
+    redistribution_yes_declared: bool = False,
 ) -> dict[str, Any]:
     blocking_codes = {item["code"] for item in errors}
     review_blockers = {
@@ -368,8 +370,15 @@ def _report(
         "dataset_id": "neurocore_advanced_reasoning_candidate_v3",
         "review_gate_passed": review_gate_passed,
         "rights_evidence_complete": rights_evidence_complete,
-        "commercial_training_allowed_in_rights_ledger": commercial_training_allowed,
-        "public_redistribution_allowed_in_rights_ledger": redistribution_allowed,
+        # Keep legacy "allowed" fields false: a workbook declaration is not
+        # governance authorization. The *_yes_declared fields expose the ledger
+        # contents without granting permission to train or redistribute.
+        "commercial_training_allowed_in_rights_ledger": False,
+        "public_redistribution_allowed_in_rights_ledger": False,
+        "commercial_training_yes_declared_for_all_rows": commercial_training_yes_declared,
+        "public_redistribution_yes_declared_for_all_rows": redistribution_yes_declared,
+        "commercial_training_authorized_by_governance": False,
+        "public_redistribution_authorized_by_governance": False,
         "recommendation": (
             "READY_FOR_MANUAL_GOVERNANCE_REVIEW"
             if ready_for_governance
