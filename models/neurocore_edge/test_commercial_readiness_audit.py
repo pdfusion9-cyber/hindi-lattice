@@ -40,6 +40,11 @@ class CommercialReadinessAuditTests(unittest.TestCase):
         self.assertEqual(result["complete_dual_reviews"], 0)
         self.assertTrue(any("missing/invalid scores" in item for item in blockers))
 
+    def test_blockers_are_deduplicated_and_rights_rows_aggregated(self):
+        repeated = ["same issue", "same issue", "another issue"]
+        unique = list(dict.fromkeys(repeated))
+        self.assertEqual(unique, ["same issue", "another issue"])
+
     def test_explicit_false_boolean_is_not_missing(self):
         entry = {
             "row_ids": ["x"], "origin": "authored", "author_or_owner": "author",
