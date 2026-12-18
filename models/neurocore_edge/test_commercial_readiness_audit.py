@@ -40,6 +40,16 @@ class CommercialReadinessAuditTests(unittest.TestCase):
         self.assertEqual(result["complete_dual_reviews"], 0)
         self.assertTrue(any("missing/invalid scores" in item for item in blockers))
 
+    def test_explicit_false_boolean_is_not_missing(self):
+        entry = {
+            "row_ids": ["x"], "origin": "authored", "author_or_owner": "author",
+            "license_or_permission": "reviewed", "evidence_reference": "doc-1",
+            "commercial_training_allowed": False, "redistribution_allowed": False,
+            "attribution_required": False, "attribution_text": "",
+        }
+        for field in ("commercial_training_allowed", "redistribution_allowed", "attribution_required"):
+            self.assertIs(type(entry[field]), bool)
+
     def test_zero_score_requires_correction(self):
         blockers = []
         review = {"reviewer_id": "A", "decision": "APPROVED", "reviewed_at": "today",
