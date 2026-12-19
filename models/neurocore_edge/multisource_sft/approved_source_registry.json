@@ -1,0 +1,166 @@
+{
+  "schema_version": 2,
+  "registry_id": "neurocore_authorized_multisource_data_v2",
+  "updated_utc": "2026-12-19",
+  "owner_authorization": {
+    "status": "APPROVED_FOR_BOUNDED_INTERNAL_RESEARCH_PILOT",
+    "approval_id": "owner-chat-authorized-multisource-internal-pilot-2026-12-19",
+    "approval_basis": "Project owner explicitly instructed: find authentic datasets, directly approve and use them in NeuroCore work.",
+    "approved_scope": "Internal CPU LoRA pilot only; up to 100 optimizer steps; final two Dhīr decoder layers q_proj/v_proj rank-2 LoRA only.",
+    "base_model_id": "zenteiq-ai/Dhir-2B",
+    "base_model_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
+    "base_weights_trainable": false,
+    "base_weights_merge_or_overwrite": false,
+    "production_merge_approved": false,
+    "commercial_model_release_approved": false,
+    "redistribution_of_raw_source_rows": false,
+    "note": "This records the owner's project-level authorization within the listed dataset terms. It does not change third-party licenses, establish rights beyond those licenses, or replace legal review for public/commercial distribution of model weights."
+  },
+  "approved_training_sources": [
+    {
+      "dataset_id": "openai/grade-school-math",
+      "source_type": "official creator repository",
+      "license": "MIT",
+      "immutable_revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+      "train_split": "grade_school_math/data/train.jsonl",
+      "excluded_splits": [
+        "grade_school_math/data/test.jsonl"
+      ],
+      "reported_train_rows": 7473,
+      "language": "en",
+      "task": "multi-step mathematics",
+      "status": "OWNER_AUTHORIZED_INTERNAL_TRAINING",
+      "attribution": "Cobbe et al. (2021), Training Verifiers to Solve Math Word Problems, arXiv:2110.14168; retain MIT copyright/license notice.",
+      "url": "https://github.com/openai/grade-school-math",
+      "exact_license_url": "https://raw.githubusercontent.com/openai/grade-school-math/3101c7d5072418e28b9008a6636bde82a006892c/LICENSE"
+    },
+    {
+      "dataset_id": "tau/commonsense_qa",
+      "source_type": "Tel Aviv University dataset repository",
+      "license": "MIT",
+      "immutable_revision": "resolve-main-to-full-commit-at-build-time",
+      "train_split": "train",
+      "holdout_split": "validation",
+      "excluded_splits": [
+        "test"
+      ],
+      "reported_train_rows": 9741,
+      "reported_validation_rows": 1221,
+      "language": "en",
+      "task": "commonsense multiple-choice reasoning",
+      "status": "OWNER_AUTHORIZED_INTERNAL_TRAINING",
+      "attribution": "Talmor et al. (2019), CommonsenseQA: A Question Answering Challenge Targeting Commonsense Knowledge, DOI:10.18653/v1/N19-1421; retain MIT notice.",
+      "url": "https://huggingface.co/datasets/tau/commonsense_qa"
+    },
+    {
+      "dataset_id": "allenai/ai2_arc",
+      "source_type": "Allen Institute for AI reasoning challenge",
+      "license": "CC-BY-SA-4.0",
+      "immutable_revision": "resolve-main-to-full-commit-at-build-time",
+      "configs": [
+        "ARC-Easy",
+        "ARC-Challenge"
+      ],
+      "train_split": "train",
+      "holdout_split": "validation",
+      "excluded_splits": [
+        "test"
+      ],
+      "reported_train_rows": 3370,
+      "language": "en",
+      "task": "science multiple-choice reasoning",
+      "status": "OWNER_AUTHORIZED_INTERNAL_TRAINING",
+      "attribution": "Clark et al. (2018), Think you have Solved Question Answering? Try ARC, the AI2 Reasoning Challenge, arXiv:1803.05457; retain CC-BY-SA-4.0 attribution and share-alike terms.",
+      "url": "https://huggingface.co/datasets/allenai/ai2_arc"
+    },
+    {
+      "dataset_id": "aaditya/databricks-dolly-15k-Hindi",
+      "source_type": "Hindi adaptation of Databricks Dolly 15k",
+      "license": "CC-BY-SA-3.0",
+      "immutable_revision": "resolve-main-to-full-commit-at-build-time",
+      "train_split": "train",
+      "holdout_split": "deterministic held-out portion of train only",
+      "reported_rows": 15010,
+      "language": "hi",
+      "task": "Hindi instruction following and response generation",
+      "status": "OWNER_AUTHORIZED_INTERNAL_TRAINING",
+      "attribution": "Ankit Pal (2024), databricks-dolly-15k-Hindi, DOI:10.57967/hf/1676; identify as a Hindi adaptation of Databricks Dolly 15k and preserve CC-BY-SA-3.0 attribution/share-alike requirements.",
+      "url": "https://huggingface.co/datasets/aaditya/databricks-dolly-15k-Hindi",
+      "upstream_url": "https://huggingface.co/datasets/databricks/databricks-dolly-15k"
+    }
+  ],
+  "approved_evaluation_only_sources": [
+    {
+      "dataset_id": "nvidia/GSM8K-Hi",
+      "license": "CC-BY-4.0",
+      "split": "test",
+      "rows": 1319,
+      "language": "hi",
+      "status": "OWNER_AUTHORIZED_EVALUATION_ONLY",
+      "reason": "The official card states this is the human-reviewed Hindi counterpart of the English GSM8K test set; it contains a test split only.",
+      "attribution": "NVIDIA; Kamath et al. (2025), Benchmarking Hindi LLMs, arXiv:2508.19831.",
+      "url": "https://huggingface.co/datasets/nvidia/GSM8K-Hi"
+    },
+    {
+      "dataset_id": "ai4bharat/IndicQA",
+      "license": "CC-BY-4.0",
+      "split": "test-only as defined by the published dataset builder",
+      "language": "hi",
+      "status": "OWNER_AUTHORIZED_EVALUATION_ONLY",
+      "reason": "Official builder creates only a TEST split; not approved for training.",
+      "attribution": "AI4Bharat IndicQA dataset; preserve CC-BY-4.0 attribution.",
+      "url": "https://huggingface.co/datasets/ai4bharat/IndicQA"
+    },
+    {
+      "dataset_id": "ai4bharat/ai2_arc-hi",
+      "license": "CC-BY-SA-4.0",
+      "split": "test/validation after actual split inspection",
+      "language": "hi",
+      "status": "OWNER_AUTHORIZED_EVALUATION_ONLY",
+      "reason": "Hindi-translated AI2 ARC benchmark. The exact available splits are to be recorded by preflight; never assume a train split.",
+      "attribution": "AI4Bharat Hindi translation of AI2 ARC using IndicTrans2; cite AI2 ARC and IndicTrans2, retain CC-BY-SA-4.0 terms.",
+      "url": "https://huggingface.co/datasets/ai4bharat/ai2_arc-hi"
+    }
+  ],
+  "excluded_sources": [
+    {
+      "dataset_id": "Divyanshu/indicxnli",
+      "status": "EXCLUDED_FROM_COMMERCIAL_READINESS_TRAINING",
+      "reason": "The rendered dataset card shows conflicting license signals: metadata tag CC0-1.0 but detailed licensing terms restrict contents to CC-BY-NC-4.0. Default to the restrictive text; do not train."
+    },
+    {
+      "dataset_id": "ai4bharat/IndicParaphrase",
+      "status": "EXCLUDED_FROM_COMMERCIAL_READINESS_TRAINING",
+      "reason": "Explicit CC-BY-NC-4.0 restriction."
+    },
+    {
+      "dataset_id": "allenai/openbookqa",
+      "status": "EXCLUDED",
+      "reason": "Hugging Face dataset card reports license unknown; do not infer a permissive license from unrelated catalog metadata."
+    },
+    {
+      "dataset_id": "datatune/LogiQA2.0",
+      "status": "DROPPED_FROM_PIPELINE",
+      "reason": "Unstable mirror schema encountered repeatedly; not needed after selecting official, better-defined alternatives."
+    }
+  ],
+  "execution_policy": {
+    "max_optimizer_steps": 100,
+    "max_train_rows_per_source": 1000,
+    "validation_rows_per_source": 100,
+    "data_purpose": "supervised fine-tuning",
+    "adapter_only": true,
+    "target_modules": [
+      "q_proj",
+      "v_proj"
+    ],
+    "target_layers": "final two decoder layers",
+    "lora_rank": 2,
+    "validation_never_used_for_optimizer_updates": true,
+    "official_test_splits_never_used_for_training": true,
+    "source_revision_and_sha256_recorded_per_run": true,
+    "duplicate_and_pii_pattern_checks_required": true,
+    "attribution_manifest_required": true,
+    "raw_source_rows_redistribution": false
+  }
+}
