@@ -11,9 +11,10 @@ SEED=20261219
 MAX_TRAIN_PER_SOURCE=1000
 VAL_PER_SOURCE=100
 SOURCES=[
- {"id":"openai/grade-school-math","revision":"3101c7d5072418e28b9008a6636bde82a006892c","split":"train","license":"MIT","language":"en","kind":"gsm8k"},
+ {"id":"openai/gsm8k","revision":None,"config":"main","split":"train","license":"MIT","language":"en","kind":"gsm8k"},
  {"id":"tau/commonsense_qa","revision":None,"split":"train","license":"MIT","language":"en","kind":"commonsenseqa"},
  {"id":"allenai/ai2_arc","revision":None,"config":"ARC-Challenge","split":"train","license":"CC-BY-SA-4.0","language":"en","kind":"arc"},
+ {"id":"allenai/ai2_arc","revision":None,"config":"ARC-Easy","split":"train","license":"CC-BY-SA-4.0","language":"en","kind":"arc"},
  {"id":"aaditya/databricks-dolly-15k-Hindi","revision":None,"split":"train","license":"CC-BY-SA-3.0","language":"hi","kind":"dolly"}
 ]
 def sha(b): return hashlib.sha256(b).hexdigest()
@@ -27,7 +28,7 @@ def convert(src,row,i):
  if k=="gsm8k":
   return normrow(i,lang,"math_reasoning","Solve this math word problem. Show concise calculation steps and the final answer.\n\n"+row["question"],row["answer"],ds,lic)
  if k=="commonsenseqa":
-  stem=row["question"]["stem"]; choices=row["question"]["choices"]
+  stem=row["question"]; choices=row["choices"]
   opts="\n".join(f'{x["label"]}. {x["text"]}' for x in choices)
   key=row["answerKey"]; ans=next((x["text"] for x in choices if x["label"]==key),None)
   if ans is None: raise ValueError("CommonsenseQA answerKey does not match choice labels")
@@ -67,7 +68,10 @@ def main():
   data="".join(json.dumps(x,ensure_ascii=False)+"\n" for x in rows).encode()
   (a.output/name).write_bytes(data);return sha(data)
  trhash=write("train.jsonl",train);vhash=write("validation.jsonl",val)
- manifest={"schema_version":1,"dataset_id":"neurocore_multisource_sft_v1","created_utc":"2026-12-19","seed":SEED,"source_registry":"approved_source_registry.json","sources":prov,"train_rows":len(train),"validation_rows":len(val),"train_sha256":trhash,"validation_sha256":vhash,"train_source_license_terms":["MIT","CC-BY-SA-4.0","CC-BY-SA-3.0"],"raw_data_redistribution_allowed":False,"training_authorization":"bounded internal research pilot only; up to 100 LoRA optimizer steps","base_weights_trainable":False,"base_weights_merge_or_overwrite":False,"official_test_splits_used":False,"validation_used_for_optimizer_updates":False,"permissions":{"cpu_mechanics_pilot_only":True,"internal_training_allowed":True,"scale_training_approved":False},"requires_independent_review_before_optimizer_steps":False,"internal_training_approval":{"approved":False,"approval_id":null,"reviewer":null,"reviewed_at":null}}
+ from collections import Counter
+ total_lang=dict(Counter(x["language"] for x in train+val))
+ partition_lang={"train":dict(Counter(x["language"] for x in train)),"validation":dict(Counter(x["language"] for x in val))}
+ manifest={"schema_version":1,"dataset_id":"neurocore_multisource_sft_v1","created_utc":"2026-12-19","seed":SEED,"source_registry":"approved_source_registry.json","sources":prov,"train_rows":len(train),"validation_rows":len(val),"languages":total_lang,"partition_language_counts":partition_lang,"train_sha256":trhash,"validation_sha256":vhash,"train_source_license_terms":["MIT","CC-BY-SA-4.0","CC-BY-SA-3.0"],"raw_data_redistribution_allowed":False,"training_authorization":"bounded internal research pilot only; up to 100 LoRA optimizer steps","base_weights_trainable":False,"base_weights_merge_or_overwrite":False,"official_test_splits_used":False,"validation_used_for_optimizer_updates":False,"permissions":{"cpu_mechanics_pilot_only":True,"internal_training_allowed":True,"scale_training_approved":False},"requires_independent_review_before_optimizer_steps":False,"internal_training_approval":{"approved":False,"approval_id":null,"reviewer":null,"reviewed_at":null}}
  (a.output/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
  print(json.dumps({"status":"DATA_READY_AND_HASHED","train_rows":len(train),"validation_rows":len(val),"source_count":len(prov),"train_sha256":trhash,"validation_sha256":vhash,"optimizer_steps_performed":0,"model_weights_modified":False},indent=2))
 if __name__=="__main__":main()
