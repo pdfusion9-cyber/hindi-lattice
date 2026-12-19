@@ -218,12 +218,18 @@ class DynamicWeightActivationController:
             if attention is None:
                 raise ValueError(f"decoder layer {layer_index} has no self_attn module")
             for projection in ("q_proj", "v_proj"):
-                module = getattr(attention, projection, None)
+                wrapped = getattr(attention, projection, None)
+                # CPU pilot LoRA wraps the original projection as .base. For
+                # runtime hooks, target the original Linear and normalize its
+                # checkpoint key back to the training-time projection path.
+                module = getattr(wrapped, "base", wrapped)
                 if not isinstance(module, nn.Linear):
-                    raise TypeError(f"decoder layer {layer_index} {projection} is not nn.Linear")
+                    raise TypeError(f"decoder layer {layer_index} {projection} has no compatible nn.Linear base")
                 qualified = names.get(id(module))
                 if not qualified:
                     raise ValueError("could not resolve a stable module name for LoRA target")
+                if qualified.endswith(".base"):
+                    qualified = qualified[:-5]
                 result[qualified] = module
         return result
 
