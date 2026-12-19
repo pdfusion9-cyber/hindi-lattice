@@ -80,6 +80,55 @@ DEEP_MARKERS = (
     "analyse", "reason carefully",
 )
 
+# Conservative language hints: script-to-language is inherently ambiguous.
+# Keep common languages per script and prefer explicit user/model language tags.
+SCRIPT_LANGUAGE_HINTS = {
+    "deva": ["hi", "mr", "ne", "sa", "mai", "bho", "doi", "kok"],
+    "beng": ["bn", "as"],
+    "guru": ["pa"],
+    "gujr": ["gu"],
+    "orya": ["or"],
+    "taml": ["ta"],
+    "telu": ["te"],
+    "knda": ["kn"],
+    "mlym": ["ml"],
+    "sinh": ["si"],
+    "thai": ["th"],
+    "laoo": ["lo"],
+    "mymr": ["my"],
+    "arab": ["ar", "fa", "ur", "ps", "sd", "ug"],
+    "cyrl": ["ru", "uk", "bg", "sr", "mk", "kk", "ky", "tg", "mn", "be"],
+    "latn": ["en", "fr", "de", "es", "pt", "it", "nl", "sv", "no", "da",
+             "fi", "is", "pl", "cs", "sk", "sl", "hr", "hu", "ro", "sq",
+             "tr", "az", "uz", "id", "ms", "sw", "vi", "tl", "et", "lv",
+             "lt", "ga", "cy", "mt", "eu", "ca", "af", "ha", "yo", "ig"],
+    "hani": ["zh", "ja"],
+    "hang": ["ko"],
+}
+
+LANGUAGE_NAMES = {
+    "hi": "Hindi", "en": "English", "bn": "Bengali", "as": "Assamese",
+    "pa": "Punjabi", "gu": "Gujarati", "or": "Odia", "ta": "Tamil",
+    "te": "Telugu", "kn": "Kannada", "ml": "Malayalam", "mr": "Marathi",
+    "ne": "Nepali", "sa": "Sanskrit", "ur": "Urdu", "ar": "Arabic",
+    "fa": "Persian", "ps": "Pashto", "sd": "Sindhi", "ug": "Uyghur",
+    "ru": "Russian", "uk": "Ukrainian", "bg": "Bulgarian", "sr": "Serbian",
+    "mk": "Macedonian", "kk": "Kazakh", "ky": "Kyrgyz", "tg": "Tajik",
+    "mn": "Mongolian", "be": "Belarusian", "zh": "Chinese", "ja": "Japanese",
+    "ko": "Korean", "th": "Thai", "lo": "Lao", "my": "Burmese",
+    "si": "Sinhala", "fr": "French", "de": "German", "es": "Spanish",
+    "pt": "Portuguese", "it": "Italian", "nl": "Dutch", "sv": "Swedish",
+    "no": "Norwegian", "da": "Danish", "fi": "Finnish", "is": "Icelandic",
+    "pl": "Polish", "cs": "Czech", "sk": "Slovak", "sl": "Slovenian",
+    "hr": "Croatian", "hu": "Hungarian", "ro": "Romanian", "sq": "Albanian",
+    "tr": "Turkish", "az": "Azerbaijani", "uz": "Uzbek", "id": "Indonesian",
+    "ms": "Malay", "sw": "Swahili", "vi": "Vietnamese", "tl": "Filipino",
+    "et": "Estonian", "lv": "Latvian", "lt": "Lithuanian", "ga": "Irish",
+    "cy": "Welsh", "mt": "Maltese", "eu": "Basque", "ca": "Catalan",
+    "af": "Afrikaans", "ha": "Hausa", "yo": "Yoruba", "ig": "Igbo",
+    "mai": "Maithili", "bho": "Bhojpuri", "doi": "Dogri", "kok": "Konkani",
+}
+
 
 def _fold(text: str) -> str:
     return " ".join(str(text).casefold().split())
@@ -112,6 +161,56 @@ def _complexity(prompt: str, scores: Mapping[str, int]) -> str:
     return "simple"
 
 
+def analyze_prompt_scripts(prompt: str) -> dict[str, Any]:
+    """Detect scripts and return candidates; never claim ambiguous script = language."""
+    counts: dict[str, int] = {}
+    for char in prompt:
+        if not unicodedata.category(char).startswith("L"):
+            continue
+        match = None
+        for code, _name, start, end in (
+            ("deva", "Devanagari", 0x0900, 0x097F),
+            ("beng", "Bengali", 0x0980, 0x09FF),
+            ("guru", "Gurmukhi", 0x0A00, 0x0A7F),
+            ("gujr", "Gujarati", 0x0A80, 0x0AFF),
+            ("orya", "Odia", 0x0B00, 0x0B7F),
+            ("taml", "Tamil", 0x0B80, 0x0BFF),
+            ("telu", "Telugu", 0x0C00, 0x0C7F),
+            ("knda", "Kannada", 0x0C80, 0x0CFF),
+            ("mlym", "Malayalam", 0x0D00, 0x0D7F),
+            ("sinh", "Sinhala", 0x0D80, 0x0DFF),
+            ("thai", "Thai", 0x0E00, 0x0E7F),
+            ("laoo", "Lao", 0x0E80, 0x0EFF),
+            ("mymr", "Myanmar", 0x1000, 0x109F),
+            ("arab", "Arabic", 0x0600, 0x06FF),
+            ("cyrl", "Cyrillic", 0x0400, 0x052F),
+            ("latn", "Latin", 0x0041, 0x024F),
+            ("hani", "Han", 0x3400, 0x9FFF),
+            ("hang", "Hangul", 0xAC00, 0xD7AF),
+        ):
+            if start <= ord(char) <= end:
+                match = code
+                break
+        code = match or "other"
+        counts[code] = counts.get(code, 0) + 1
+    ranked = sorted(counts, key=lambda code: (-counts[code], code))
+    dominant = ranked[0] if ranked else None
+    candidates = SCRIPT_LANGUAGE_HINTS.get(dominant, []) if dominant else []
+    # Do not infer a unique language from a shared script such as Latin or Arabic.
+    confident = dominant in {"taml", "telu", "knda", "mlym", "thai", "laoo", "mymr", "hang", "sinh"}
+    return {
+        "script_counts": counts,
+        "dominant_script": dominant,
+        "candidate_languages": candidates,
+        "candidate_language_names": [LANGUAGE_NAMES.get(code, code) for code in candidates],
+        "best_effort_language_hint": candidates[0] if confident and candidates else None,
+        "language_identification_status": (
+            "script_based_heuristic_not_language_id" if candidates else "unknown_or_mixed"
+        ),
+        "confidence_policy": "conservative; prefer explicit language tag or learned language ID",
+    }
+
+
 def preview_prompt_activation(
     prompt: str,
     *,
@@ -125,6 +224,8 @@ def preview_prompt_activation(
     if not isinstance(task, str) or not task.strip():
         raise ValueError("task must be a non-empty string")
     scores = _domain_scores(prompt, task)
+    script_profile = analyze_prompt_scripts(prompt)
+    detected_language = language_tag or script_profile["best_effort_language_hint"]
     if scores:
         ordered = sorted(scores, key=lambda name: (-scores[name], name))
         strongest = scores[ordered[0]]
@@ -160,7 +261,8 @@ def preview_prompt_activation(
         "schema_version": 1,
         "phase": phase,
         "task_hint": task,
-        "language_hint": language_tag,
+        "language_hint": detected_language,
+        "language_detection": script_profile,
         "domains": domains,
         "domain_scores": scores,
         "complexity": complexity,
