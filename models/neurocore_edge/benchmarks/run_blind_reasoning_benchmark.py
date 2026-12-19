@@ -37,7 +37,7 @@ EXPECTED_ADAPTER_KEYS = {
     for projection in ("q_proj", "v_proj")
     for matrix in ("A", "B")
 }
-MAX_NEW_TOKENS = 128
+MAX_NEW_TOKENS = 384
 BLIND_SEED = 241219
 
 
