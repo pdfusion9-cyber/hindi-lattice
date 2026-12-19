@@ -3,7 +3,7 @@
   "expert_id": 20,
   "domain": "critical_coding_cyber_defense",
   "dataset_id": "local/neurocore_synthetic_sft/expert20_critical_coding_cyber_defense",
-  "revision": "a6e0a77719303d15cc24b799a0a7c4e2cc797f32",
+  "revision": "expert20-cyber-defense-candidate-v2-20261219",
   "language": "English",
   "training_file": "models/neurocore_edge/synthetic_sft/expert20_critical_coding_cyber_defense.jsonl",
   "validation_file": "models/neurocore_edge/synthetic_sft/expert20_critical_coding_cyber_defense_validation.jsonl",
