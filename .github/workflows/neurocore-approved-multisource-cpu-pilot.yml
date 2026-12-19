@@ -161,16 +161,19 @@ jobs:
           assert len(m["sources"]) == 5
           assert all(len(s["revision"]) == 40 for s in m["sources"])
           assert all(s["license"] in ("MIT","CC-BY-SA-4.0","CC-BY-SA-3.0") for s in m["sources"])
+          def load_jsonl(path):
+            return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
           for name,key in (("train.jsonl","train_sha256"),("validation.jsonl","validation_sha256")):
             b=(p/name).read_bytes()
             assert hashlib.sha256(b).hexdigest()==m[key]
-            rows=[json.loads(x) for x in b.splitlines()]
+            rows=load_jsonl(p/name)
             assert all(all(isinstance(r.get(k),str) and r[k].strip() for k in ("id","language","task","prompt","response")) for r in rows)
             assert len({r["id"] for r in rows})==len(rows)
-          train={json.loads(x)["id"] for x in (p/"train.jsonl").read_text(encoding="utf-8").split("\n") if x.strip()}
-          val={json.loads(x)["id"] for x in (p/"validation.jsonl").read_text(encoding="utf-8").split("\\n") if x.strip()}
+            assert len(rows)==m["train_rows" if name=="train.jsonl" else "validation_rows"]
+          train={r["id"] for r in load_jsonl(p/"train.jsonl")}
+          val={r["id"] for r in load_jsonl(p/"validation.jsonl")}
           assert train.isdisjoint(val)
-          print("PASS: pinned revisions, approved license list, schema, hashes, no train/validation overlap")
+          print("PASS: pinned revisions, approved license list, schema, hashes, row counts, no train/validation overlap")
           PY
       - name: Execute bounded internal LoRA CPU pilot
         env:
