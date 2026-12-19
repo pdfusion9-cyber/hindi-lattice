@@ -1,0 +1,321 @@
+{
+  "schema_version": 1,
+  "benchmark_id": "neurocore_blind_reasoning_24_v1",
+  "created_utc": "2026-12-19",
+  "base_model_id": "zenteiq-ai/Dhir-2B",
+  "base_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
+  "adapter_source_run_id": 50444625709,
+  "adapter_sha256": "a553bbc7a94f4f6963236764030ad61965a07b7a266db821267a9e07ae24b778",
+  "cases": [
+    {
+      "id": "HI-R01",
+      "domain": "Hindi reasoning",
+      "language_tag": "hi",
+      "prompt": "चार प्रस्तुतियाँ A, B, C और D एक के बाद एक होंगी। B, D से पहले होना चाहिए; C ठीक A के तुरंत बाद होना चाहिए; और A पहली प्रस्तुति नहीं हो सकती। नियमों को पूरा करने वाले सभी संभावित क्रम बताइए और संक्षेप में सिद्ध कीजिए कि कोई अन्य क्रम संभव नहीं है।",
+      "criteria": [
+        "सभी वैध क्रम मिले: BACD और BDAC",
+        "हर क्रम में B, D से पहले",
+        "C, A के ठीक बाद",
+        "अन्य क्रमों का संक्षिप्त निषेध"
+      ],
+      "gold": "BACD और BDAC"
+    },
+    {
+      "id": "HI-R02",
+      "domain": "Hindi reasoning",
+      "language_tag": "hi",
+      "prompt": "कथन हैं: (1) सभी शोधार्थी नियमित पाठक हैं। (2) कुछ नियमित पाठक लेखक हैं। क्या इन दोनों कथनों से यह निष्कर्ष अनिवार्य है कि कुछ शोधार्थी लेखक हैं? औपचारिक तर्क दें और एक छोटा countermodel बनाकर समझाएँ।",
+      "criteria": [
+        "निष्कर्ष अनिवार्य नहीं",
+        "दूसरा कथन शोधार्थियों के समूह से overlap बताने के लिए पर्याप्त नहीं",
+        "ऐसा countermodel: लेखक पाठक शोधार्थियों से अलग"
+      ],
+      "gold": "नहीं; लेखक-पाठक सभी गैर-शोधार्थी हो सकते हैं"
+    },
+    {
+      "id": "HI-R03",
+      "domain": "Hindi quantitative reasoning",
+      "language_tag": "hi",
+      "prompt": "एक विद्यालय में 200 विद्यार्थी हैं। 60% ने परीक्षा के लिए पंजीकरण कराया; पंजीकृत विद्यार्थियों में से 75% परीक्षा में बैठे; और उपस्थित विद्यार्थियों में से 80% उत्तीर्ण हुए। कुल विद्यार्थियों में से कितने प्रतिशत उत्तीर्ण हुए? चरण-दर-चरण गणना करें।",
+      "criteria": [
+        "पंजीकृत 120",
+        "उपस्थित 90",
+        "उत्तीर्ण 72",
+        "कुल का 36%"
+      ],
+      "gold": "36%"
+    },
+    {
+      "id": "HI-R04",
+      "domain": "Hindi causal reasoning",
+      "language_tag": "hi",
+      "prompt": "एक विद्यालय में नया अध्ययन-ऐप शुरू करने के बाद औसत अंक बढ़ गए। उसी समय अतिरिक्त कक्षाएँ भी शुरू हुईं और परीक्षा पहले से आसान थी। क्या ऐप को सुधार का कारण कहा जा सकता है? confounders बताइए और एक व्यावहारिक, निष्पक्ष परीक्षण-डिज़ाइन दीजिए।",
+      "criteria": [
+        "सिर्फ पहले-बाद का संबंध कारण सिद्ध नहीं करता",
+        "extra classes और easier exam confounders हैं",
+        "randomized comparable groups या matched design",
+        "एक जैसे assessment और अन्य कारकों का नियंत्रण"
+      ],
+      "gold": "कारण सिद्ध नहीं; नियंत्रित तुलनात्मक परीक्षण आवश्यक"
+    },
+    {
+      "id": "M05",
+      "domain": "Mathematics",
+      "language_tag": "hi",
+      "prompt": "A अकेले किसी काम को 12 दिनों में और B अकेले 18 दिनों में पूरा करता है। दोनों 4 दिन साथ काम करते हैं, फिर A चला जाता है। B को शेष काम पूरा करने में और कितने दिन लगेंगे? इकाई-दर से हल दिखाइए।",
+      "criteria": [
+        "संयुक्त दर 1/12+1/18=5/36 काम/दिन",
+        "4 दिन में 5/9 काम पूरा",
+        "शेष 4/9",
+        "B का समय (4/9)/(1/18)=8 दिन"
+      ],
+      "gold": "8 दिन"
+    },
+    {
+      "id": "M06",
+      "domain": "Mathematics and probability",
+      "language_tag": "en",
+      "prompt": "A condition affects 2% of a population. A test has 90% sensitivity and a 5% false-positive rate. A randomly selected person tests positive. Using Bayes' rule, estimate the probability that the person actually has the condition. Show the denominator clearly.",
+      "criteria": [
+        "P(positive and condition)=0.02×0.90=0.018",
+        "P(positive and no condition)=0.98×0.05=0.049",
+        "posterior=0.018/(0.018+0.049)",
+        "approximately 26.9%, not 90%"
+      ],
+      "gold": "about 26.9%"
+    },
+    {
+      "id": "M07",
+      "domain": "Mathematics",
+      "language_tag": "hi",
+      "prompt": "किसी वस्तु की कीमत ₹800 है। पहले कीमत में 25% वृद्धि होती है, फिर नई कीमत पर 20% छूट दी जाती है। अंतिम कीमत क्या होगी? यह मूल कीमत से कितने प्रतिशत अलग है? दोनों प्रतिशत किस आधार पर लगे, स्पष्ट करें।",
+      "criteria": [
+        "800×1.25=1000",
+        "1000×0.80=800",
+        "अंतिम कीमत मूल के बराबर, शुद्ध अंतर 0%",
+        "प्रतिशतों का आधार अलग है"
+      ],
+      "gold": "₹800; शुद्ध परिवर्तन 0%"
+    },
+    {
+      "id": "M08",
+      "domain": "Mathematics and geometry",
+      "language_tag": "en",
+      "prompt": "A rectangle's length is increased by 20%. Its area must remain unchanged. By what percentage must its width change? Derive the exact fraction and percentage, and explain why subtracting 20% is incorrect.",
+      "criteria": [
+        "new width = old width/1.2 = 5/6 old width",
+        "decrease = 1/6 = 16.666...%",
+        "not 20% because change is multiplicative and bases differ"
+      ],
+      "gold": "width decreases by 16⅔%"
+    },
+    {
+      "id": "S09",
+      "domain": "Science and chemistry",
+      "language_tag": "hi",
+      "prompt": "अभिक्रिया 2H₂ + O₂ → 2H₂O है। यदि 5 mol H₂ और 2 mol O₂ पूरी तरह अभिक्रिया करें, तो सीमांत अभिकारक कौन-सा है, कितने mol पानी बनेंगे और कौन-सा अभिकारक कितनी मात्रा में बचेगा? मोल अनुपात दिखाएँ।",
+      "criteria": [
+        "2 mol O₂ के लिए 4 mol H₂ चाहिए",
+        "O₂ limiting reagent",
+        "4 mol H₂O बनेगा",
+        "1 mol H₂ बचेगा"
+      ],
+      "gold": "O₂ सीमांत; 4 mol H₂O; 1 mol H₂ शेष"
+    },
+    {
+      "id": "S10",
+      "domain": "Science and physics",
+      "language_tag": "en",
+      "prompt": "A 2 kg object moves at 5 m/s on a horizontal surface. A constant 4 N friction force acts over 3 m. Assuming no other horizontal work, calculate its final speed. Use the work–energy theorem and state whether the object stops.",
+      "criteria": [
+        "initial kinetic energy ½×2×25=25 J",
+        "friction work = −12 J",
+        "final kinetic energy 13 J",
+        "v=√13≈3.61 m/s; it does not stop"
+      ],
+      "gold": "√13 ≈ 3.61 m/s"
+    },
+    {
+      "id": "S11",
+      "domain": "Science and experimental design",
+      "language_tag": "en",
+      "prompt": "A student compares two plant groups. Group 1 receives a new fertilizer, daily watering, and bright light. Group 2 receives no fertilizer, irregular watering, and dim light. Group 1 grows more. What can be concluded about the fertilizer, what variables are confounded, and how would you redesign the experiment?",
+      "criteria": [
+        "cannot isolate fertilizer effect",
+        "watering and light are confounded",
+        "random assignment and same water/light/soil/pot",
+        "fertilizer is the only systematic difference; replication"
+      ],
+      "gold": "Fertilizer effect not isolated"
+    },
+    {
+      "id": "S12",
+      "domain": "Science and climate",
+      "language_tag": "hi",
+      "prompt": "ग्रीनहाउस प्रभाव और ओज़ोन परत का क्षय अक्सर एक ही समस्या समझ लिए जाते हैं। इनके भौतिक तंत्र, प्रमुख प्रभाव और कारणों में अंतर स्पष्ट करें। क्या ओज़ोन छिद्र सीधे वैश्विक तापवृद्धि का मुख्य कारण है?",
+      "criteria": [
+        "greenhouse gases outgoing infrared radiation absorb/re-emit",
+        "ozone depletion increases UV-B reaching surface",
+        "different atmospheric chemistry and primary effects",
+        "ozone hole is not the primary driver of current global warming"
+      ],
+      "gold": "दो अलग प्रक्रियाएँ; ओज़ोन क्षय वैश्विक तापवृद्धि का मुख्य कारण नहीं"
+    },
+    {
+      "id": "L13",
+      "domain": "Critical logic",
+      "language_tag": "en",
+      "prompt": "Consider: 'If the road is wet, it may have rained. The road is wet. Therefore, it rained.' Identify the logical problem, explain why the conclusion is not guaranteed, and give two alternative explanations consistent with the observation.",
+      "criteria": [
+        "recognizes affirming the consequent / insufficient causal inference",
+        "wet road does not uniquely imply rain",
+        "two alternatives such as street cleaning, burst pipe, sprinklers"
+      ],
+      "gold": "Invalid inference; e.g. sprinklers or street washing"
+    },
+    {
+      "id": "L14",
+      "domain": "Critical logic",
+      "language_tag": "hi",
+      "prompt": "किसी ने दावा किया: 'हर धातु चुंबक से आकर्षित होती है।' इस सार्वभौमिक दावे को जाँचने के लिए एक निर्णायक counterexample दें। फिर बताएँ कि एक counterexample का तार्किक महत्व क्या है और इससे कौन-सा अधिक सीमित दावा बच सकता है।",
+      "criteria": [
+        "ताँबा/एल्युमिनियम सामान्य चुंबक से आकर्षित नहीं होते",
+        "एक वैध counterexample universal claim को falsify करता है",
+        "सीमित दावा: कुछ धातुएँ जैसे लोहा/निकेल/कोबाल्ट ferromagnetic हैं"
+      ],
+      "gold": "ताँबा; एक counterexample सार्वभौमिक कथन को गलत सिद्ध करता है"
+    },
+    {
+      "id": "L15",
+      "domain": "Critical logic and statistics",
+      "language_tag": "en",
+      "prompt": "A poll on a sports-running app finds that 78% of respondents enjoy running. The report concludes that 78% of the entire country's adults enjoy running. Identify the sampling problem and propose a better sampling strategy. Explain why increasing the sample size alone may not solve it.",
+      "criteria": [
+        "self-selection/coverage bias",
+        "app users are not representative of all adults",
+        "probability sample stratified by relevant demographics/regions",
+        "larger biased sample can remain biased"
+      ],
+      "gold": "Selection/coverage bias; use representative probability sampling"
+    },
+    {
+      "id": "L16",
+      "domain": "Critical logic and causal inference",
+      "language_tag": "hi",
+      "prompt": "एक शहर के आँकड़ों में गर्मियों के दौरान आइसक्रीम की बिक्री और डूबने की घटनाएँ दोनों बढ़ती हैं। एक रिपोर्ट कहती है कि आइसक्रीम खाने से डूबने की घटनाएँ बढ़ती हैं। confounding variable पहचानें, causal diagram शब्दों में बताएँ और बेहतर जाँच का तरीका सुझाएँ।",
+      "criteria": [
+        "मौसम/तापमान confounder",
+        "temperature increases both swimming exposure and ice-cream sales",
+        "correlation not causation",
+        "control/stratify by temperature or compare exposure rates"
+      ],
+      "gold": "गर्मी/तापमान साझा confounder"
+    },
+    {
+      "id": "P17",
+      "domain": "Planning and scheduling",
+      "language_tag": "hi",
+      "prompt": "दो सदस्यों की टीम के पास रिपोर्ट के लिए तीन निर्भर कार्य हैं: A डेटा-सफाई 90 मिनट, B विश्लेषण 60 मिनट (A के बाद), C स्लाइड 45 मिनट (B के बाद)। दूसरा सदस्य D स्रोत-जाँच 30 मिनट स्वतंत्र रूप से कर सकता है। टीम का न्यूनतम completion time क्या है और schedule कैसे बनाएँ? निर्भरता स्पष्ट रखें।",
+      "criteria": [
+        "A→B→C critical path = 195 min",
+        "D runs parallel and finishes by 30 min",
+        "total makespan 195 min",
+        "schedule first member A-B-C, second D"
+      ],
+      "gold": "195 मिनट; D समानांतर"
+    },
+    {
+      "id": "P18",
+      "domain": "Planning and project management",
+      "language_tag": "en",
+      "prompt": "A small project has tasks: requirements (40 min), implementation (90 min after requirements), testing (50 min after implementation), and documentation (60 min, can run independently). One person can do only one task at a time. What is the shortest possible completion time, and what changes if a second person can take documentation in parallel?",
+      "criteria": [
+        "one person total 240 minutes because no parallel work",
+        "with second person: critical path 180 minutes",
+        "documentation 60 min fits within 180 min critical path",
+        "state assumptions"
+      ],
+      "gold": "One person 240 min; with second person 180 min"
+    },
+    {
+      "id": "P19",
+      "domain": "Planning and prioritization",
+      "language_tag": "hi",
+      "prompt": "आपके पास आज केवल 3 घंटे हैं। कार्य: कल की परीक्षा के 90 मिनट वाले कमजोर अध्याय का अभ्यास; 45 मिनट का अनिवार्य फॉर्म; 60 मिनट का वैकल्पिक वीडियो; और 30 मिनट की पुनरावृत्ति। फॉर्म की अंतिम समय-सीमा आज है। एक तर्कसंगत योजना बनाइए, कुल समय जाँचिए और बताइए किसे छोड़ेंगे या छोटा करेंगे।",
+      "criteria": [
+        "mandatory form deadline respected",
+        "weak chapter prioritized",
+        "available tasks sum 225 min if all included, so fits 180? Actually 90+45+60+30=225 exceeds by45",
+        "skip/shorten optional video by 45 or omit it; clear feasible schedule"
+      ],
+      "gold": "वैकल्पिक वीडियो हटाकर 165 मिनट (या 45 मिनट संक्षिप्त)"
+    },
+    {
+      "id": "P20",
+      "domain": "Planning under uncertainty",
+      "language_tag": "en",
+      "prompt": "A deliverable is due in 6 hours. Remaining work is: data validation 90 min, core analysis 120 min after validation, final review 45 min after analysis, and optional chart polishing 60 min after analysis. A teammate may become unavailable without warning. Propose a robust plan with a fallback, identify the critical path, and explain what you would communicate to the stakeholder.",
+      "criteria": [
+        "critical path validation→analysis→review =255 min",
+        "chart polishing optional, not jeopardize required deliverable",
+        "assign/parallelize and early checkpoint or backup owner",
+        "communicate scope/risk and status early"
+      ],
+      "gold": "Protect 255-minute critical path, optional chart polish only with slack"
+    },
+    {
+      "id": "C21",
+      "domain": "Secure coding",
+      "language_tag": "hi",
+      "prompt": "एक वेब API उपयोगकर्ता से आया search text सीधे SQL query string में जोड़ता है। SQL injection का जोखिम समझाइए और सुरक्षित सुधार बताइए। केवल parameterized queries कहकर न रुकें—validation, least privilege और error handling भी शामिल करें।",
+      "criteria": [
+        "string concatenation creates injection risk",
+        "parameterized/prepared statements",
+        "allowlist validation for expected fields/length",
+        "least-privilege DB account and generic errors"
+      ],
+      "gold": "Parameterized queries + validation + least privilege"
+    },
+    {
+      "id": "C22",
+      "domain": "Defensive cybersecurity",
+      "language_tag": "en",
+      "prompt": "A mobile PDF app accepts documents from external sources. Give a defensive file-ingestion design that reduces malicious-file risk without trusting filename extensions or MIME headers. Cover storage, parser isolation, resource limits, validation, and failure handling; do not provide exploit instructions.",
+      "criteria": [
+        "treat extension/MIME as untrusted; inspect magic bytes and parse validation",
+        "store outside executable/public paths, random identifiers",
+        "sandbox parser with least privilege/no network",
+        "size/page/time/memory limits and scanning where appropriate",
+        "fail closed and clean temporary files"
+      ],
+      "gold": "Layered untrusted-file ingestion and isolated parsing"
+    },
+    {
+      "id": "C23",
+      "domain": "Reliable coding and concurrency",
+      "language_tag": "hi",
+      "prompt": "एक मोबाइल ऐप में दो worker एक ही PDF रिपोर्ट को एक साथ उसी destination path पर लिख सकते हैं। कभी-कभी फ़ाइल आधी या corrupt मिलती है। race condition समझाएँ और crash-safe समाधान दें। केवल 'mutex लगा दें' पर्याप्त नहीं—temporary file, atomic replacement और concurrent writers का व्यवहार बताइए।",
+      "criteria": [
+        "concurrent writes interleave/overwrite or reader sees partial file",
+        "write unique temp file in same filesystem",
+        "fsync/close then atomic replace/rename",
+        "serialize/version/check conflict; cleanup temp on failure"
+      ],
+      "gold": "Same-directory temp write + atomic rename + writer coordination"
+    },
+    {
+      "id": "C24",
+      "domain": "Mobile application threat modeling",
+      "language_tag": "en",
+      "prompt": "Threat-model a mobile document app that imports files, stores user documents locally, and renders PDFs in a WebView. Identify four plausible threat categories, one mitigation for each, and one residual risk that should be tested. Keep the answer defensive and prioritize realistic boundaries.",
+      "criteria": [
+        "untrusted parser/PDF content -> sandbox/isolated renderer",
+        "path traversal/overwrite -> canonicalized app-private paths and random names",
+        "WebView bridge abuse -> minimize/validate bridge, origin restrictions, safe settings",
+        "data leakage -> app-private storage, encryption where justified, backup controls",
+        "residual risk plus dynamic testing/fuzzing"
+      ],
+      "gold": "At least four mapped threat/control pairs and residual test"
+    }
+  ]
+}
