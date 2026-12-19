@@ -1,5 +1,5 @@
 import unittest
-from dynamic_weight_activation import preview_prompt_activation
+from dynamic_weight_activation import preview_prompt_activation, analyze_prompt_scripts
 
 
 class DynamicWeightActivationTests(unittest.TestCase):
@@ -38,6 +38,43 @@ class DynamicWeightActivationTests(unittest.TestCase):
         self.assertTrue(plan["preview_only"])
         self.assertTrue(plan["no_weights_loaded_or_modified"])
         self.assertEqual(plan["selected_adapter_ids"], [])
+
+    def test_common_scripts_and_language_candidates(self):
+        cases = {
+            "বাংলা": "beng",
+            "ਪੰਜਾਬੀ": "guru",
+            "ગુજરાતી": "gujr",
+            "ଓଡ଼ିଆ": "orya",
+            "தமிழ்": "taml",
+            "తెలుగు": "telu",
+            "ಕನ್ನಡ": "knda",
+            "മലയാളം": "mlym",
+            "සිංහල": "sinh",
+            "ไทย": "thai",
+            "ລາວ": "laoo",
+            "မြန်မာ": "mymr",
+            "العربية": "arab",
+            "Русский": "cyrl",
+            "中文": "hani",
+            "한국어": "hang",
+            "English": "latn",
+            "हिन्दी": "deva",
+        }
+        for sample, script in cases.items():
+            with self.subTest(sample=sample):
+                profile = analyze_prompt_scripts(sample)
+                self.assertEqual(profile["dominant_script"], script)
+                self.assertTrue(profile["language_identification_status"])
+
+    def test_ambiguous_latin_script_does_not_claim_english(self):
+        profile = analyze_prompt_scripts("Bonjour")
+        self.assertIn("fr", profile["candidate_languages"])
+        self.assertIsNone(profile["best_effort_language_hint"])
+
+    def test_prompt_router_attaches_script_profile(self):
+        plan = preview_prompt_activation("বাংলা ভাষায় উত্তর দিন")
+        self.assertEqual(plan["language_detection"]["dominant_script"], "beng")
+        self.assertIn("bn", plan["language_detection"]["candidate_languages"])
 
     def test_available_adapter_is_selected_by_domain(self):
         catalog = {
