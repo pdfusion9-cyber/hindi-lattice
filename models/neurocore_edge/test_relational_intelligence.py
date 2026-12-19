@@ -32,7 +32,7 @@ class RelationalIntelligenceTests(unittest.TestCase):
         self.assertTrue(result["relations"])
         self.assertEqual(result["relations"][0]["edge_id"], edge.edge_id)
         self.assertEqual(result["relations"][0]["evidence"]["source_label"], "Biology notes")
-        self.assertFalse(result["not_a_semantic_truth_proof"])
+        self.assertTrue(result["not_a_semantic_truth_proof"])
 
     def test_conflicting_edges_are_preserved(self):
         e1 = self.graph.add_relation(
@@ -53,7 +53,7 @@ class RelationalIntelligenceTests(unittest.TestCase):
     def test_prompt_understanding_compare_and_prompt_design(self):
         parsed = understand_prompt("Compare quantum physics and the Upanishads in detail; make a prompt too.")
         self.assertIn(parsed.intent, {"compare", "prompt_creation"})
-        self.assertTrue(parsed.secondary_intents)
+        self.assertIn("prompt_creation", parsed.secondary_intents)
         self.assertIn("detailed", parsed.requested_formats)
         self.assertTrue(parsed.subquestions)
 
@@ -82,7 +82,7 @@ class RelationalIntelligenceTests(unittest.TestCase):
         result = index.ingest(doc)
         self.assertGreater(result["knowledge_graph"]["sentences_indexed"], 0)
         self.assertGreater(result["knowledge_graph"]["edges_created_or_reused"], 0)
-        self.assertGreater(result["knowledge_graph"]["document_node_id"], 0)
+        self.assertIsInstance(result["knowledge_graph"]["document_node_id"], str)
         self.assertTrue(index.search("gravity mass", top_k=2))
 
     def test_lexical_link_is_only_a_proposal(self):
