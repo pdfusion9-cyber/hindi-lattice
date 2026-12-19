@@ -1,0 +1,84 @@
+name: NeuroCore external-source blind benchmark
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/benchmarks/prepare_external_source_benchmark.py"
+      - "models/neurocore_edge/benchmarks/external_source_registry.json"
+      - "models/neurocore_edge/benchmarks/run_blind_reasoning_benchmark.py"
+      - ".github/workflows/neurocore_external_source_blind_benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-external-source-blind-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  external-blind-benchmark:
+    name: 24 paired answers from three external datasets
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU benchmark dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6,<2.8"
+          python -m pip install "transformers>=4.57.3,<5" "safetensors>=0.4.5" "accelerate>=0.26" "huggingface_hub>=0.30,<1" "datasets>=3.2,<4"
+      - name: Download exact bounded internal-research adapter artifact
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: neurocore_noexperts_approved_training.yml
+          run_id: 50444625709
+          name: neurocore-self-correction-latest-checkpoint
+          path: .neurocore-trained-artifact
+          if_no_artifact_found: fail
+      - name: Verify adapter digest
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          p=Path(".neurocore-trained-artifact/neurocore_self_correction_lora.safetensors")
+          assert p.is_file(), "approved pilot adapter missing"
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          expected="a553bbc7a94f4f6963236764030ad61965a07b7a266db821267a9e07ae24b778"
+          assert digest==expected, (digest,expected)
+          print("Adapter SHA-256 verified:",digest)
+          PY
+      - name: Download and pin test splits; prepare evaluation-only set
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          HF_HUB_DISABLE_PROGRESS_BARS: "1"
+        run: |
+          python models/neurocore_edge/benchmarks/prepare_external_source_benchmark.py \
+            --output artifacts/neurocore-external-blind-benchmark/external_benchmark.json
+      - name: Generate paired blind answers on CPU
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+        run: |
+          python models/neurocore_edge/benchmarks/run_blind_reasoning_benchmark.py \
+            --adapter .neurocore-trained-artifact/neurocore_self_correction_lora.safetensors \
+            --benchmark artifacts/neurocore-external-blind-benchmark/external_benchmark.json \
+            --output-dir artifacts/neurocore-external-blind-benchmark/results \
+            --threads 2
+      - name: Upload blind answers and source provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-external-source-blind-benchmark-${{ github.run_id }}
+          path: artifacts/neurocore-external-blind-benchmark/
+          if-no-files-found: error
+          retention-days: 30
