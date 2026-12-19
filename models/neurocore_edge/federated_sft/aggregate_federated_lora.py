@@ -90,7 +90,7 @@ def main() -> None:
 
     worker_records = []
     for runner_id in range(args.expected_runners):
-        artifact_dir = args.worker_artifacts / f"neurocore-federated-worker-{runner_id:02d}"
+        artifact_dir = args.worker_artifacts / f"neurocore-federated-worker-{runner_id}"
         report_path = artifact_dir / "cpu_lora_pilot_report.json"
         if not report_path.exists():
             raise FileNotFoundError(f"missing worker report: runner {runner_id}")
@@ -125,6 +125,10 @@ def main() -> None:
         expected_shard = shards[runner_id]
         if report.get("data_shard_sha256") != expected_shard.get("train_sha256"):
             raise ValueError(f"runner {runner_id} trained on an unexpected shard")
+        if report.get("global_train_sha256") != manifest.get("global_train_sha256"):
+            raise ValueError(f"runner {runner_id} reports a different global train dataset")
+        if report.get("validation_sha256") != manifest.get("validation_sha256"):
+            raise ValueError(f"runner {runner_id} reports a different shared validation dataset")
         used_ids = set(report.get("training_rows_used", []))
         if len(used_ids) != 1 or not used_ids.issubset(set(expected_shard["row_ids"])):
             raise ValueError(f"runner {runner_id} trained on rows outside its unique shard")
