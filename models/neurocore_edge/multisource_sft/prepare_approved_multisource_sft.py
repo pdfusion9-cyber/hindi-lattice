@@ -173,15 +173,36 @@ def load_source_rows(source, revision):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--locked-manifest", type=Path, default=None,
+                        help="Reuse immutable source revisions and verify exact global dataset hashes")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+
+    locked_revisions = {}
+    locked_manifest = None
+    if args.locked_manifest is not None:
+        locked_manifest = json.loads(args.locked_manifest.read_text(encoding="utf-8"))
+        for item in locked_manifest.get("sources", []):
+            key = (item["dataset_id"], item.get("config"))
+            revision = item.get("revision")
+            if not revision or len(revision) != 40:
+                raise ValueError(f"locked source revision is not immutable: {key}")
+            if key in locked_revisions:
+                raise ValueError(f"duplicate locked source entry: {key}")
+            locked_revisions[key] = revision
 
     train_rows = []
     validation_rows = []
     provenance = []
 
     for source in SOURCES:
-        revision = source["revision"] or HfApi().dataset_info(
+        source_key = (source["id"], source.get("config"))
+        locked_revision = locked_revisions.get(source_key)
+        if locked_manifest is not None and locked_revision is None:
+            raise ValueError(f"source is missing from locked manifest: {source_key}")
+        if source["revision"] and locked_revision and source["revision"] != locked_revision:
+            raise ValueError(f"locked revision conflicts with pinned source: {source_key}")
+        revision = source["revision"] or locked_revision or HfApi().dataset_info(
             source["id"], revision="main"
         ).sha
         if not revision or len(revision) != 40:
@@ -288,6 +309,22 @@ def main():
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    if locked_manifest is not None:
+        if train_hash != locked_manifest.get("train_sha256"):
+            raise RuntimeError("reconstructed train data does not match locked SHA-256")
+        if validation_hash != locked_manifest.get("validation_sha256"):
+            raise RuntimeError("reconstructed validation data does not match locked SHA-256")
+        expected_sources = sorted(
+            (item["dataset_id"], item.get("config"), item["revision"])
+            for item in locked_manifest.get("sources", [])
+        )
+        actual_sources = sorted(
+            (item["dataset_id"], item.get("config"), item["revision"])
+            for item in provenance
+        )
+        if actual_sources != expected_sources:
+            raise RuntimeError("reconstructed source revisions differ from the lock manifest")
+
     print(json.dumps({
         "status": "DATA_READY_AND_HASHED",
         "train_rows": len(train_rows),
