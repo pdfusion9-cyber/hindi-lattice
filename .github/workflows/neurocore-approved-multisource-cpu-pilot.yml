@@ -5,6 +5,7 @@ on:
       - feat/neurocore-commercial-readiness-audit-20261218
     paths:
       - models/neurocore_edge/multisource_sft/**
+      - models/neurocore_edge/cpu_lora_pilot.py
       - .github/workflows/neurocore-approved-multisource-cpu-pilot.yml
   workflow_dispatch:
     inputs:
