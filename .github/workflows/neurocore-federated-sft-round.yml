@@ -1,0 +1,221 @@
+name: NeuroCore federated CPU SFT round 001
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - models/neurocore_edge/federated_sft/**
+      - models/neurocore_edge/cpu_lora_pilot.py
+      - models/neurocore_edge/multisource_sft/**
+      - .github/workflows/neurocore-federated-sft-round.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-federated-round-001-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.11"
+  PYTORCH_VERSION: "2.6.0+cpu"
+  MODEL_REVISION: "7cbe444cd1e45e25197cfa0f683b2cb575858169"
+  FEDERATED_SEED: "20261219"
+
+jobs:
+  prepare-data-lock:
+    name: Prepare immutable data lock (metadata only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dataset preparation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "datasets==3.3.2" "huggingface_hub==0.29.3"
+      - name: Rebuild pinned and approved source dataset
+        run: |
+          python models/neurocore_edge/multisource_sft/prepare_approved_multisource_sft.py --output data-local
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("data-local/manifest.json")
+          m = json.loads(p.read_text(encoding="utf-8"))
+          assert m["train_rows"] == 5000
+          assert m["validation_rows"] == 40
+          assert len(m["sources"]) == 5
+          assert m["permissions"]["cpu_mechanics_pilot_only"] is True
+          assert m["permissions"]["scale_training_approved"] is False
+          assert m["raw_data_redistribution_allowed"] is False
+          print(json.dumps({
+              "status": "DATA_LOCK_READY",
+              "train_rows": m["train_rows"],
+              "validation_rows": m["validation_rows"],
+              "source_revisions": [{"dataset_id": s["dataset_id"], "config": s.get("config"), "revision": s["revision"], "license": s["license"]} for s in m["sources"]],
+              "train_sha256": m["train_sha256"],
+              "validation_sha256": m["validation_sha256"],
+              "raw_rows_uploaded": False
+          }, indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-federated-data-lock
+          path: data-local/manifest.json
+          if-no-files-found: error
+          retention-days: 7
+
+  train-unique-shards:
+    name: Federated CPU worker ${{ matrix.runner_id }}
+    needs: prepare-data-lock
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        runner_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    env:
+      RUNNER_ID: ${{ matrix.runner_id }}
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_ENABLE_HF_TRANSFER: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Enforce CPU runner resource floor
+        run: |
+          python - <<'PY'
+          import json, os, shutil
+          ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+          disk = shutil.disk_usage(".").free
+          report = {"runner_id": int(os.environ["RUNNER_ID"]), "cpu_count": os.cpu_count(),
+                    "ram_gib": round(ram / 2**30, 2), "free_disk_gib": round(disk / 2**30, 2),
+                    "gpu_required": False}
+          print(json.dumps(report, indent=2))
+          if (os.cpu_count() or 0) < 4 or ram < 12 * 2**30 or disk < 8 * 2**30:
+              raise SystemExit("FEDERATED_CPU_RUNNER_BELOW_RESOURCE_FLOOR")
+          PY
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-federated-data-lock
+          path: data-lock
+      - name: Install pinned CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==${{ env.PYTORCH_VERSION }}"
+          python -m pip install "transformers==4.49.0" "datasets==3.3.2" "huggingface_hub==0.29.3" "safetensors==0.5.3" "accelerate==1.4.0" sentencepiece
+      - name: Rebuild exact data lock locally without uploading raw rows
+        run: |
+          python models/neurocore_edge/multisource_sft/prepare_approved_multisource_sft.py --output data-local --locked-manifest data-lock/manifest.json
+          python models/neurocore_edge/federated_sft/shard_multisource_sft.py --data-dir data-local --output-dir federated-data --runners 20 --seed "${{ env.FEDERATED_SEED }}"
+      - name: Train exactly one optimizer step on this runner's unique shard
+        run: |
+          RUNNER_DIR=$(printf "runner-%02d" "$RUNNER_ID")
+          python models/neurocore_edge/cpu_lora_pilot.py \
+            --data-dir "federated-data/$RUNNER_DIR" \
+            --output-dir worker-output \
+            --threads 4 --max-steps 1 --seed "${{ env.FEDERATED_SEED }}" \
+            --federated-runner-id "$RUNNER_ID" \
+            --federated-num-runners 20 --federated-shared-a
+          python - <<'PY'
+          import json, pathlib, os
+          p = pathlib.Path("worker-output/cpu_lora_pilot_report.json")
+          r = json.loads(p.read_text(encoding="utf-8"))
+          assert r["training_steps"] == 1
+          assert r["training_examples_used"] == 1
+          assert r["federated_runner_id"] == int(os.environ["RUNNER_ID"])
+          assert r["federated_shared_a"] is True
+          assert r["base_weights_trainable"] is False
+          assert r["canonical_checkpoint_modified"] is False
+          print("PASS: one isolated unique-shard optimizer step")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-federated-worker-${{ matrix.runner_id }}
+          path: worker-output/
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate-and-evaluate:
+    name: Aggregate 20 adapters and evaluate unified candidate
+    needs: train-unique-shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      PYTHONPATH: models/neurocore_edge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-federated-data-lock
+          path: data-lock
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-federated-worker-*
+          path: worker-artifacts
+          merge-multiple: false
+      - name: Install pinned CPU aggregation and evaluation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==${{ env.PYTORCH_VERSION }}"
+          python -m pip install "transformers==4.49.0" "datasets==3.3.2" "huggingface_hub==0.29.3" "safetensors==0.5.3" "accelerate==1.4.0" sentencepiece
+      - name: Reconstruct and verify the immutable global data lock
+        run: |
+          python models/neurocore_edge/multisource_sft/prepare_approved_multisource_sft.py --output data-local --locked-manifest data-lock/manifest.json
+          python models/neurocore_edge/federated_sft/shard_multisource_sft.py --data-dir data-local --output-dir federated-data --runners 20 --seed "${{ env.FEDERATED_SEED }}"
+      - name: Verify and aggregate all 20 compatible adapter checkpoints
+        run: |
+          python models/neurocore_edge/federated_sft/aggregate_federated_lora.py \
+            --federated-manifest federated-data/federated_manifest.json \
+            --worker-artifacts worker-artifacts \
+            --output-dir aggregated-candidate --expected-runners 20
+      - name: Evaluate unified candidate against untouched base on shared holdout
+        run: |
+          python models/neurocore_edge/federated_sft/evaluate_federated_candidate.py \
+            --validation-jsonl federated-data/validation.jsonl \
+            --adapter aggregated-candidate/neurocore_federated_round001_candidate.safetensors \
+            --aggregation-report aggregated-candidate/federated_aggregation_report.json \
+            --output aggregated-candidate/federated_evaluation_report.json \
+            --threads 4
+      - name: Require accepted holdout gate and keep production checkpoint untouched
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("aggregated-candidate")
+          agg = json.loads((p / "federated_aggregation_report.json").read_text())
+          ev = json.loads((p / "federated_evaluation_report.json").read_text())
+          assert agg["runners_verified"] == 20
+          assert agg["total_optimizer_steps"] == 20
+          assert agg["shared_lora_a_verified_identical"] is True
+          assert agg["all_worker_data_shards_disjoint"] is True
+          assert agg["all_worker_adapter_hashes_verified"] is True
+          assert ev["holdout_gate_passed"] is True
+          assert agg["production_merge_approved"] is False
+          assert ev["production_merge_approved"] is False
+          print("PASS: 20 adapters aggregated; holdout gate passed; canonical base checkpoint unchanged")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-federated-round001-unified-candidate
+          path: aggregated-candidate/
+          if-no-files-found: error
+          retention-days: 90
