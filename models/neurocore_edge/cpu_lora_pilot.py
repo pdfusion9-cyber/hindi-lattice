@@ -307,7 +307,9 @@ def select_training_rows(train_rows: list[dict[str, Any]], max_steps: int, seed:
     return selected
 
 def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
-              max_steps: int = 4, learning_rate: float = 1e-3, seed: int = 42) -> dict[str, Any]:
+              max_steps: int = 4, learning_rate: float = 1e-3, seed: int = 42,
+              federated_runner_id: int | None = None, federated_num_runners: int = 20,
+              federated_shared_a: bool = False) -> dict[str, Any]:
     if not 1 <= threads <= 8:
         raise ValueError("threads must be between 1 and 8")
     if not 1 <= max_steps <= 20:
@@ -320,6 +322,21 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
         raise PermissionError("dataset manifest does not permit this isolated pilot")
     if manifest.get("permissions", {}).get("scale_training_approved") is not False:
         raise PermissionError("pilot dataset must remain explicitly unapproved for scale training")
+    federated_manifest = manifest.get("federated", {})
+    if federated_runner_id is not None:
+        if not federated_manifest:
+            raise ValueError("federated runner requires a sharded dataset manifest")
+        if int(federated_manifest.get("runner_id", -1)) != federated_runner_id:
+            raise ValueError("runner ID does not match assigned data shard")
+        if int(federated_manifest.get("num_runners", -1)) != federated_num_runners:
+            raise ValueError("runner count does not match federated data manifest")
+        if max_steps != 1:
+            raise ValueError("federated round 001 is limited to exactly one optimizer step per runner")
+        if not federated_shared_a:
+            raise ValueError("federated round 001 requires deterministic shared LoRA-A initialization")
+    elif federated_shared_a:
+        raise ValueError("shared LoRA-A mode requires a federated runner ID")
+
     train_path = data_dir / "train.jsonl"
     validation_path = data_dir / "validation.jsonl"
     train_rows = load_jsonl(train_path)
@@ -354,7 +371,14 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
             raise PermissionError("loaded Dhīr tokenizer vocabulary SHA-256 does not match the approved manifest")
     backbone = model.backbone
     backbone.config.use_cache = False
+    # Reinitialize LoRA from the same seed on every federated worker. With A frozen
+    # and identical, averaging B yields the weighted average of the effective deltas.
+    torch.manual_seed(seed)
     targets = attach_lora(backbone, rank=2, last_layers=2)
+    if federated_shared_a:
+        for module in backbone.modules():
+            if isinstance(module, LoRALinear):
+                module.lora_A.requires_grad_(False)
     trainable = [p for p in backbone.parameters() if p.requires_grad]
     trainable_count = sum(p.numel() for p in trainable)
     if not trainable or not all(p.dtype == torch.float32 for p in trainable):
@@ -409,7 +433,9 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
     adapter_state = {
         name: parameter.detach().cpu().contiguous()
         for name, parameter in backbone.named_parameters()
-        if parameter.requires_grad
+        if parameter.requires_grad or (
+            federated_shared_a and (name.endswith(".lora_A") or name.endswith(".lora_B"))
+        )
     }
     output_dir.mkdir(parents=True, exist_ok=True)
     adapter_path = output_dir / "reasoning_lora_adapter.safetensors"
@@ -440,6 +466,13 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
         "validation_rows": len(validation_rows),
         "training_steps": max_steps,
         "training_seed": seed,
+        "training_examples_used": len(selected_train_rows),
+        "federated_round_id": federated_manifest.get("round_id") if federated_runner_id is not None else None,
+        "federated_runner_id": federated_runner_id,
+        "federated_num_runners": federated_num_runners if federated_runner_id is not None else None,
+        "federated_shared_a": federated_shared_a,
+        "adapter_init_seed": seed if federated_shared_a else None,
+        "data_shard_sha256": federated_manifest.get("shard_train_sha256") if federated_runner_id is not None else None,
         "training_rows_used": [row["id"] for row in selected_train_rows],
         "training_scenario_ids_used": [row.get("scenario_id", row["id"]) for row in selected_train_rows],
         "training_languages_used": dict(Counter(row.get("language", "unknown") for row in selected_train_rows)),
@@ -487,11 +520,17 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--federated-runner-id", type=int, default=None)
+    parser.add_argument("--federated-num-runners", type=int, default=20)
+    parser.add_argument("--federated-shared-a", action="store_true")
     args = parser.parse_args()
     report = run_pilot(
         data_dir=args.data_dir, output_dir=args.output_dir,
         threads=args.threads, max_steps=args.max_steps,
         learning_rate=args.learning_rate, seed=args.seed,
+        federated_runner_id=args.federated_runner_id,
+        federated_num_runners=args.federated_num_runners,
+        federated_shared_a=args.federated_shared_a,
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
