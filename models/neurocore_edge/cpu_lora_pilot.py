@@ -70,7 +70,9 @@ def attach_lora(backbone: nn.Module, *, rank: int = 2, last_layers: int = 2) -> 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
     rows = []
-    # Split only on the JSONL record delimiter. splitlines() also treats U+2028/U+2029\n    # inside Unicode prompt/answer text as record boundaries and corrupts valid JSON.\n    for line_number, line in enumerate(path.read_text(encoding="utf-8").split("\\n"), start=1):
+    # Split only on the JSONL record delimiter. splitlines() also treats U+2028/U+2029
+    # inside Unicode prompt/answer text as record boundaries and corrupts valid JSON.
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), start=1):
         if not line.strip():
             continue
         row = json.loads(line)
