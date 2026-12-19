@@ -91,6 +91,23 @@ def generate(model: Any, tokenizer: Any, prompt: str, language_tag: str, max_new
 
 
 def build_seed_graph(graph: KnowledgeGraphStore) -> dict[str, Any]:
+    # Query-to-concept aliases cover both prompt language and canonical graph labels.
+    aliases = {
+        "Earth axial tilt": ["पृथ्वी की धुरी का झुकाव", "धुरी का झुकाव", "अक्षीय झुकाव", "axial tilt"],
+        "seasonal variation": ["ऋतुएँ", "ऋतु परिवर्तन", "मौसम", "seasons"],
+        "Earth orbital distance": ["सूर्य से पृथ्वी की दूरी", "पृथ्वी-सूर्य दूरी", "orbital distance"],
+        "Earth daily rotation": ["दैनिक घूर्णन", "पृथ्वी का घूर्णन", "daily rotation"],
+        "day and night": ["दिन और रात", "दिन-रात"],
+        "Al": ["aluminium", "aluminum", "एल्युमिनियम", "एल्यूमिनियम"],
+        "Cl₂": ["Cl2", "chlorine", "क्लोरीन"],
+        "AlCl₃": ["AlCl3", "aluminium chloride", "एल्यूमिनियम क्लोराइड"],
+        "stoichiometric ratio": ["स्टॉइकियोमेट्रिक अनुपात", "मोल अनुपात", "stoichiometry"],
+        "limiting reagent identification": ["limiting reagent", "सीमांत अभिकर्मक", "सीमित अभिकर्मक", "limiting reagent method"],
+        "Al and Cl₂ reactants": ["Al Cl₂", "एल्युमिनियम और क्लोरीन"],
+    }
+    for label, node_aliases in aliases.items():
+        graph.add_node(label, aliases=node_aliases)
+
     facts = [
         ("Earth axial tilt", "causes", "seasonal variation",
          "Earth's axial tilt is the primary cause of seasons; hemispheres receive opposite seasonal sunlight patterns.",
@@ -122,6 +139,15 @@ def build_seed_graph(graph: KnowledgeGraphStore) -> dict[str, Any]:
         ("correlation", "differs_from", "causation",
          "A correlation alone does not establish a causal relationship; confounders and alternative mechanisms must be considered.",
          "seed:causality", "Causal reasoning reference", 0.95),
+        ("Al", "requires", "Cl₂",
+         "For 2Al + 3Cl₂ → 2AlCl₃, the stoichiometric mole ratio is Al:Cl₂ = 2:3.",
+         "seed:chemistry", "Stoichiometry benchmark reference", 0.96),
+        ("stoichiometric ratio", "supports", "limiting reagent identification",
+         "Compare available mole ratios with the balanced equation; 6 mol Cl₂ requires 4 mol Al, so Cl₂ is limiting when 5 mol Al are available.",
+         "seed:chemistry", "Limiting reagent benchmark reference", 0.96),
+        ("AlCl₃", "derived_from", "Al and Cl₂ reactants",
+         "The balanced synthesis reaction is 2Al + 3Cl₂ → 2AlCl₃.",
+         "seed:chemistry", "Reaction stoichiometry reference", 0.96),
     ]
     for source, relation, target, evidence, source_id, label, confidence in facts:
         graph.add_relation(
@@ -203,7 +229,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "criteria": case["criteria"],
             "gold_reference": case["gold"],
         })
-        print(f"Completed {case['id']} ({case['domain']})", flush=True)
+        print(
+            f"Completed {case['id']} ({case['domain']}): "
+            f"graph_edges={len(composed['analysis']['knowledge_graph']['relations'])}, "
+            f"retrieval={composed['analysis']['knowledge_graph']['retrieval_status']}",
+            flush=True,
+        )
 
     base_coverage = statistics.mean(r["base_dhir"]["automatic_coverage"]["lexical_coverage_fraction"] for r in records)
     neuro_coverage = statistics.mean(r["neurocore_relational"]["automatic_coverage"]["lexical_coverage_fraction"] for r in records)

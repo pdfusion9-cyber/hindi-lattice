@@ -52,12 +52,12 @@ jobs:
           assert all(x.get("prompt") and x.get("criteria") and x.get("gold") for x in d)
           print("12 unique paired benchmark cases validated")
           PY
-      - name: Run actual pinned Dhīr-2B CPU smoke benchmark (2 cases)
+      - name: Run full pinned Dhīr-2B paired reasoning benchmark (12 cases)
         env:
           HF_HOME: ${{ runner.temp }}/hf-cache
           TRANSFORMERS_CACHE: ${{ runner.temp }}/hf-cache
         run: |
-          python models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py --output-dir neurocore_relational_benchmark_results --threads 4 --limit-cases 2 --max-new-tokens 96
+          python models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py --output-dir neurocore_relational_benchmark_results --threads 4 --limit-cases 12 --max-new-tokens 256
       - name: Upload paired reasoning benchmark report
         if: always()
         uses: actions/upload-artifact@v4

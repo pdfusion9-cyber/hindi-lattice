@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from relational_intelligence import KnowledgeGraphStore, extract_explicit_relations, propose_lexical_links
+from relational_intelligence import KnowledgeGraphStore, extract_explicit_relations, propose_lexical_links, _terms
 from prompt_intelligence import PromptIntelligence, understand_prompt, detect_emotional_cues
 from live_learning import LocalDocumentIndex
 
@@ -47,6 +47,32 @@ class RelationalIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["relations"][0]["edge_id"], edge.edge_id)
         self.assertEqual(result["relations"][0]["evidence"]["source_label"], "Biology notes")
         self.assertTrue(result["not_a_semantic_truth_proof"])
+
+    def test_devanagari_tokenization_and_bilingual_graph_retrieval(self):
+        terms = _terms("पृथ्वी पर ऋतुएँ क्यों बदलती हैं?")
+        self.assertIn("पृथ्वी", terms)
+        self.assertIn("ऋतुएँ", terms)
+
+        self.graph.add_node(
+            "Earth axial tilt",
+            aliases=["पृथ्वी की धुरी का झुकाव", "धुरी का झुकाव"],
+        )
+        self.graph.add_node(
+            "seasonal variation",
+            aliases=["ऋतुएँ", "ऋतु परिवर्तन"],
+        )
+        self.graph.add_relation(
+            "Earth axial tilt", "causes", "seasonal variation",
+            evidence_text="पृथ्वी की धुरी का झुकाव ऋतुओं के बदलाव का मुख्य कारण है।",
+            source_id="bilingual-fixture:seasons",
+            source_label="Bilingual astronomy test fixture",
+            extraction_method="human_reviewed",
+            confidence=0.95,
+            verified=True,
+        )
+        result = self.graph.retrieve_related("पृथ्वी पर ऋतुएँ क्यों बदलती हैं?", max_hops=1)
+        self.assertTrue(result["relations"])
+        self.assertEqual(result["retrieval_status"], "GRAPH_CONTEXT_FOUND")
 
     def test_conflicting_edges_are_preserved(self):
         e1 = self.graph.add_relation(

@@ -43,8 +43,10 @@ def _json(value: Any) -> str:
 
 
 def _terms(value: str) -> set[str]:
+    # Include the Devanagari block explicitly: Python's default \w class
+    # drops combining vowel signs (matras), fragmenting Hindi words.
     return {
-        token for token in re.findall(r"[^\W_]+", normalize_text(value), flags=re.UNICODE)
+        token for token in re.findall(r"[\w\u0900-\u097F]+", normalize_text(value), flags=re.UNICODE)
         if len(token) > 1
     }
 
