@@ -19,11 +19,18 @@ class RelationalIntelligenceTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_confounds_relation_type_is_supported(self):
-        graph = KnowledgeGraph()
-        graph.add_concept("A", "concept")
-        graph.add_concept("B", "concept")
-        graph.add_relation("A", "B", "confounds", evidence="benchmark fixture")
-        self.assertEqual(graph.relation_count(), 1)
+        edge = self.graph.add_relation(
+            "summer heat", "confounds", "ice cream sales and drowning",
+            evidence_text="Summer heat can increase both ice-cream sales and swimming exposure.",
+            source_id="benchmark:causal-confounder",
+            source_label="Causal reasoning benchmark fixture",
+            extraction_method="human_reviewed",
+            confidence=0.9,
+            verified=True,
+        )
+        self.assertEqual(edge.relation_type, "confounds")
+        result = self.graph.retrieve_related("summer heat", max_hops=1)
+        self.assertTrue(any(item["relation"] == "confounds" for item in result["relations"]))
 
     def test_explicit_relation_extraction_and_provenance(self):
         sentence = "Photosynthesis is similar to solar energy conversion."
