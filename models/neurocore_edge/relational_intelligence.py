@@ -23,7 +23,7 @@ RELATION_TYPES = {
     "similar_to", "differs_from", "analogous_to", "prerequisite_of",
     "temporal_before", "temporal_after", "depends_on", "example_of",
     "contains", "derived_from", "answers", "asks_about", "expresses_emotion",
-    "has_goal", "requires", "co_occurs_with",
+    "has_goal", "requires", "co_occurs_with", "confounds",
 }
 NODE_TYPES = {"concept", "claim", "document", "sentence", "task", "emotion", "event", "person", "process", "object"}
 EXTRACTION_METHODS = {"user_asserted", "source_document", "dataset_label", "rule_extracted", "human_reviewed", "model_proposed"}
