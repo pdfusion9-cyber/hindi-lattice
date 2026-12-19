@@ -25,8 +25,6 @@ jobs:
     env:
       OMP_NUM_THREADS: "4"
       MKL_NUM_THREADS: "4"
-      HF_HOME: ${{ runner.temp }}/hf-cache
-      TRANSFORMERS_CACHE: ${{ runner.temp }}/hf-cache
     steps:
       - uses: actions/checkout@v4
         with:
@@ -55,6 +53,9 @@ jobs:
           print("12 unique paired benchmark cases validated")
           PY
       - name: Run actual pinned Dhīr-2B CPU smoke benchmark (2 cases)
+        env:
+          HF_HOME: ${{ runner.temp }}/hf-cache
+          TRANSFORMERS_CACHE: ${{ runner.temp }}/hf-cache
         run: |
           python models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py --output-dir neurocore_relational_benchmark_results --threads 4 --limit-cases 2 --max-new-tokens 96
       - name: Upload paired reasoning benchmark report
