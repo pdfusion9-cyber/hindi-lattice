@@ -13,8 +13,8 @@ VAL_PER_SOURCE=100
 SOURCES=[
  {"id":"openai/gsm8k","revision":None,"config":"main","split":"train","license":"MIT","language":"en","kind":"gsm8k"},
  {"id":"tau/commonsense_qa","revision":None,"split":"train","license":"MIT","language":"en","kind":"commonsenseqa"},
- {"id":"allenai/ai2_arc","revision":None,"config":"ARC-Challenge","split":"train","license":"CC-BY-SA-4.0","language":"en","kind":"arc"},
- {"id":"allenai/ai2_arc","revision":None,"config":"ARC-Easy","split":"train","license":"CC-BY-SA-4.0","language":"en","kind":"arc"},
+ {"id":"allenai/ai2_arc","revision":None,"config":"ARC-Challenge","row_source":"allenai/ai2_arc:ARC-Challenge","split":"train","license":"CC-BY-SA-4.0","language":"en","kind":"arc"},
+ {"id":"allenai/ai2_arc","revision":None,"config":"ARC-Easy","row_source":"allenai/ai2_arc:ARC-Easy","split":"train","license":"CC-BY-SA-4.0","language":"en","kind":"arc"},
  {"id":"aaditya/databricks-dolly-15k-Hindi","revision":None,"split":"train","license":"CC-BY-SA-3.0","language":"hi","kind":"dolly"}
 ]
 def sha(b): return hashlib.sha256(b).hexdigest()
@@ -24,7 +24,7 @@ def normrow(i,lang,task,prompt,response,source,lic):
  return {"id":f"{source.replace('/','_')}-{i}","language":lang,"task":task,
  "prompt":prompt.strip(),"response":response.strip(),"source_dataset":source,"source_license":lic}
 def convert(src,row,i):
- k=src["kind"]; ds=src["id"]; lic=src["license"]; lang=src["language"]
+ k=src["kind"]; ds=src.get("row_source",src["id"]); lic=src["license"]; lang=src["language"]
  if k=="gsm8k":
   return normrow(i,lang,"math_reasoning","Solve this math word problem. Show concise calculation steps and the final answer.\n\n"+row["question"],row["answer"],ds,lic)
  if k=="commonsenseqa":
@@ -63,7 +63,7 @@ def main():
   nval=min(VAL_PER_SOURCE,max(1,len(rows)//10)); val_rows=rows[:nval]; tr_rows=rows[nval:nval+MAX_TRAIN_PER_SOURCE]
   if not tr_rows or not val_rows: raise RuntimeError("empty train/validation split")
   train.extend(tr_rows);val.extend(val_rows)
-  prov.append({"dataset_id":src["id"],"revision":rev,"config":src.get("config"),"upstream_split":src["split"],"license":src["license"],"language":src["language"],"source_rows":len(ds),"normalized_train_rows":len(tr_rows),"normalized_validation_rows":len(val_rows),"source_url":"https://huggingface.co/datasets/"+src["id"],"train_sha256":sha(json.dumps(tr_rows,ensure_ascii=False,sort_keys=True).encode()),"validation_sha256":sha(json.dumps(val_rows,ensure_ascii=False,sort_keys=True).encode()),"attribution_required":True})
+  prov.append({"dataset_id":src["id"],"source_key":src.get("row_source",src["id"]),"revision":rev,"config":src.get("config"),"upstream_split":src["split"],"license":src["license"],"language":src["language"],"source_rows":len(ds),"normalized_train_rows":len(tr_rows),"normalized_validation_rows":len(val_rows),"source_url":"https://huggingface.co/datasets/"+src["id"],"train_sha256":sha(json.dumps(tr_rows,ensure_ascii=False,sort_keys=True).encode()),"validation_sha256":sha(json.dumps(val_rows,ensure_ascii=False,sort_keys=True).encode()),"attribution_required":True})
  def write(name,rows):
   data="".join(json.dumps(x,ensure_ascii=False)+"\n" for x in rows).encode()
   (a.output/name).write_bytes(data);return sha(data)
