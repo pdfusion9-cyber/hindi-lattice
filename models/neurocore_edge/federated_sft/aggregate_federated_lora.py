@@ -81,12 +81,10 @@ def main() -> None:
         raise ValueError("federated train shards overlap with shared validation set")
     if len(seen_train_ids) != int(manifest.get("global_train_rows", -1)):
         raise ValueError("shard rows do not match global train row count")
-    if expected_global_ids is None:
-        raise FileNotFoundError("global train.jsonl is required for exact coverage verification")
     if seen_train_ids != expected_global_ids:
         raise ValueError("shards do not cover exactly the global train rows")
-    if len(validation_ids or []) == 0 and not (args.federated_manifest.parent / "validation.jsonl").exists():
-        raise FileNotFoundError("shared validation.jsonl is required")
+    if len(validation_ids) != int(manifest.get("validation_rows_shared_read_only", -1)):
+        raise ValueError("shared validation row count mismatch")
 
     worker_records = []
     for runner_id in range(args.expected_runners):
