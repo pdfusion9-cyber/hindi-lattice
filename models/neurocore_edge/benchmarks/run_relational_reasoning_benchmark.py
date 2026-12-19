@@ -31,7 +31,6 @@ from relational_intelligence import KnowledgeGraphStore
 from prompt_intelligence import PromptIntelligence
 
 EXPECTED_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
-MAX_NEW_TOKENS = 320
 SEED = 241219
 BENCHMARK_FILE = HERE / "neurocore_relational_reasoning_12.json"
 
@@ -55,12 +54,12 @@ def encode_prompt(tokenizer: Any, prompt: str, language_tag: str) -> dict[str, A
     return inputs
 
 
-def generate(model: Any, tokenizer: Any, prompt: str, language_tag: str) -> dict[str, Any]:
+def generate(model: Any, tokenizer: Any, prompt: str, language_tag: str, max_new_tokens: int) -> dict[str, Any]:
     inputs = encode_prompt(tokenizer, prompt, language_tag)
     input_ids = inputs["input_ids"]
     kwargs = {
         "input_ids": input_ids,
-        "max_new_tokens": MAX_NEW_TOKENS,
+        "max_new_tokens": int(max_new_tokens),
         "do_sample": False,
         "num_beams": 1,
         "use_cache": True,
@@ -160,8 +159,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     torch.set_num_threads(args.threads)
     torch.manual_seed(SEED)
     cases = json.loads(BENCHMARK_FILE.read_text(encoding="utf-8"))
-    if len(cases) < 10:
-        raise RuntimeError("benchmark set must contain at least 10 cases")
+    if args.limit_cases is not None:
+        if args.limit_cases < 1:
+            raise ValueError("--limit-cases must be positive")
+        cases = cases[:args.limit_cases]
+    if not cases:
+        raise RuntimeError("benchmark set is empty")
     model, tokenizer, loading_info = Dhir2BNeuroCore.import_pretrained(
         model_id=DEFAULT_MODEL_ID, revision=EXPECTED_REVISION, dtype=torch.bfloat16,
     )
@@ -176,13 +179,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     records = []
     for case in cases:
         # Condition A: raw request, no graph prompt construction.
-        base = generate(model, tokenizer, case["prompt"], case["language_tag"])
+        base = generate(model, tokenizer, case["prompt"], case["language_tag"], args.max_new_tokens)
         # Condition B: same model and tokenizer, with graph retrieval + prompt brief.
         composed = planner.compose_prompt(
             case["prompt"], language_tag=case["language_tag"], task="reasoning",
         )
         neuro_prompt = composed["composed_prompt"]
-        neuro = generate(model, tokenizer, neuro_prompt, case["language_tag"])
+        neuro = generate(model, tokenizer, neuro_prompt, case["language_tag"], args.max_new_tokens)
         records.append({
             "case_id": case["id"],
             "domain": case["domain"],
@@ -218,6 +221,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "experimental_difference": "NeuroCore receives provenance-aware graph retrieval and prompt-reasoning brief; no model weight update.",
         "loading_audit_problem_count": sum(len(loading_info.get(k, [])) for k in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")),
         "benchmark_cases": len(records),
+        "max_new_tokens": args.max_new_tokens,
         "graph_stats": graph_stats,
         "mean_lexical_coverage_proxy": {"base_dhir": base_coverage, "neurocore_relational": neuro_coverage},
         "mean_generation_seconds": {"base_dhir": base_latency, "neurocore_relational": neuro_latency},
@@ -239,9 +243,14 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-dir", default="neurocore_relational_benchmark_results")
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--limit-cases", type=int, default=None,
+                        help="Run only the first N cases for a bounded smoke benchmark")
+    parser.add_argument("--max-new-tokens", type=int, default=128)
     args = parser.parse_args()
     if args.threads < 1:
         raise ValueError("threads must be positive")
+    if args.max_new_tokens < 1 or args.max_new_tokens > 512:
+        raise ValueError("--max-new-tokens must be between 1 and 512")
     run(args)
 
 
