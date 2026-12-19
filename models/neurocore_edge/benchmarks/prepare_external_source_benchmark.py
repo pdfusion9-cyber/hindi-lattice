@@ -50,20 +50,27 @@ def convert(source,row,i):
         "criteria":["सही अंतिम संख्यात्मक उत्तर","गणना के चरण सही","सभी दी गई मात्राओं और शर्तों का उपयोग","उत्तर स्पष्ट और प्रश्न के अनुरूप"],"gold":gold,
         "source_dataset":source["id"],"source_license":source["license"]}
     if source["id"]=="datatune/LogiQA2.0":
-        # The Hugging Face mirror exposes this JSONL dataset as one text column.
-        # Unpack that serialized record before reading the MRC fields.
-        if "question" not in row or "options" not in row or "answer" not in row:
-            serialized=row.get("text")
-            if not isinstance(serialized,str):
-                raise ValueError("LogiQA row has no MRC fields and no serialized text record")
+        # Some mirrors expose a JSONL record in one column; others expose a
+        # flattened MRC record. Normalize both, and accept common passage aliases.
+        serialized=row.get("text")
+        if isinstance(serialized,str) and serialized.lstrip().startswith("{"):
             try:
                 parsed=json.loads(serialized)
             except json.JSONDecodeError as exc:
-                raise ValueError("LogiQA text column is not a valid serialized JSON MRC row") from exc
-            if not isinstance(parsed,dict):
-                raise ValueError("LogiQA serialized text record must decode to an object")
-            row=parsed
-        passage=req(row.get("text"),"text")
+                raise ValueError("LogiQA text column begins with JSON but is not a valid JSON record") from exc
+            if isinstance(parsed,dict) and ("question" in parsed or "options" in parsed):
+                row=parsed
+        if "question" not in row or "options" not in row or "answer" not in row:
+            raise ValueError("LogiQA MRC row missing required question/options/answer fields; available keys="+",".join(sorted(map(str,row.keys()))))
+        passage_value=None
+        for passage_key in ("text","passage","context","paragraph","article","document"):
+            candidate=row.get(passage_key)
+            if isinstance(candidate,str) and candidate.strip() and not candidate.lstrip().startswith("{"):
+                passage_value=candidate
+                break
+        if passage_value is None:
+            raise ValueError("LogiQA MRC row has no supported passage field; available keys="+",".join(sorted(map(str,row.keys()))))
+        passage=req(passage_value,"passage")
         q=req(row.get("question"),"question")
         opts=row.get("options")
         if not isinstance(opts,(list,tuple)) or len(opts)<2: raise ValueError("bad LogiQA options")
