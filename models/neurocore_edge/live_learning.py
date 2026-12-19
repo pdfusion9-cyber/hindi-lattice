@@ -8,6 +8,7 @@ while weight updates are opt-in, audited and kept as separate adapter versions.
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from contextlib import contextmanager
 import hashlib
 import json
