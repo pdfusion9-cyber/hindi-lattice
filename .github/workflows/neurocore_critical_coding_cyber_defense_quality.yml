@@ -1,0 +1,65 @@
+name: NeuroCore critical coding and cyber defense dataset quality
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/synthetic_sft/expert20_critical_coding_cyber_defense*.jsonl"
+      - "models/neurocore_edge/synthetic_sft/expert20_critical_coding_cyber_defense_manifest.json"
+      - ".github/workflows/neurocore_critical_coding_cyber_defense_quality.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  candidate-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate candidate structure, safety scope, and hashes
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root=Path("models/neurocore_edge/synthetic_sft")
+          train=root/"expert20_critical_coding_cyber_defense.jsonl"
+          val=root/"expert20_critical_coding_cyber_defense_validation.jsonl"
+          manifest=json.loads((root/"expert20_critical_coding_cyber_defense_manifest.json").read_text())
+          tr=[json.loads(x) for x in train.read_text().splitlines() if x.strip()]
+          va=[json.loads(x) for x in val.read_text().splitlines() if x.strip()]
+          assert len(tr)==21 and len(va)==6, (len(tr),len(va))
+          assert manifest["training_rows"]==len(tr) and manifest["validation_rows"]==len(va)
+          assert manifest["optimizer_steps_authorized"]==0
+          assert manifest["internal_research_allowed"] is False
+          assert manifest["commercial_training_allowed"] is False
+          assert manifest["public_redistribution_allowed"] is False
+          assert manifest["production_merge_allowed"] is False
+          for row in tr+va:
+              assert row["language"]=="en"
+              assert row["task"]=="critical_coding_cyber_defense"
+              assert row["prompt"].strip() and row["response"].strip()
+              forbidden=["steal credentials","credential theft code","malware persistence code","exploit payload"]
+              assert not any(term in row["response"].lower() for term in forbidden)
+          train_hash=hashlib.sha256(train.read_bytes()).hexdigest()
+          val_hash=hashlib.sha256(val.read_bytes()).hexdigest()
+          print(json.dumps({
+            "status":"CANDIDATE_QUALITY_PASS_NOT_TRAINING_APPROVAL",
+            "train_rows":len(tr),"validation_rows":len(va),
+            "train_sha256":train_hash,"validation_sha256":val_hash,
+            "training_started":False,"optimizer_steps":0,
+            "internal_training_allowed":False,
+            "commercial_training_allowed":False,
+            "public_redistribution_allowed":False,
+            "production_merge_allowed":False,
+            "next_gate":"owner dataset registration + independent semantic review + explicit internal research approval"
+          },indent=2))
+          PY
