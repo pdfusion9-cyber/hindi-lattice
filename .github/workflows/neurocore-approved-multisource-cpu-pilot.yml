@@ -9,13 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       optimizer_steps:
-        description: "Bounded pilot optimizer steps (1-100)"
+        description: "Bounded pilot optimizer steps (1-20)"
         required: true
         default: "20"
-      max_train_rows_per_source:
-        description: "Max curated rows per training source"
-        required: true
-        default: "1000"
 jobs:
   prepare-and-train:
     runs-on: ubuntu-latest
@@ -60,7 +56,7 @@ jobs:
         env:
           STEPS: ${{ inputs.optimizer_steps }}
         run: |
-          test "$STEPS" -ge 1 && test "$STEPS" -le 100
+          test "$STEPS" -ge 1 && test "$STEPS" -le 20
           python models/neurocore_edge/cpu_lora_pilot.py --data-dir artifacts/neurocore-approved-multisource-sft --output-dir artifacts/neurocore-approved-multisource-sft/training-output --threads 4 --max-steps "$STEPS"
       - name: Verify pilot scope and adapter integrity
         run: |
@@ -68,7 +64,7 @@ jobs:
           import json,pathlib,hashlib
           p=pathlib.Path("artifacts/neurocore-approved-multisource-sft/training-output")
           r=json.loads((p/"cpu_lora_pilot_report.json").read_text())
-          assert r["training_steps"] <= 100
+          assert r["training_steps"] <= 20
           assert r["base_weights_trainable"] is False
           assert r["base_weights_merged_or_overwritten"] is False
           assert r["adapter_merged"] is False

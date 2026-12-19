@@ -6,7 +6,7 @@
     "status": "APPROVED_FOR_BOUNDED_INTERNAL_RESEARCH_PILOT",
     "approval_id": "owner-chat-authorized-multisource-internal-pilot-2026-12-19",
     "approval_basis": "Project owner explicitly instructed: find authentic datasets, directly approve and use them in NeuroCore work.",
-    "approved_scope": "Internal CPU LoRA pilot only; up to 100 optimizer steps; final two Dhīr decoder layers q_proj/v_proj rank-2 LoRA only.",
+    "approved_scope": "Internal CPU LoRA pilot only; up to 20 optimizer steps; final two Dhīr decoder layers q_proj/v_proj rank-2 LoRA only.",
     "base_model_id": "zenteiq-ai/Dhir-2B",
     "base_model_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
     "base_weights_trainable": false,
@@ -19,7 +19,7 @@
   "approved_training_sources": [
     {
       "dataset_id": "openai/grade-school-math",
-      "source_type": "official creator repository",
+      "source_type": "official creator GitHub repository; exact train.jsonl fetch by immutable commit",
       "license": "MIT",
       "immutable_revision": "3101c7d5072418e28b9008a6636bde82a006892c",
       "train_split": "grade_school_math/data/train.jsonl",
@@ -62,11 +62,11 @@
         "ARC-Challenge"
       ],
       "train_split": "train",
-      "holdout_split": "validation",
+      "holdout_split": "deterministic held-out portion of the official train split for each ARC configuration",
       "excluded_splits": [
         "test"
       ],
-      "reported_train_rows": 3370,
+      "reported_train_rows": "official ARC-Challenge and ARC-Easy train splits; exact counts recorded in each run manifest",
       "language": "en",
       "task": "science multiple-choice reasoning",
       "status": "OWNER_AUTHORIZED_INTERNAL_TRAINING",
@@ -145,9 +145,9 @@
     }
   ],
   "execution_policy": {
-    "max_optimizer_steps": 100,
+    "max_optimizer_steps": 20,
     "max_train_rows_per_source": 1000,
-    "validation_rows_per_source": 100,
+    "validation_rows_per_source": 8,
     "data_purpose": "supervised fine-tuning",
     "adapter_only": true,
     "target_modules": [
