@@ -46,18 +46,14 @@ jobs:
           python -m py_compile neurocore_noexperts_self_correction_train.py test_neurocore_noexperts_self_correction_train.py
           python -m unittest -v test_neurocore_noexperts_self_correction_train.py
 
-      - name: Restore checkpoint from the latest successful run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p .neurocore-resume
-          PREVIOUS_RUN_ID="$(gh run list --workflow neurocore_noexperts_approved_training.yml --branch "$GITHUB_REF_NAME" --status success --json databaseId --limit 20 | python -c 'import json,sys; rows=json.load(sys.stdin); print(rows[0]["databaseId"] if rows else "")')"
-          if [ -n "$PREVIOUS_RUN_ID" ]; then
-            echo "Attempting checkpoint restore from successful run $PREVIOUS_RUN_ID"
-            gh run download "$PREVIOUS_RUN_ID" --name neurocore-self-correction-latest-checkpoint --dir .neurocore-resume || echo "No prior checkpoint artifact found; starting from step zero."
-          else
-            echo "No previous successful training workflow; starting from step zero."
-          fi
+      - name: Restore checkpoint artifact from previous run
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: neurocore_noexperts_approved_training.yml
+          branch: feat/neurocore-commercial-readiness-audit-20261218
+          name: neurocore-self-correction-latest-checkpoint
+          path: .neurocore-resume
+          if_no_artifact_found: warn
 
       - name: Validate approval registry
         run: |
