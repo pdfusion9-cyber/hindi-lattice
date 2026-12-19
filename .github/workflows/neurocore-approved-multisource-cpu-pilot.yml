@@ -177,7 +177,7 @@ jobs:
           PY
       - name: Execute bounded internal LoRA CPU pilot
         env:
-          STEPS: ${{ inputs.optimizer_steps }}
+          STEPS: ${{ inputs.optimizer_steps || '20' }}
         run: |
           test "$STEPS" -ge 1 && test "$STEPS" -le 20
           python models/neurocore_edge/cpu_lora_pilot.py --data-dir artifacts/neurocore-approved-multisource-sft --output-dir artifacts/neurocore-approved-multisource-sft/training-output --threads 4 --max-steps "$STEPS"
