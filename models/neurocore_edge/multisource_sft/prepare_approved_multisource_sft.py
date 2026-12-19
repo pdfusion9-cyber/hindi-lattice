@@ -2,7 +2,7 @@
 and emit revision/hash/provenance manifests. Never touches canonical model weights.
 """
 from __future__ import annotations
-import argparse, hashlib, json, random, re
+import argparse, hashlib, json, random, re, subprocess
 from pathlib import Path
 from datasets import load_dataset
 from huggingface_hub import HfApi
@@ -51,9 +51,17 @@ def main():
  for src in SOURCES:
   rev=src["revision"] or HfApi().dataset_info(src["id"],revision="main").sha
   if not rev: raise RuntimeError("unable to pin dataset revision "+src["id"])
-  kw={"path":src["id"],"split":src["split"],"revision":rev,"trust_remote_code":False}
-  if src.get("config"):kw["name"]=src["config"]
-  ds=load_dataset(**kw)
+  if src["kind"]=="gsm8k":
+   import tempfile
+   with tempfile.TemporaryDirectory() as td:
+    subprocess.run(["git","clone","--depth","1","--branch",rev,"https://github.com/openai/grade-school-math.git",td],check=True,capture_output=True,text=True)
+    import csv
+    csv_path=Path(td)/"grade_school_math"/"data"/"train.jsonl"
+    ds=[json.loads(line) for line in csv_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+  else:
+   kw={"path":src["id"],"split":src["split"],"revision":rev,"trust_remote_code":False}
+   if src.get("config"):kw["name"]=src["config"]
+   ds=load_dataset(**kw)
   rows=[]
   for ix,r in enumerate(ds):
    try: rows.append(convert(src,r,ix))
