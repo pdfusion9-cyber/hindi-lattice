@@ -6,6 +6,7 @@ on:
       - feat/neurocore-commercial-readiness-audit-20261218
     paths:
       - "models/neurocore_edge/neurocore_noexperts_self_correction_train.py"
+      - "models/neurocore_edge/test_neurocore_noexperts_self_correction_train.py"
       - "models/neurocore_edge/dataset_approval.json"
       - ".github/workflows/neurocore_noexperts_approved_training.yml"
   workflow_dispatch:
