@@ -18,6 +18,13 @@ class RelationalIntelligenceTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_confounds_relation_type_is_supported(self):
+        graph = KnowledgeGraph()
+        graph.add_concept("A", "concept")
+        graph.add_concept("B", "concept")
+        graph.add_relation("A", "B", "confounds", evidence="benchmark fixture")
+        self.assertEqual(graph.relation_count(), 1)
+
     def test_explicit_relation_extraction_and_provenance(self):
         sentence = "Photosynthesis is similar to solar energy conversion."
         found = extract_explicit_relations(sentence)
