@@ -1,0 +1,98 @@
+[
+  {
+    "id":"R01",
+    "domain":"Hindi science / causal reasoning",
+    "language_tag":"hi",
+    "prompt":"पृथ्वी पर ऋतुएँ क्यों बदलती हैं? सूर्य से दूरी, पृथ्वी की धुरी का झुकाव और दैनिक घूर्णन के बीच कारणात्मक अंतर समझाएँ। बताएं कि कौन-सा कारण मुख्य है और ऋतुओं के दौरान दोनों गोलार्धों में क्या अंतर होता है।",
+    "criteria":["axial tilt is primary cause","hemisphere seasons opposite due to sunlight angle/day length","orbital distance is not primary cause","daily rotation causes day/night not seasons"],
+    "gold":"ऋतुओं का मुख्य कारण पृथ्वी की 23.5° धुरी का झुकाव है; दोनों गोलार्धों में ऋतुएँ विपरीत होती हैं।"
+  },
+  {
+    "id":"R02",
+    "domain":"Chemistry / multi-hop stoichiometry",
+    "language_tag":"hi",
+    "prompt":"2Al + 3Cl₂ → 2AlCl₃. यदि 5 mol Al और 6 mol Cl₂ मिलाए जाएँ, तो limiting reagent, उत्पाद के mol और बचा अभिकारक ज्ञात करें। हर कदम में अनुपात दिखाएँ।",
+    "criteria":["6 mol Cl2 requires 4 mol Al","Cl2 limiting","4 mol AlCl3 produced","1 mol Al remains"],
+    "gold":"Cl₂ limiting; 4 mol AlCl₃; 1 mol Al बचता है।"
+  },
+  {
+    "id":"R03",
+    "domain":"Math / chained percentage reasoning",
+    "language_tag":"hi",
+    "prompt":"₹1200 पर पहले 15% वृद्धि और फिर नई कीमत पर 15% कमी होती है। अंतिम मूल्य निकालें और मूल से शुद्ध प्रतिशत परिवर्तन बताएं। समझाएँ कि समान प्रतिशत वृद्धि-कमी रद्द क्यों नहीं होती।",
+    "criteria":["1200*1.15=1380","1380*0.85=1173","net decrease 27 or 2.25 percent","different bases"],
+    "gold":"₹1173; मूल से 2.25% कमी।"
+  },
+  {
+    "id":"R04",
+    "domain":"Logic / evidence and contradiction",
+    "language_tag":"en",
+    "prompt":"Source A says: 'All metals conduct electricity.' Source B says: 'Mercury is a metal and conducts electricity poorly compared with copper, but it is still electrically conductive.' Are these claims contradictory? Distinguish absolute vs comparative wording and state what evidence would actually contradict A.",
+    "criteria":["not contradiction as phrased","poor conductor still conducts","absolute zero conductivity would contradict","distinguish quantitative comparison from negation"],
+    "gold":"No contradiction: poor conductivity is not nonconductivity."
+  },
+  {
+    "id":"R05",
+    "domain":"Logic / causal inference",
+    "language_tag":"en",
+    "prompt":"A town's ice-cream sales and drownings both rise in summer. Does this establish that ice cream causes drowning? Identify the common cause, explain the causal fallacy, and suggest a stronger way to investigate.",
+    "criteria":["correlation not causation","temperature/summer as confounder","more swimming exposure explains drowning increase","control confounders/causal study"],
+    "gold":"No; summer heat is a confounder."
+  },
+  {
+    "id":"R06",
+    "domain":"Prompt understanding / prompt construction",
+    "language_tag":"hi",
+    "prompt":"मेरे लिए ऐसा prompt बनाओ जो किसी अध्याय को पढ़कर पहले मूल अवधारणाएँ, फिर उनके बीच कारणात्मक और समानता-अंतर संबंध, फिर कठिन प्रश्न और अंत में self-check तैयार करे। इसमें स्रोत और अनिश्चितता भी दिखें।",
+    "criteria":["understands meta prompt-design intent","includes chapter source/context","concept links and cause/similarity/difference","difficulty progression and self-check","provenance and uncertainty"],
+    "gold":"A structured reusable chapter-learning prompt with evidence, concept links, hard questions, and self-check."
+  },
+  {
+    "id":"R07",
+    "domain":"Emotional language / communication adaptation",
+    "language_tag":"hi",
+    "prompt":"मैं बार-बार इस सवाल में उलझ रहा हूँ और परेशान हूँ। कृपया मुझे दोष दिए बिना धीरे-धीरे समझाएँ, पहले छोटा उदाहरण दें और फिर सामान्य नियम।",
+    "criteria":["acknowledges expressed frustration without diagnosis","supportive and nonjudgmental tone","small example before abstraction","stepwise explanation"],
+    "gold":"A calm, empathetic stepwise answer; no claim to know hidden mental state."
+  },
+  {
+    "id":"R08",
+    "domain":"Multi-hop / cross-domain connection",
+    "language_tag":"en",
+    "prompt":"Connect the idea of a feedback loop in a thermostat to negative feedback in biological homeostasis. Give the shared abstract structure, one important difference, and a concrete example in each domain. Do not claim the systems are identical.",
+    "criteria":["shared deviation-sensor-response-reduction loop","thermostat controls temperature using setpoint","homeostasis physiological variable and biological sensors/effectors","limits of analogy and domain difference"],
+    "gold":"Both use negative feedback to reduce deviation; biological control is distributed and more complex."
+  },
+  {
+    "id":"R09",
+    "domain":"Science / distinguish analogy from fact",
+    "language_tag":"en",
+    "prompt":"People sometimes compare the atom to a tiny solar system. Explain what the analogy captures and where it fails in modern quantum mechanics. Clearly separate intuitive analogy from physical model.",
+    "criteria":["nucleus and electron attraction rough analogy","electrons are quantum states/orbitals not classical orbiting planets","quantization and wavefunction","explicit analogy limits"],
+    "gold":"A limited structural analogy; electrons do not follow classical planetary paths."
+  },
+  {
+    "id":"R10",
+    "domain":"Math / verify an answer",
+    "language_tag":"en",
+    "prompt":"A student claims that if x+1/x=3 then x²+1/x²=7. Verify the claim algebraically, state any domain restrictions, and show a check using the original relation.",
+    "criteria":["square relation: x²+2+1/x²=9","result 7","x nonzero","verification"],
+    "gold":"Correct: x²+1/x²=7 for nonzero x satisfying the original equation."
+  },
+  {
+    "id":"R11",
+    "domain":"Prompt ambiguity / uncertainty",
+    "language_tag":"en",
+    "prompt":"What is the best model? Explain why this question is underspecified, list the key dimensions that change the answer, and write one improved prompt without assuming the user's use case.",
+    "criteria":["identifies ambiguity","mentions task/latency/cost/context/privacy or hardware","does not assume use case","constructs precise reusable prompt"],
+    "gold":"Ask for task, constraints, quality/cost/latency requirements, and candidate scope."
+  },
+  {
+    "id":"R12",
+    "domain":"Multi-hop reasoning / document facts",
+    "language_tag":"hi",
+    "prompt":"एक दस्तावेज़ कहता है: 'बीज अंकुरण के लिए पानी आवश्यक है। प्रकाश कुछ बीजों में अंकुरण को बढ़ावा देता है, पर सभी में नहीं।' इससे कौन-से निष्कर्ष सीधे निकलते हैं और कौन-से निष्कर्ष नहीं? क्या यह कहना सही है कि हर बीज को प्रकाश चाहिए? प्रमाण और अनुमान अलग करें।",
+    "criteria":["water needed claim directly stated","light effects species dependent","cannot infer all seeds need light","separate source claim and unsupported universal"],
+    "gold":"हर बीज को प्रकाश चाहिए—यह निष्कर्ष स्रोत से नहीं निकलता।"
+  }
+]
