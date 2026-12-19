@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "registry_id": "neurocore_external_dataset_sources_v1",
+  "updated_utc": "2026-12-19",
+  "policy": {
+    "default": "evaluation_only_or_pending_review",
+    "rule": "No third-party source enters optimizer batches until source-level rights, commercial-training scope, privacy, consent, schema, split separation, immutable revision and exact corpus hashes receive explicit approval.",
+    "note": "A dataset-card license does not automatically clear upstream/source-level content rights."
+  },
+  "evaluation_sources": [
+    {
+      "dataset_id": "nvidia/GSM8K-Hi",
+      "license": "CC-BY-4.0",
+      "split": "test",
+      "language": "Hindi",
+      "reported_rows": 1319,
+      "purpose": "external Hindi multi-step arithmetic evaluation only",
+      "status": "selected_for_external_benchmark",
+      "url": "https://huggingface.co/datasets/nvidia/GSM8K-Hi",
+      "citation": "Benchmarking Hindi LLMs, arXiv:2508.19831"
+    },
+    {
+      "dataset_id": "datatune/LogiQA2.0",
+      "license": "MIT (dataset card)",
+      "split": "test",
+      "language": "English",
+      "reported_train_rows": 63700,
+      "purpose": "external English logical reasoning evaluation only",
+      "status": "selected_for_external_benchmark",
+      "url": "https://huggingface.co/datasets/datatune/LogiQA2.0",
+      "citation": "LogiQA 2.0, DOI:10.1109/TASLP.2023.3293046"
+    },
+    {
+      "dataset_id": "ai4bharat/ai2_arc-hi",
+      "license": "CC-BY-SA-4.0",
+      "config": "ARC-Challenge",
+      "split": "test",
+      "language": "Hindi",
+      "reported_total_rows": 4417,
+      "purpose": "external Hindi science reasoning evaluation only",
+      "status": "selected_for_external_benchmark",
+      "url": "https://huggingface.co/datasets/ai4bharat/ai2_arc-hi",
+      "attribution": "AI4Bharat Hindi translation of AI2 ARC using IndicTrans2; preserve CC-BY-SA-4.0 attribution/share-alike on redistribution"
+    }
+  ],
+  "training_candidates_pending_review": [
+    {
+      "dataset_id": "project-numina/NuminaMath-CoT",
+      "license": "Apache-2.0 (dataset card)",
+      "split": "train",
+      "reported_rows": 859608,
+      "language": "English",
+      "status": "pending_source_provenance_and_human_review",
+      "blocker": "Dataset card reports collection from exam PDFs and online math forums followed by translation; verify source and derivative rights."
+    },
+    {
+      "dataset_id": "nvidia/OpenMathInstruct-2",
+      "license": "CC-BY-4.0 (dataset card)",
+      "split": "train_1M and additional shards",
+      "reported_rows": "14M problem-solution pairs (dataset card)",
+      "language": "English",
+      "status": "pending_source_provenance_and_human_review",
+      "blocker": "Generated from GSM8K and MATH source problems; inspect upstream license compatibility, attribution obligations, quality and duplication before training."
+    },
+    {
+      "dataset_id": "ai4bharat/IndicQA",
+      "license": "CC-BY-4.0",
+      "language": "Hindi plus other Indic languages",
+      "status": "pending_schema_and_source_review",
+      "blocker": "Multilingual closed-domain QA; static safe import and exact Hindi schema need review."
+    },
+    {
+      "dataset_id": "ai4bharat/MILU",
+      "license": "CC-BY-4.0",
+      "split": "Hindi/test",
+      "reported_rows": 14837,
+      "language": "Hindi",
+      "status": "gated_access_required_not_downloaded",
+      "blocker": "Hugging Face requires access conditions and contact-information sharing; no access attempted."
+    }
+  ],
+  "excluded_or_restricted": [
+    {
+      "dataset_id": "scienceqa",
+      "license": "CC-BY-NC-SA",
+      "decision": "excluded from commercial-readiness training",
+      "reason": "NonCommercial term is incompatible with commercial training approval."
+    },
+    {
+      "dataset_id": "allenai/openbookqa",
+      "license": "unknown on dataset card",
+      "decision": "not selected",
+      "reason": "Insufficiently clear license in inspected card."
+    }
+  ]
+}
