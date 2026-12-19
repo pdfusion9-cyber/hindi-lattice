@@ -42,7 +42,7 @@ jobs:
           p=pathlib.Path("artifacts/neurocore-approved-multisource-sft")
           m=json.loads((p/"manifest.json").read_text())
           assert m["train_rows"] > 0 and m["validation_rows"] > 0
-          assert len(m["sources"]) == 4
+          assert len(m["sources"]) == 5
           assert all(len(s["revision"]) == 40 for s in m["sources"])
           assert all(s["license"] in ("MIT","CC-BY-SA-4.0","CC-BY-SA-3.0") for s in m["sources"])
           for name,key in (("train.jsonl","train_sha256"),("validation.jsonl","validation_sha256")):
