@@ -44,3 +44,48 @@ jobs:
         run: |
           cd models/neurocore_edge
           python -m unittest -v test_relational_intelligence
+
+  paired-dhir-reasoning-benchmark:
+    needs: relational-intelligence-tests
+    if: needs.relational-intelligence-tests.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HOME: ${{ runner.temp }}/hf-cache
+      TRANSFORMERS_CACHE: ${{ runner.temp }}/hf-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU benchmark dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "transformers==4.49.0" "safetensors==0.5.3" "accelerate==1.4.0" "sentencepiece==0.2.0" "huggingface_hub==0.29.3"
+      - name: Compile benchmark runner and validate dataset
+        run: |
+          python -m py_compile models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
+          python - <<'PY'
+          import json
+          p="models/neurocore_edge/benchmarks/neurocore_relational_reasoning_12.json"
+          d=json.load(open(p,encoding="utf-8"))
+          assert len(d)==12 and len({x["id"] for x in d})==12
+          assert all(x.get("prompt") and x.get("criteria") and x.get("gold") for x in d)
+          print("12 unique paired benchmark cases validated")
+          PY
+      - name: Run actual pinned Dhīr-2B paired inference benchmark
+        run: |
+          python models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py --output-dir neurocore_relational_benchmark_results --threads 4
+      - name: Upload paired reasoning benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-relational-reasoning-benchmark
+          path: neurocore_relational_benchmark_results/
+          if-no-files-found: warn
+          retention-days: 30
