@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 jobs:
-  relational-intelligence-tests:
+  relational_tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -46,8 +46,7 @@ jobs:
           python -m unittest -v test_relational_intelligence
 
   paired-dhir-reasoning-benchmark:
-    needs: relational-intelligence-tests
-    if: needs.relational-intelligence-tests.result == 'success'
+    needs: relational_tests
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
