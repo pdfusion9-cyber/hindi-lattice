@@ -22,6 +22,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 import torch
 from safetensors.torch import load_file, save_file
+from relational_intelligence import KnowledgeGraphStore
 
 
 SUPPORTED_TEXT_EXTENSIONS = {
@@ -118,6 +119,7 @@ class LocalDocumentIndex:
         self.chunks_path = self.root / "chunks.jsonl"
         self.docs_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self.graph = KnowledgeGraphStore(self.root / "knowledge_graph.sqlite3")
 
     def ingest(self, path: str | Path, *, source_label: str | None = None) -> dict[str, Any]:
         source = Path(path).expanduser().resolve()
@@ -161,6 +163,12 @@ class LocalDocumentIndex:
             }
             for index, chunk in enumerate(chunks)
         ]
+        graph_result = self.graph.ingest_document(
+            text,
+            source_id=doc_id,
+            source_label=manifest["source_label"],
+            source_sha256=raw_sha,
+        )
         with self._lock:
             existing = []
             if self.chunks_path.exists():
@@ -174,7 +182,7 @@ class LocalDocumentIndex:
             temp = self.chunks_path.with_name(self.chunks_path.name + f".tmp-{uuid.uuid4().hex}")
             temp.write_text("\n".join(json.dumps(row, ensure_ascii=False) for row in existing) + "\n", encoding="utf-8")
             os.replace(temp, self.chunks_path)
-        return {**manifest, "chunks": chunks, "indexed_rows": len(rows)}
+        return {**manifest, "chunks": chunks, "indexed_rows": len(rows), "knowledge_graph": graph_result}
 
     def search(self, query: str, *, top_k: int = 5) -> list[dict[str, Any]]:
         if not query.strip() or top_k < 1:
