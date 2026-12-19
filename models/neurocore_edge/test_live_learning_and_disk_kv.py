@@ -9,6 +9,7 @@ import torch
 
 from disk_kv_cache import DiskKVCache
 from live_learning import LocalDocumentIndex, SnapshotRegistry, LiveLearningCoordinator
+from prompt_aware_inference import generate_prompt_aware
 
 
 class FakePast:
@@ -121,6 +122,58 @@ class LiveLearningAndDiskKVTests(unittest.TestCase):
             self.assertGreater(result["chunk_count"], 0)
         finally:
             coordinator.shutdown()
+
+    def test_prompt_aware_inference_exposes_disk_cache_and_live_retrieval(self):
+        index = LocalDocumentIndex(self.root / "index")
+        doc = self.root / "notes.txt"
+        doc.write_text("NeuroCore retrieval should cite local notes when relevant.", encoding="utf-8")
+        index.ingest(doc)
+        registry = SnapshotRegistry(self.root / "snapshots")
+        base = registry.register_base(
+            base_model_id=self.identity["model_id"],
+            base_model_revision=self.identity["base_model_revision"],
+            tokenizer_vocab_sha256=self.identity["tokenizer_vocab_sha256"],
+        )
+        registry.promote(base)
+
+        class FakeTokenizer:
+            eos_token_id = 3
+            def __call__(self, text, return_tensors="pt", truncation=True, max_length=None):
+                return {"input_ids": torch.tensor([[1, 2, 3, 4]]), "attention_mask": torch.ones((1, 4), dtype=torch.long)}
+            def decode(self, ids, skip_special_tokens=True):
+                return "test generated response"
+
+        class FakeBackbone(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.zeros(1))
+                self.calls = 0
+            def forward(self, input_ids, attention_mask=None, use_cache=True, past_key_values=None):
+                self.calls += 1
+                seq = int(input_ids.shape[-1]) if past_key_values is None else int(input_ids.shape[-1]) + int(past_key_values[0][0].shape[-2])
+                key = torch.zeros((1, 1, seq, 2), dtype=torch.float32)
+                value = torch.ones_like(key)
+                logits = torch.tensor([[[0.0, 0.0, 1.0, 0.0]]], dtype=torch.float32)
+                return type("Output", (), {"past_key_values": ((key, value),), "logits": logits})()
+
+        model = FakeBackbone()
+        cache = DiskKVCache(self.root / "kv")
+        first = generate_prompt_aware(
+            model, FakeTokenizer(), "NeuroCore retrieval notes",
+            disk_kv_cache=cache, cache_identity=self.identity,
+            live_document_index=index, snapshot_registry=registry,
+            disk_cache_max_new_tokens=1,
+        )
+        second = generate_prompt_aware(
+            model, FakeTokenizer(), "NeuroCore retrieval notes",
+            disk_kv_cache=cache, cache_identity=self.identity,
+            live_document_index=index, snapshot_registry=registry,
+            disk_cache_max_new_tokens=1,
+        )
+        self.assertEqual(first["disk_kv_cache"]["cache_status"], "MISS_PREFILL_STORED")
+        self.assertEqual(second["disk_kv_cache"]["cache_status"], "HIT_PREFILL_REUSED")
+        self.assertTrue(second["live_learning"]["new_document_data_used_for_retrieval"])
+        self.assertEqual(second["live_learning"]["snapshot_version_pinned"], base.version)
 
     def test_training_rejected_without_explicit_approval(self):
         index = LocalDocumentIndex(self.root / "index")
