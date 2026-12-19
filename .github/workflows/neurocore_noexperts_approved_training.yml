@@ -36,7 +36,13 @@ jobs:
       - name: Install project dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "torch>=2.6,<2.8" "transformers>=4.57.3,<5" "safetensors>=0.4.5" "accelerate>=0.26"
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6,<2.8"
+          python -m pip install "transformers>=4.57.3,<5" "safetensors>=0.4.5" "accelerate>=0.26"
+      - name: Compile trainer and run fail-closed checkpoint tests
+        run: |
+          python -m py_compile models/neurocore_edge/neurocore_noexperts_self_correction_train.py models/neurocore_edge/test_neurocore_noexperts_self_correction_train.py
+          python -m unittest -v models/neurocore_edge/test_neurocore_noexperts_self_correction_train.py
+
       - name: Restore checkpoint from the latest successful run
         env:
           GH_TOKEN: ${{ github.token }}
@@ -97,7 +103,7 @@ jobs:
           python models/neurocore_edge/neurocore_noexperts_self_correction_train.py \
             --output-dir artifacts/neurocore-self-correction \
             --total-steps 100 --threads 2 --max-walltime-minutes 330 \
-            "\${RESUME_ARGS[@]}"
+            "${RESUME_ARGS[@]}"
       - name: Always preserve latest checkpoint and audit report
         if: always()
         uses: actions/upload-artifact@v4
