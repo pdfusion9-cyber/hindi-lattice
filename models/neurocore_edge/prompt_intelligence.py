@@ -183,7 +183,11 @@ def understand_prompt(prompt: str, *, language_tag: str = "hi", task: str = "gen
         hits = sum(1 for pattern in patterns if re.search(pattern, folded, re.IGNORECASE))
         if hits:
             intent_scores.append((hits, intent))
-    intent_scores.sort(reverse=True)
+    # Stable tie-break keeps the declared task priority (comparison before meta-prompt design).
+    intent_scores.sort(key=lambda item: item[0], reverse=True)
+    if "make a prompt" in folded or "build a prompt" in folded:
+        if not any(intent == "prompt_creation" for _, intent in intent_scores):
+            intent_scores.append((1, "prompt_creation"))
     intents = [intent for _, intent in intent_scores]
     primary = intents[0] if intents else "general_question"
     formats = [
