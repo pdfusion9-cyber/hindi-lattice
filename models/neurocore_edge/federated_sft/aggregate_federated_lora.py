@@ -66,11 +66,19 @@ def main() -> None:
         seen_train_ids.update(row_ids)
 
     base_manifest = read_json(args.federated_manifest.parent / "source_manifest.json")
-    expected_global_ids: set[str] | None = None
+    if base_manifest.get("train_sha256") != manifest.get("global_train_sha256"):
+        raise ValueError("global train manifest SHA mismatch")
+    if base_manifest.get("validation_sha256") != manifest.get("validation_sha256"):
+        raise ValueError("validation manifest SHA mismatch")
+    from shard_multisource_sft import read_jsonl
     global_path = args.federated_manifest.parent / "train.jsonl"
-    if global_path.exists():
-        from shard_multisource_sft import read_jsonl
-        expected_global_ids = {str(row["id"]) for row in read_jsonl(global_path)}
+    validation_path = args.federated_manifest.parent / "validation.jsonl"
+    if not global_path.exists() or not validation_path.exists():
+        raise FileNotFoundError("global train and validation JSONL files are required")
+    expected_global_ids = {str(row["id"]) for row in read_jsonl(global_path)}
+    validation_ids = {str(row["id"]) for row in read_jsonl(validation_path)}
+    if seen_train_ids.intersection(validation_ids):
+        raise ValueError("federated train shards overlap with shared validation set")
     if len(seen_train_ids) != int(manifest.get("global_train_rows", -1)):
         raise ValueError("shard rows do not match global train row count")
     if expected_global_ids is None:
