@@ -1,0 +1,80 @@
+name: NeuroCore blind Base Dhīr vs LoRA reasoning benchmark
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/benchmarks/neurocore_blind_reasoning_24.json"
+      - "models/neurocore_edge/benchmarks/run_blind_reasoning_benchmark.py"
+      - ".github/workflows/neurocore_blind_reasoning_benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-blind-reasoning-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  paired-generation:
+    name: Generate 24 paired blind answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU inference dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.6,<2.8"
+          python -m pip install "transformers>=4.57.3,<5" "safetensors>=0.4.5" "accelerate>=0.26" "huggingface_hub>=0.30"
+      - name: Download exact approved internal-research pilot artifact
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: neurocore_noexperts_approved_training.yml
+          run_id: 50444625709
+          name: neurocore-self-correction-latest-checkpoint
+          path: .neurocore-trained-artifact
+          if_no_artifact_found: fail
+      - name: Verify adapter and benchmark before loading model
+        run: |
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          p=Path(".neurocore-trained-artifact/neurocore_self_correction_lora.safetensors")
+          assert p.is_file(), "trained LoRA adapter missing"
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          expected="a553bbc7a94f4f6963236764030ad61965a07b7a266db821267a9e07ae24b778"
+          assert digest==expected, (digest, expected)
+          cases=json.loads(Path("models/neurocore_edge/benchmarks/neurocore_blind_reasoning_24.json").read_text())
+          assert len(cases["cases"])==24
+          assert len({x["id"] for x in cases["cases"]})==24
+          assert cases["adapter_sha256"]==expected
+          print(json.dumps({"adapter_sha256":digest,"benchmark_cases":24,"status":"HASH_AND_CASES_VERIFIED"},indent=2))
+          PY
+      - name: Run paired blind generation on CPU
+        env:
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+        run: |
+          python models/neurocore_edge/benchmarks/run_blind_reasoning_benchmark.py \
+            --adapter .neurocore-trained-artifact/neurocore_self_correction_lora.safetensors \
+            --benchmark models/neurocore_edge/benchmarks/neurocore_blind_reasoning_24.json \
+            --output-dir artifacts/neurocore-blind-benchmark \
+            --threads 2
+      - name: Upload blind answers, unblind key, and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-blind-reasoning-24-run-${{ github.run_id }}
+          path: artifacts/neurocore-blind-benchmark/
+          if-no-files-found: error
+          retention-days: 30
