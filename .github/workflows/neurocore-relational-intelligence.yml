@@ -9,7 +9,7 @@ on:
       - models/neurocore_edge/prompt_intelligence.py
       - models/neurocore_edge/live_learning.py
       - models/neurocore_edge/prompt_aware_inference.py
-      - models/neurocore_edge/test_relational_intelligence.py models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
+      - models/neurocore_edge/test_relational_intelligence.py
       - models/neurocore_edge/benchmarks/neurocore_relational_reasoning_12.json
       - models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
       - .github/workflows/neurocore-relational-intelligence.yml
@@ -39,7 +39,7 @@ jobs:
           python -m pip install "safetensors==0.5.3" "transformers==4.49.0"
       - name: Compile relational and integrated inference modules
         run: |
-          python -m py_compile models/neurocore_edge/relational_intelligence.py models/neurocore_edge/prompt_intelligence.py models/neurocore_edge/live_learning.py models/neurocore_edge/prompt_aware_inference.py models/neurocore_edge/test_relational_intelligence.py
+          python -m py_compile models/neurocore_edge/relational_intelligence.py models/neurocore_edge/prompt_intelligence.py models/neurocore_edge/live_learning.py models/neurocore_edge/prompt_aware_inference.py models/neurocore_edge/test_relational_intelligence.py models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
       - name: Run relational intelligence tests
         run: |
           cd models/neurocore_edge
