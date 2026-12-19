@@ -9,7 +9,9 @@ on:
       - models/neurocore_edge/prompt_intelligence.py
       - models/neurocore_edge/live_learning.py
       - models/neurocore_edge/prompt_aware_inference.py
-      - models/neurocore_edge/test_relational_intelligence.py
+      - models/neurocore_edge/test_relational_intelligence.py models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
+      - models/neurocore_edge/benchmarks/neurocore_relational_reasoning_12.json
+      - models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
       - .github/workflows/neurocore-relational-intelligence.yml
   workflow_dispatch:
 
