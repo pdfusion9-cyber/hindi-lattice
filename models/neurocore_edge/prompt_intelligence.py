@@ -20,7 +20,7 @@ INTENT_PATTERNS = {
     "summarization": (r"\bsummar", r"\bkey points\b", r"\bextract\b", r"सारांश", r"मुख्य बिंदु", r"निष्कर्ष निकाल"),
     "planning": (r"\bplan\b", r"\broadmap\b", r"\bstep by step\b", r"\bstrategy\b", r"योजना", r"कार्ययोजना", r"चरणबद्ध"),
     "problem_solving": (r"\bsolve\b", r"\bcalculate\b", r"\bdebug\b", r"\bfix\b", r"हल करो", r"गणना", r"ठीक करो"),
-    "prompt_creation": (r"\bwrite a prompt\b", r"\bcreate a prompt\b", r"\bprompt for\b", r"\bimprove my prompt\b", r"प्रॉम्प्ट बनाओ", r"प्रोंप्ट लिखो", r"प्रॉम्प्ट सुधार"),
+    "prompt_creation": (r"\\bwrite a prompt\\b", r"\\bcreate a prompt\\b", r"\\bmake a prompt\\b", r"\\bbuild a prompt\\b", r"\\bprompt for\\b", r"\\bimprove my prompt\\b", r"प्रॉम्प्ट बनाओ", r"प्रोंप्ट लिखो", r"प्रॉम्प्ट सुधार"),
     "translation": (r"\btranslate\b", r"\btranslation\b", r"अनुवाद", r"भाषांतर"),
     "reflection": (r"\bwhat do you think\b", r"\breflect\b", r"\banalyze my thinking\b", r"क्या सोचते", r"विश्लेषण करो"),
     "factual_question": (r"\bwhen\b", r"\bwhere\b", r"\bwho\b", r"\bwhich\b", r"\bhow many\b", r"कब", r"कहाँ", r"कौन", r"कितना"),
