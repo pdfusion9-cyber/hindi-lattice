@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "expert_id": 20,
+  "domain": "critical_coding_cyber_defense",
+  "dataset_id": "local/neurocore_synthetic_sft/expert20_critical_coding_cyber_defense",
+  "revision": "a6e0a77719303d15cc24b799a0a7c4e2cc797f32",
+  "language": "English",
+  "training_file": "models/neurocore_edge/synthetic_sft/expert20_critical_coding_cyber_defense.jsonl",
+  "validation_file": "models/neurocore_edge/synthetic_sft/expert20_critical_coding_cyber_defense_validation.jsonl",
+  "training_rows": 21,
+  "validation_rows": 6,
+  "authoring": "Repository-authored original synthetic examples; no third-party corpus imported",
+  "intended_scope": "critical code review, secure-by-design, defensive cybersecurity, incident response, safe vulnerability triage",
+  "prohibited_scope": [
+    "credential theft",
+    "malware persistence",
+    "unauthorized exploitation",
+    "stealth/evasion",
+    "weaponized exploit payloads"
+  ],
+  "training_approval": "PENDING separate dataset registration, hash verification, semantic review, and owner approval",
+  "internal_research_allowed": false,
+  "commercial_training_allowed": false,
+  "public_redistribution_allowed": false,
+  "optimizer_steps_authorized": 0,
+  "base_weights_trainable": false,
+  "production_merge_allowed": false,
+  "notes": "This dataset is a candidate only. Schema/PII checks and independent semantic review are required before any training. Passing automated checks is not proof of security."
+}
