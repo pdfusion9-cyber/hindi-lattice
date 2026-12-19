@@ -11,6 +11,7 @@ from contextlib import contextmanager
 import hashlib
 import re
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
