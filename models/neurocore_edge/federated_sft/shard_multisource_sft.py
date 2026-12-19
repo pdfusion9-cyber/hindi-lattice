@@ -95,6 +95,7 @@ def main() -> None:
         raise RuntimeError(f"unbalanced or empty runner shards: {sizes}")
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    (args.output_dir / "train.jsonl").write_bytes(train_bytes)
     (args.output_dir / "validation.jsonl").write_bytes(validation_bytes)
     (args.output_dir / "source_manifest.json").write_text(
         json.dumps(source_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
