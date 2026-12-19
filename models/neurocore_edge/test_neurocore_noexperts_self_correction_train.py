@@ -1,4 +1,3 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +10,19 @@ from neurocore_noexperts_self_correction_train import (
     restore_checkpoint,
     validate_approval,
 )
+
+
+def make_lora_fixture():
+    """Mirror the production LoRALinear parameter naming/layout."""
+    backbone = torch.nn.Module()
+    backbone.layer = torch.nn.Module()
+    backbone.layer.q_proj = torch.nn.Module()
+    backbone.layer.q_proj.base = torch.nn.Linear(2, 2)
+    for parameter in backbone.layer.q_proj.base.parameters():
+        parameter.requires_grad_(False)
+    backbone.layer.q_proj.lora_A = torch.nn.Parameter(torch.ones(2, 2))
+    backbone.layer.q_proj.lora_B = torch.nn.Parameter(torch.ones(2, 2))
+    return backbone
 
 
 class ApprovalGateTests(unittest.TestCase):
@@ -61,74 +73,107 @@ class ApprovalGateTests(unittest.TestCase):
 
     def test_approved_exact_dataset_and_steps_pass(self):
         approval = self.base_approval()
-        record = validate_approval(approval, train_sha256=approval["approved_training_artifacts"][0]["sha256"], requested_total_steps=MAX_APPROVED_STEPS)
+        record = validate_approval(
+            approval,
+            train_sha256=approval["approved_training_artifacts"][0]["sha256"],
+            requested_total_steps=MAX_APPROVED_STEPS,
+        )
         self.assertEqual(record["expert_id"], 16)
 
     def test_over_100_steps_refused(self):
         approval = self.base_approval()
         with self.assertRaises(PermissionError):
-            validate_approval(approval, train_sha256=approval["approved_training_artifacts"][0]["sha256"], requested_total_steps=101)
+            validate_approval(
+                approval,
+                train_sha256=approval["approved_training_artifacts"][0]["sha256"],
+                requested_total_steps=101,
+            )
 
     def test_wrong_hash_refused(self):
         approval = self.base_approval()
         with self.assertRaises(PermissionError):
-            validate_approval(approval, train_sha256="0"*64, requested_total_steps=20)
+            validate_approval(
+                approval, train_sha256="0" * 64, requested_total_steps=20
+            )
 
     def test_missing_tokenizer_approval_refused(self):
         approval = self.base_approval()
         approval["approved_tokenizers"][0]["approved"] = False
         with self.assertRaises(PermissionError):
-            validate_approval(approval, train_sha256=approval["approved_training_artifacts"][0]["sha256"], requested_total_steps=20)
+            validate_approval(
+                approval,
+                train_sha256=approval["approved_training_artifacts"][0]["sha256"],
+                requested_total_steps=20,
+            )
 
     def test_commercial_permission_refused(self):
         approval = self.base_approval()
         approval["datasets"][0]["commercial_training_allowed"] = True
         with self.assertRaises(PermissionError):
-            validate_approval(approval, train_sha256=approval["approved_training_artifacts"][0]["sha256"], requested_total_steps=20)
+            validate_approval(
+                approval,
+                train_sha256=approval["approved_training_artifacts"][0]["sha256"],
+                requested_total_steps=20,
+            )
 
 
 class CheckpointGuardTests(unittest.TestCase):
-    def test_resume_rejects_provenance_mismatch(self):
-        module = torch.nn.Linear(2, 2)
-        for p in module.parameters():
-            p.requires_grad = False
-        module.lora_A = torch.nn.Parameter(torch.ones(2, 2))
-        module.lora_B = torch.nn.Parameter(torch.ones(2, 2))
-        optimizer = torch.optim.AdamW([module.lora_A, module.lora_B], lr=1e-3)
-        checkpoint = {
+    def make_checkpoint(self, module, optimizer, *, steps=3):
+        return {
             "architecture_version": "0.5.0-dhir-native-noexperts",
             "train_sha256": "abc",
-            "steps_completed": 2,
-            "data_cursor": 2,
+            "steps_completed": steps,
+            "data_cursor": steps,
             "adapter_state_dict": adapter_state(module),
             "optimizer_state_dict": optimizer.state_dict(),
             "torch_rng_state": torch.get_rng_state(),
         }
-        with tempfile.TemporaryDirectory() as d:
-            p=Path(d)/"ckpt.pt"
-            torch.save(checkpoint,p)
+
+    def test_adapter_state_contains_only_nested_lora_parameters(self):
+        module = make_lora_fixture()
+        state = adapter_state(module)
+        self.assertEqual(set(state), {
+            "layer.q_proj.lora_A",
+            "layer.q_proj.lora_B",
+        })
+
+    def test_resume_rejects_provenance_mismatch(self):
+        module = make_lora_fixture()
+        optimizer = torch.optim.AdamW(
+            [p for p in module.parameters() if p.requires_grad], lr=1e-3
+        )
+        checkpoint = self.make_checkpoint(module, optimizer, steps=2)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "checkpoint.pt"
+            torch.save(checkpoint, path)
             with self.assertRaises(ValueError):
-                restore_checkpoint(p,backbone=module,optimizer=optimizer,expected={"architecture_version":"different"})
+                restore_checkpoint(
+                    path,
+                    backbone=module,
+                    optimizer=optimizer,
+                    expected={"architecture_version": "different"},
+                )
 
     def test_resume_restores_step_and_cursor(self):
-        module=torch.nn.Linear(2,2)
-        module.lora_A=torch.nn.Parameter(torch.ones(2,2))
-        module.lora_B=torch.nn.Parameter(torch.ones(2,2))
-        optimizer=torch.optim.AdamW([module.lora_A,module.lora_B],lr=1e-3)
-        checkpoint={
-            "architecture_version":"0.5.0-dhir-native-noexperts",
-            "train_sha256":"abc",
-            "steps_completed":3,
-            "data_cursor":3,
-            "adapter_state_dict":adapter_state(module),
-            "optimizer_state_dict":optimizer.state_dict(),
-            "torch_rng_state":torch.get_rng_state(),
-        }
-        with tempfile.TemporaryDirectory() as d:
-            p=Path(d)/"ckpt.pt"
-            torch.save(checkpoint,p)
-            got=restore_checkpoint(p,backbone=module,optimizer=optimizer,expected={"architecture_version":"0.5.0-dhir-native-noexperts","train_sha256":"abc"})
-            self.assertEqual(got,3)
+        module = make_lora_fixture()
+        optimizer = torch.optim.AdamW(
+            [p for p in module.parameters() if p.requires_grad], lr=1e-3
+        )
+        checkpoint = self.make_checkpoint(module, optimizer, steps=3)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "checkpoint.pt"
+            torch.save(checkpoint, path)
+            completed = restore_checkpoint(
+                path,
+                backbone=module,
+                optimizer=optimizer,
+                expected={
+                    "architecture_version": "0.5.0-dhir-native-noexperts",
+                    "train_sha256": "abc",
+                },
+            )
+            self.assertEqual(completed, 3)
+
 
 if __name__ == "__main__":
     unittest.main()
