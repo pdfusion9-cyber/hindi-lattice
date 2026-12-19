@@ -54,11 +54,13 @@ jobs:
           PY
       - name: Install CPU PyTorch and test optimizer mechanics
         env:
+          RUNNER_ID: ${{ matrix.runner_id }}
           OMP_NUM_THREADS: "4"
           MKL_NUM_THREADS: "4"
         run: |
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install numpy
           python - <<'PY'
           import json, os, torch
           torch.set_num_threads(4)
@@ -165,7 +167,7 @@ jobs:
             rows=[json.loads(x) for x in b.splitlines()]
             assert all(all(isinstance(r.get(k),str) and r[k].strip() for k in ("id","language","task","prompt","response")) for r in rows)
             assert len({r["id"] for r in rows})==len(rows)
-          train={json.loads(x)["id"] for x in (p/"train.jsonl").read_text(encoding="utf-8").split("\\n") if x.strip()}
+          train={json.loads(x)["id"] for x in (p/"train.jsonl").read_text(encoding="utf-8").split("\n") if x.strip()}
           val={json.loads(x)["id"] for x in (p/"validation.jsonl").read_text(encoding="utf-8").split("\\n") if x.strip()}
           assert train.isdisjoint(val)
           print("PASS: pinned revisions, approved license list, schema, hashes, no train/validation overlap")
