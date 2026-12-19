@@ -1,0 +1,44 @@
+name: NeuroCore Relational Intelligence
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - models/neurocore_edge/relational_intelligence.py
+      - models/neurocore_edge/prompt_intelligence.py
+      - models/neurocore_edge/live_learning.py
+      - models/neurocore_edge/prompt_aware_inference.py
+      - models/neurocore_edge/test_relational_intelligence.py
+      - .github/workflows/neurocore-relational-intelligence.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  relational-intelligence-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "safetensors==0.5.3" "transformers==4.49.0"
+      - name: Compile relational and integrated inference modules
+        run: |
+          python -m py_compile models/neurocore_edge/relational_intelligence.py models/neurocore_edge/prompt_intelligence.py models/neurocore_edge/live_learning.py models/neurocore_edge/prompt_aware_inference.py models/neurocore_edge/test_relational_intelligence.py
+      - name: Run relational intelligence tests
+        run: |
+          cd models/neurocore_edge
+          python -m unittest -v test_relational_intelligence
