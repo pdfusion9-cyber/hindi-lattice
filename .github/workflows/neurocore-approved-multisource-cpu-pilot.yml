@@ -1,5 +1,11 @@
 name: NeuroCore approved multisource CPU SFT pilot
 on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - models/neurocore_edge/multisource_sft/**
+      - .github/workflows/neurocore-approved-multisource-cpu-pilot.yml
   workflow_dispatch:
     inputs:
       optimizer_steps:
