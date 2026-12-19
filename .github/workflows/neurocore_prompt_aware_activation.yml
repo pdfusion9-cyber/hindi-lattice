@@ -1,0 +1,45 @@
+name: NeuroCore Prompt-Aware Dynamic Weight Activation Tests
+
+on:
+  push:
+    branches: [feat/neurocore-commercial-readiness-audit-20261218]
+    paths:
+      - 'models/neurocore_edge/dynamic_weight_activation.py'
+      - 'models/neurocore_edge/prompt_aware_inference.py'
+      - 'models/neurocore_edge/test_dynamic_weight_activation.py'
+      - '.github/workflows/neurocore_prompt_aware_activation.yml'
+  pull_request:
+    paths:
+      - 'models/neurocore_edge/dynamic_weight_activation.py'
+      - 'models/neurocore_edge/prompt_aware_inference.py'
+      - 'models/neurocore_edge/test_dynamic_weight_activation.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  activation-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minimal CPU test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+          python -m pip install 'transformers>=4.57.3,<5' 'safetensors>=0.4.5'
+      - name: Compile activation and inference sources
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile dynamic_weight_activation.py prompt_aware_inference.py test_dynamic_weight_activation.py adaptive_generation.py
+      - name: Run prompt activation planner tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_dynamic_weight_activation
