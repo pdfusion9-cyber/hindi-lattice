@@ -99,7 +99,7 @@ def main():
     provenance=[]
     for src in SOURCES:
         ds,rev=load_pinned(src)
-        rng=random.Random(SEED+src["id"])
+        rng=random.Random(str(SEED)+":"+src["id"])
         picks=rng.sample(range(len(ds)),PER_SOURCE)
         start=len(cases)
         for i,idx in enumerate(picks,1):
