@@ -71,8 +71,14 @@ def main() -> None:
     if global_path.exists():
         from shard_multisource_sft import read_jsonl
         expected_global_ids = {str(row["id"]) for row in read_jsonl(global_path)}
-    if expected_global_ids is not None and seen_train_ids != expected_global_ids:
+    if len(seen_train_ids) != int(manifest.get("global_train_rows", -1)):
+        raise ValueError("shard rows do not match global train row count")
+    if expected_global_ids is None:
+        raise FileNotFoundError("global train.jsonl is required for exact coverage verification")
+    if seen_train_ids != expected_global_ids:
         raise ValueError("shards do not cover exactly the global train rows")
+    if len(validation_ids or []) == 0 and not (args.federated_manifest.parent / "validation.jsonl").exists():
+        raise FileNotFoundError("shared validation.jsonl is required")
 
     worker_records = []
     for runner_id in range(args.expected_runners):
@@ -100,9 +106,6 @@ def main() -> None:
             raise ValueError(f"runner {runner_id} must perform exactly one optimizer step")
         if report.get("training_examples_used") != 1:
             raise ValueError(f"runner {runner_id} must use exactly one unique local example")
-        if report.get("base_model_revision") != base_manifest.get("sources", [{}])[0].get("base_model_revision", report.get("base_model_revision")):
-            # The authoritative common revision check follows below; this protects malformed manifests.
-            pass
         if report.get("base_weights_trainable") is not False:
             raise ValueError(f"runner {runner_id} changed base trainability")
         if report.get("base_weights_merged_or_overwritten") is not False:
