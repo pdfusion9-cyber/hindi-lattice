@@ -207,3 +207,11 @@ jobs:
           path: artifacts/neurocore-full-weight/
           if-no-files-found: warn
           retention-days: 30
+      - name: Preserve validation-only metrics report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-validation-only-report
+          path: artifacts/neurocore-full-weight-validation/full_weight_training_report.json
+          if-no-files-found: warn
+          retention-days: 30
