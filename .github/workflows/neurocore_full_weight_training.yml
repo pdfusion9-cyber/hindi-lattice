@@ -108,7 +108,7 @@ jobs:
   train:
     name: Single-runner full-dense smoke / approved session
     needs: preflight
-    if: github.event_name == 'workflow_dispatch' && inputs.enable_full_weight_training == true
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.enable_full_weight_training == true)
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
