@@ -883,8 +883,8 @@ def main() -> None:
         raise ValueError("--learning-rate is outside the bounded range")
     if args.preflight_only:
         if args.optimizer_smoke_test and not args.gradient_smoke_test:
-        raise ValueError("--optimizer-smoke-test requires --gradient-smoke-test")
-    report = run_base_preflight(args)
+            raise ValueError("--optimizer-smoke-test requires --gradient-smoke-test")
+        report = run_base_preflight(args)
     else:
         report = run_training(args)
     print(json.dumps(report, ensure_ascii=False, indent=2))
