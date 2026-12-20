@@ -241,6 +241,18 @@ def _as_input_ids(value: Any) -> torch.Tensor:
     return tensor.to(dtype=torch.long)
 
 
+class SequenceLengthError(ValueError):
+    """An example exceeds the configured token budget; no truncation is performed."""
+
+    def __init__(self, sequence_length: int, max_sequence_length: int):
+        self.sequence_length = int(sequence_length)
+        self.max_sequence_length = int(max_sequence_length)
+        super().__init__(
+            f"example has {self.sequence_length} tokens, exceeding the "
+            f"{self.max_sequence_length}-token limit; no truncation was applied"
+        )
+
+
 def encode_prompt_response(
     tokenizer: NeuroCoreTokenizer,
     prompt: str,
@@ -271,7 +283,7 @@ def encode_prompt_response(
     input_ids = _as_input_ids(full)
     prefix_length = int(prefix_ids.shape[1])
     if input_ids.shape[1] > max_sequence_length:
-        raise ValueError("training example exceeds max_sequence_length; do not silently truncate")
+        raise SequenceLengthError(int(input_ids.shape[1]), max_sequence_length)
     if input_ids.shape[1] <= prefix_length:
         raise ValueError("training example has no assistant completion tokens")
     if not torch.equal(input_ids[:, :prefix_length], prefix_ids):
@@ -320,15 +332,42 @@ def evaluate_loss(
     rows: list[dict[str, Any]],
     *,
     max_sequence_length: int,
-) -> float:
+    max_examples: int = 8,
+) -> dict[str, Any]:
+    """Evaluate a bounded held-out sample and explicitly account for long rows.
+
+    All rows are tokenized for length accounting; at most max_examples fitting
+    rows are forwarded through the full model. Nothing is silently truncated.
+    """
+    if not rows:
+        raise ValueError("held-out validation set is empty")
+    if max_examples < 1:
+        raise ValueError("max_examples must be at least one")
     backbone.eval()
-    losses = []
-    with torch.inference_mode():
-        for row in rows:
+    selected_batches: list[tuple[str, dict[str, torch.Tensor]]] = []
+    skipped_overlength: list[dict[str, Any]] = []
+    eligible_count = 0
+    for row in rows:
+        try:
             batch = encode_prompt_response(
                 tokenizer, row["prompt"], row["response"],
                 max_sequence_length=max_sequence_length,
             )
+        except SequenceLengthError as exc:
+            skipped_overlength.append({
+                "id": str(row.get("id", "")),
+                "sequence_length": exc.sequence_length,
+                "max_sequence_length": exc.max_sequence_length,
+            })
+            continue
+        eligible_count += 1
+        if len(selected_batches) < max_examples:
+            selected_batches.append((str(row.get("id", "")), batch))
+
+    losses: list[float] = []
+    evaluated_ids: list[str] = []
+    with torch.inference_mode():
+        for row_id, batch in selected_batches:
             output = backbone(
                 input_ids=batch["input_ids"],
                 attention_mask=batch["attention_mask"],
@@ -338,9 +377,18 @@ def evaluate_loss(
             if output.loss is None or not bool(torch.isfinite(output.loss)):
                 raise FloatingPointError("held-out evaluation produced a non-finite loss")
             losses.append(float(output.loss.cpu().item()))
-    if not losses:
-        raise ValueError("held-out validation set is empty")
-    return sum(losses) / len(losses)
+            evaluated_ids.append(row_id)
+
+    return {
+        "loss": (sum(losses) / len(losses)) if losses else None,
+        "examples_total": len(rows),
+        "examples_evaluated": len(losses),
+        "examples_skipped_overlength": len(skipped_overlength),
+        "examples_eligible_not_evaluated_due_budget": max(0, eligible_count - len(losses)),
+        "max_examples_limit": max_examples,
+        "evaluated_ids": evaluated_ids,
+        "skipped_overlength": skipped_overlength,
+    }
 
 
 def save_full_weight_checkpoint(
@@ -721,7 +769,7 @@ def run_base_preflight(args: argparse.Namespace) -> dict[str, Any]:
         "max_rss_kib": int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss),
         "runner_cpu_count": os.cpu_count(),
         "torch_threads": args.threads,
-        "note": "Preflight does not create an optimizer or perform an optimizer step. Synthetic backward smoke computes and clears gradients only; model weights remain unchanged.",
+        "note": "Preflight uses no dataset rows and writes no training checkpoint. With --optimizer-smoke-test enabled, one disposable synthetic in-memory Adafactor step may be taken; that temporary model is discarded and is not a retained base-weight update.",
     }
     output = Path(args.preflight_output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -892,24 +940,29 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
                 metadata=metadata,
             )
 
-    if completed == completed_before:
+    if completed == completed_before and not args.validation_only:
         raise RuntimeError("wall-time limit elapsed before the next optimizer step")
+    if args.validation_only and completed_before < 1:
+        raise RuntimeError("validation-only mode requires a checkpoint with a completed optimizer step")
     checkpoint_dir = output_dir / "full_weight_checkpoint"
     checkpoint_manifest = (
         json.loads((checkpoint_dir / "training_manifest.json").read_text(encoding="utf-8"))
         if (checkpoint_dir / "training_manifest.json").is_file() else {}
     )
     if checkpoint_manifest.get("steps_completed") != completed:
+        if args.validation_only:
+            raise RuntimeError("validation-only checkpoint manifest step count mismatch")
         save_full_weight_checkpoint(
             backbone, tokenizer, optimizer, output_dir,
             steps_completed=completed, metadata=metadata,
         )
-    validation_loss = evaluate_loss(
+    validation_metrics = evaluate_loss(
         backbone, tokenizer, validation_rows,
         max_sequence_length=args.max_sequence_length,
+        max_examples=args.validation_examples,
     )
     report = {
-        "status": "FULL_DENSE_WEIGHTS_UPDATED",
+        "status": "FULL_DENSE_CHECKPOINT_VALIDATED" if args.validation_only else "FULL_DENSE_WEIGHTS_UPDATED",
         "base_model_id": DEFAULT_MODEL_ID,
         "base_model_revision": BASE_REVISION,
         "architecture_version": ARCHITECTURE_VERSION,
@@ -919,7 +972,15 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "steps_completed_total": completed,
         "steps_completed_this_session": len(losses),
         "step_losses_this_session": losses,
-        "held_out_validation_loss": validation_loss,
+        "held_out_validation_loss": validation_metrics["loss"],
+        "held_out_validation_examples_total": validation_metrics["examples_total"],
+        "held_out_validation_examples_evaluated": validation_metrics["examples_evaluated"],
+        "held_out_validation_examples_skipped_overlength": validation_metrics["examples_skipped_overlength"],
+        "held_out_validation_examples_eligible_not_evaluated_due_budget": validation_metrics["examples_eligible_not_evaluated_due_budget"],
+        "held_out_validation_max_examples_limit": validation_metrics["max_examples_limit"],
+        "held_out_validation_evaluated_ids": validation_metrics["evaluated_ids"],
+        "held_out_validation_skipped_overlength": validation_metrics["skipped_overlength"],
+        "validation_only": bool(args.validation_only),
         "total_parameters": parameter_audit["total_parameters"],
         "trainable_parameters": parameter_audit["trainable_parameters"],
         "base_weights_trainable": True,
@@ -945,6 +1006,9 @@ def main() -> None:
     parser.add_argument("--learning-rate", type=float, default=5e-5)
     parser.add_argument("--output-dir", default="artifacts/neurocore-full-weight")
     parser.add_argument("--resume-from", default=None)
+    parser.add_argument("--validation-only", action="store_true",
+                        help="Validate an existing checkpoint without taking another optimizer step")
+    parser.add_argument("--validation-examples", type=int, default=8)
     parser.add_argument("--preflight-only", action="store_true")
     parser.add_argument("--preflight-output", default="artifacts/neurocore-full-weight/base_preflight_report.json")
     parser.add_argument("--gradient-smoke-test", action="store_true")
@@ -959,6 +1023,10 @@ def main() -> None:
         raise ValueError("--max-walltime-minutes must be in [1, 330]")
     if not 32 <= args.max_sequence_length <= 1024:
         raise ValueError("--max-sequence-length must be in [32, 1024]")
+    if not 1 <= args.validation_examples <= 64:
+        raise ValueError("--validation-examples must be in [1, 64]")
+    if args.validation_only and not args.resume_from:
+        raise ValueError("--validation-only requires --resume-from")
     if not 1 <= args.checkpoint_every_steps <= 100:
         raise ValueError("--checkpoint-every-steps must be in [1, 100]")
     if not 1e-7 <= args.learning_rate <= 1e-3:
