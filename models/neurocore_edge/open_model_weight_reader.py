@@ -277,8 +277,8 @@ def _shape_numel(shape: Any, key: str) -> int:
 
 def read_safetensors_shard(path: Path, *, chunk_bytes: int) -> dict[str, Any]:
     """Hash every tensor by bounded sequential reads; never materialize a tensor."""
-    if chunk_bytes < 1024:
-        raise ValueError("chunk_bytes must be at least 1024")
+    if chunk_bytes < 1:
+        raise ValueError("chunk_bytes must be a positive integer")
     path = Path(path)
     tensor_reports = []
     segments = []
