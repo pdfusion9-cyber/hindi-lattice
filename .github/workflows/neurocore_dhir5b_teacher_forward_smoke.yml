@@ -1,0 +1,74 @@
+name: NeuroCore pinned Dhīr-5B real CPU forward smoke
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/dhir5b_teacher_forward_smoke.py"
+      - ".github/workflows/neurocore_dhir5b_teacher_forward_smoke.yml"
+  workflow_dispatch:
+    inputs:
+      run_teacher_forward_smoke:
+        description: "Download the pinned 10.19 GB Dhīr-5B checkpoint and run a real CPU forward pass"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  source-and-weight-forward-smoke:
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_teacher_forward_smoke == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU model loader
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "transformers==4.49.0" "safetensors==0.5.3" "accelerate==1.4.0" "huggingface_hub==0.36.0"
+      - name: Download exact pinned teacher metadata, custom source, and 10.19 GB weight snapshot
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download(
+              repo_id="zenteiq-ai/Dhir-5B-A1.7B",
+              revision="b2e70cd2c335dd9758983992fcc734574dba866e",
+              local_dir="artifacts/dhir5b-pinned-snapshot",
+              allow_patterns=[
+                  "config.json", "tokenizer.json", "tokenizer_config.json",
+                  "model.safetensors.index.json", "model-*.safetensors",
+                  "configuration_dhir_moe.py", "modeling_dhir_moe.py",
+                  "LICENSE", "NOTICE",
+              ],
+          )
+          PY
+      - name: Verify pinned file/source hashes and run one frozen teacher CPU forward
+        run: |
+          python models/neurocore_edge/dhir5b_teacher_forward_smoke.py \
+            --model-dir artifacts/dhir5b-pinned-snapshot \
+            --threads 4 \
+            --output artifacts/dhir5b-teacher-forward/report.json
+      - name: Preserve teacher-only forward report (no student update)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-dhir5b-real-weight-forward-smoke
+          path: artifacts/dhir5b-teacher-forward/
+          if-no-files-found: warn
+          retention-days: 30
