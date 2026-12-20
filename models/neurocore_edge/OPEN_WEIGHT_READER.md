@@ -1,41 +1,62 @@
 # NeuroCore Open-Weight Reader (NOWR)
 
-NOWR is an inspection-only pipeline for reading a pinned external model's vocabulary
-and Safetensors weight tensors without loading the complete model into RAM.
+NOWR reads a pinned external model's tokenizer vocabulary and Safetensors tensors
+without loading the complete model into RAM or executing repository-provided code.
 
-## What it reads
+## Selected source: Qwen4-35B-A3B
 
-1. The source model's immutable Hugging Face revision, config.json, tokenizer.json,
-   vocabulary IDs, added tokens, and SHA-256 fingerprints.
-2. Safetensors shard index and tensor metadata (name, shape, dtype, layer number,
-   byte offsets, and embedding/head role hints).
-3. Every tensor's raw payload in bounded chunks (default 16 MiB), recording a SHA-256
-   digest per chunk and per tensor. A tensor is never materialized as one giant array.
-4. The target Dhīr-2B architecture/tokenizer metadata and a conservative compatibility
-   report.
+- Repository: Qwen/Qwen4-35B-A3B
+- Pinned revision: c93e56b88723044caa5fb44d752795e41f7a0cc8
+- Model license: Apache-2.0 (retain the upstream license and notices)
+- Safetensors: 33 shards, indexed by model.safetensors.index.json
+- Published tensor payload size: 113,646,523,896 bytes
+- Tokenizer format: tiktoken.model BPE ranks plus tokenizer_config.json added tokens
+- Model configuration: Qwen4 multimodal MoE; 40 language layers, 2,048 hidden size,
+  vocabulary size 248,320, 256 routed experts with 8 selected per token.
 
-It does not execute remote model code, deserialize pickle .bin files, write into
-NeuroCore parameters, start an optimizer, or claim that equal shapes imply learned
-weight alignment.
+This is a large open-weight teacher candidate for inspection. Its MoE and multimodal
+architecture are properties of the external teacher only; NeuroCore remains on its
+native Dhīr-2B dense backbone and does not receive Qwen experts or vision modules.
 
-## Important distinction
+## What NOWR reads
 
-Vocabulary IDs only describe how text is tokenized. Weight tensors encode parameters
-in the source model's latent coordinate system. Even if two models have the same
-vocabulary size and tensor shapes, their embedding spaces and internal representations
-may be unrelated. Therefore NOWR marks those cases as
-STRUCTURAL_MATCH_ONLY_NOT_PROOF_OF_WEIGHT_ALIGNMENT and refuses direct tensor copy.
-An unrelated teacher's weights can be inspected, but transferring behavior requires
-a separate validated conversion/teacher-student method.
+1. Immutable source and target revisions, model config, tokenizer files, token IDs,
+   added special tokens and SHA-256 fingerprints.
+2. Safetensors shard index and tensor metadata: names, shapes, dtypes, layer IDs,
+   byte offsets, embedding/head hints.
+3. Each tensor payload in bounded chunks (default 16 MiB), recording per-chunk and
+   per-tensor SHA-256. The reader does not materialize a whole tensor in memory.
+4. A vocabulary dump (lossless byte-hex entries for tiktoken BPE) from worker zero.
+5. A conservative source/target architecture and tokenizer compatibility report.
 
-## Install and run
+For Qwen4, NOWR parses the upstream tiktoken BPE file and added-token metadata directly.
+It does not call Transformers with trust_remote_code, import Qwen's Python tokenizer,
+or execute any remote code.
+
+## Parallel scan
+
+Run twenty jobs with unique worker indices 0-19. Deterministic round-robin assigns
+whole Safetensors shards. The current Qwen4 checkpoint has 33 shards, so thirteen
+workers receive two shards and seven workers receive one. Each worker produces a
+hash report. The merge step verifies every expected shard was read exactly once and
+that tensor names are unique before writing combined_weight_read_report.json.
+
+## Compatibility boundary
+
+Dhīr-2B has a different architecture and tokenizer from Qwen4. Matching hidden width
+does not make the learned latent coordinates interchangeable. The reader therefore
+does not copy Qwen tensors into Dhīr or claim a training update. Its combined report
+will identify structural mismatches. Any later weight conversion requires an explicit
+mathematical mapping and validation; otherwise, teacher behavior must be transferred
+through a separately approved training/distillation path.
+
+## Local invocation
 
 ~~~bash
-python -m pip install huggingface_hub
-export HF_TOKEN=...   # only for gated repositories; never commit this token
+python -m pip install huggingface_hub tiktoken
 python models/neurocore_edge/open_model_weight_reader.py \
-  --source-model-id <owner/model> \
-  --source-revision <40-character-commit-sha> \
+  --source-model-id Qwen/Qwen4-35B-A3B \
+  --source-revision c93e56b88723044caa5fb44d752795e41f7a0cc8 \
   --target-model-id zenteiq-ai/Dhir-2B \
   --target-revision 7cbe444cd1e45e25197cfa0f683b2cb575858169 \
   --worker-count 20 --worker-index 0 \
@@ -43,21 +64,5 @@ python models/neurocore_edge/open_model_weight_reader.py \
   --output artifacts/open-weight-reader/worker-00.json
 ~~~
 
-Run the same command on each runner with a unique worker-index from 0 to 19.
-Workers are assigned whole Safetensors shards using deterministic round-robin
-assignment. No shard is intentionally assigned to more than one worker. If the
-teacher publishes fewer than 20 weight shards, some runners will be idle; NOWR does
-not duplicate multi-gigabyte downloads just to keep every runner busy.
-
-Each runner writes a JSON manifest containing the shard and tensor hashes it actually
-read. Coverage verification must check that every expected shard appears once before
-any downstream conversion process is considered complete.
-
-## Current boundaries
-
-- Only tokenizer.json and Safetensors weight files are accepted.
-- Requires an immutable 40-hex revision.
-- Candidate LICENSE files are identified in the provenance inventory; their presence
-  is not a legal permission decision.
-- This reader only inspects weights. It does not make a teacher's weights into training
-  examples and it does not update the Dhīr-2B/NeuroCore checkpoint.
+The script is inspection-only: it never loads teacher weights into NeuroCore, changes
+NeuroCore parameters, creates optimizer state, or starts training.

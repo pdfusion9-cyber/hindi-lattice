@@ -7,6 +7,7 @@ on:
     paths:
       - "models/neurocore_edge/open_model_weight_reader.py"
       - "models/neurocore_edge/test_open_model_weight_reader.py"
+      - "models/neurocore_edge/merge_open_weight_reports.py"
       - "models/neurocore_edge/OPEN_WEIGHT_READER.md"
       - ".github/workflows/neurocore_open_weight_reader.yml"
   workflow_dispatch:
@@ -16,19 +17,104 @@ permissions:
 
 jobs:
   reader-unit-tests:
-    name: Validate bounded-memory tokenizer and Safetensors reader
+    name: Validate tokenizer formats, Safetensors chunks and report merger
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile reader and run isolated fixtures
+      - name: Install parser-only test requirements
+        run: python -m pip install "tiktoken==0.12.0"
+      - name: Compile and run isolated fixtures
         working-directory: models/neurocore_edge
         run: |
-          python -m py_compile open_model_weight_reader.py test_open_model_weight_reader.py
+          python -m py_compile open_model_weight_reader.py merge_open_weight_reports.py test_open_model_weight_reader.py
           python -m unittest -v test_open_model_weight_reader.py
+
+  read-qwen4-weight-shards:
+    name: Read Qwen4 shard ${{ matrix.worker }}
+    needs: reader-unit-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install lightweight metadata and BPE readers
+        run: python -m pip install "huggingface_hub==0.36.0" "tiktoken==0.12.0"
+      - name: Check available disk before assigning large shards
+        run: |
+          df -h .
+          python - <<'PY'
+          import shutil
+          free = shutil.disk_usage('.').free
+          if free < 10 * 1024**3:
+              raise SystemExit(f'Insufficient free disk for up to two Qwen4 shards: {free} bytes')
+          print(f'Free disk bytes: {free}')
+          PY
+      - name: Read pinned Qwen4 vocabulary and assigned weight shards
+        working-directory: .
+        run: |
+          python models/neurocore_edge/open_model_weight_reader.py \
+            --source-model-id Qwen/Qwen4-35B-A3B \
+            --source-revision c93e56b88723044caa5fb44d752795e41f7a0cc8 \
+            --target-model-id zenteiq-ai/Dhir-2B \
+            --target-revision 7cbe444cd1e45e25197cfa0f683b2cb575858169 \
+            --worker-count 20 --worker-index ${{ matrix.worker }} \
+            --chunk-mib 16 \
+            --output artifacts/open-weight-reader/worker-${{ matrix.worker }}.json
+      - name: Preserve worker report and worker-zero vocabulary dump
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwen4-weight-reader-worker-${{ matrix.worker }}
+          path: artifacts/open-weight-reader/
+          if-no-files-found: error
+          retention-days: 14
+
+  merge-qwen4-reports:
+    name: Verify all 33 shards and merge their manifests
+    needs: read-qwen4-weight-shards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download all twenty worker artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts/worker-reports
+      - name: Verify complete, duplicate-free shard coverage
+        run: |
+          python models/neurocore_edge/merge_open_weight_reports.py \
+            --reports-dir artifacts/worker-reports \
+            --output-dir artifacts/combined-open-weight-reader
+      - name: Preserve combined metadata report and exact vocabulary dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-qwen4-combined-weight-read
+          path: artifacts/combined-open-weight-reader/
+          if-no-files-found: error
+          retention-days: 30

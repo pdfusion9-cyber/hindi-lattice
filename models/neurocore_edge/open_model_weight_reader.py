@@ -36,8 +36,9 @@ CONFIG_ALIASES = {
     "tie_word_embeddings": ("tie_word_embeddings",),
 }
 METADATA_PATTERNS = [
-    "config.json", "tokenizer.json", "tokenizer_config.json",
-    "special_tokens_map.json", "*.safetensors.index.json", "README.md", "LICENSE*",
+    "config.json", "tokenizer.json", "tiktoken.model", "tokenizer_config.json",
+    "special_tokens_map.json", "*.safetensors.index.json", "README.md",
+    "README-tokenizer.md", "LICENSE*",
 ]
 
 
@@ -101,29 +102,108 @@ def load_vocab(tokenizer_path: Path) -> dict[int, str]:
     return vocab
 
 
+def load_model_vocab(model_dir: Path) -> tuple[dict[int, str], dict[str, str], str]:
+    """Read either HF tokenizer.json or Qwen-style tiktoken BPE without remote code."""
+    model_dir = Path(model_dir)
+    tokenizer_json = model_dir / "tokenizer.json"
+    tiktoken_model = model_dir / "tiktoken.model"
+    tokenizer_config = model_dir / "tokenizer_config.json"
+
+    if tokenizer_json.is_file():
+        vocab = load_vocab(tokenizer_json)
+        tokenizer_format = "huggingface_tokenizer_json"
+        tokenizer_files = {"tokenizer.json": sha256_file(tokenizer_json)}
+        if tokenizer_config.is_file():
+            tokenizer_files["tokenizer_config.json"] = sha256_file(tokenizer_config)
+        special_map = model_dir / "special_tokens_map.json"
+        if special_map.is_file():
+            tokenizer_files["special_tokens_map.json"] = sha256_file(special_map)
+    elif tiktoken_model.is_file() and tokenizer_config.is_file():
+        from tiktoken.load import load_tiktoken_bpe
+
+        mergeable_ranks = load_tiktoken_bpe(str(tiktoken_model))
+        vocab = {}
+        for token_bytes, token_id in mergeable_ranks.items():
+            if isinstance(token_id, bool) or not isinstance(token_id, int) or token_id < 0:
+                raise ValueError("tiktoken.model has an invalid token rank")
+            if token_id in vocab:
+                raise ValueError(f"duplicate tiktoken rank: {token_id}")
+            # Hex preserves the exact byte sequence even for invalid UTF-8 BPE pieces.
+            vocab[token_id] = "bytes:" + bytes(token_bytes).hex()
+
+        config = load_json(tokenizer_config)
+        added = config.get("added_tokens_decoder") or {}
+        if not isinstance(added, dict):
+            raise ValueError("tokenizer_config.json added_tokens_decoder must be an object")
+        for raw_id, item in added.items():
+            try:
+                token_id = int(raw_id)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"invalid added-token ID: {raw_id!r}") from exc
+            if token_id < 0 or not isinstance(item, dict) or not isinstance(item.get("content"), str):
+                raise ValueError(f"malformed added-token entry for ID {raw_id!r}")
+            token_repr = "special:" + item["content"]
+            existing = vocab.get(token_id)
+            if existing is not None and existing != token_repr:
+                raise ValueError(f"added token ID {token_id} conflicts with BPE rank vocabulary")
+            vocab[token_id] = token_repr
+
+        tokenizer_format = "tiktoken_bpe_plus_hf_added_tokens"
+        tokenizer_files = {
+            "tiktoken.model": sha256_file(tiktoken_model),
+            "tokenizer_config.json": sha256_file(tokenizer_config),
+        }
+        special_map = model_dir / "special_tokens_map.json"
+        if special_map.is_file():
+            tokenizer_files["special_tokens_map.json"] = sha256_file(special_map)
+    else:
+        raise FileNotFoundError(
+            f"{model_dir}: supported tokenizer files not found; expected tokenizer.json, "
+            "or tiktoken.model plus tokenizer_config.json"
+        )
+
+    if not vocab:
+        raise ValueError("tokenizer vocabulary is empty")
+    return vocab, tokenizer_files, tokenizer_format
+
+
 def inspect_model_metadata(model_dir: Path) -> dict[str, Any]:
     config_path = model_dir / "config.json"
-    tokenizer_path = model_dir / "tokenizer.json"
     config = load_json(config_path)
-    vocab = load_vocab(tokenizer_path)
+    vocab, tokenizer_files, tokenizer_format = load_model_vocab(model_dir)
     ordered_vocab = [[token_id, vocab[token_id]] for token_id in sorted(vocab)]
+
+    # Some multimodal repositories nest language dimensions under text_config.
+    config_sources = [config]
+    for section in ("text_config", "language_config", "llm_config"):
+        nested = config.get(section)
+        if isinstance(nested, dict):
+            config_sources.append(nested)
+
     config_signature = {}
     for canonical, aliases in CONFIG_ALIASES.items():
-        for alias in aliases:
-            if alias in config:
-                config_signature[canonical] = config[alias]
+        for source in config_sources:
+            found = False
+            for alias in aliases:
+                if alias in source:
+                    config_signature[canonical] = source[alias]
+                    found = True
+                    break
+            if found:
                 break
+
     return {
         "config": config,
         "config_sha256": sha256_file(config_path),
-        "tokenizer_sha256": sha256_file(tokenizer_path),
+        "tokenizer_sha256": sha256_json(tokenizer_files),
+        "tokenizer_file_hashes": tokenizer_files,
+        "tokenizer_format": tokenizer_format,
         "vocab_sha256": sha256_json(ordered_vocab),
         "vocab_entries": len(vocab),
         "vocab_max_id": max(vocab),
         "vocab": vocab,
         "architecture_signature": config_signature,
     }
-
 
 def compare_models(source: Mapping[str, Any], target: Mapping[str, Any],
                    source_model_id: str, source_revision: str,
@@ -312,14 +392,18 @@ def _model_info_files(repo_id: str, revision: str, token: str | None) -> list[st
 def download_metadata(repo_id: str, revision: str, token: str | None) -> tuple[Path, list[str]]:
     from huggingface_hub import snapshot_download
     files = _model_info_files(repo_id, revision, token)
-    if "config.json" not in files or "tokenizer.json" not in files:
-        raise ValueError(f"{repo_id}@{revision} must publish config.json and tokenizer.json; no remote custom code will be executed")
+    tokenizer_json_present = "tokenizer.json" in files
+    tiktoken_present = "tiktoken.model" in files and "tokenizer_config.json" in files
+    if "config.json" not in files or not (tokenizer_json_present or tiktoken_present):
+        raise ValueError(
+            f"{repo_id}@{revision} must publish config.json and either tokenizer.json "
+            "or tiktoken.model plus tokenizer_config.json; no remote custom code will be executed"
+        )
     directory = Path(snapshot_download(
         repo_id=repo_id, revision=revision, token=token,
         allow_patterns=METADATA_PATTERNS,
     ))
     return directory, files
-
 
 def run_reader(args: argparse.Namespace) -> dict[str, Any]:
     if not REVISION_RE.fullmatch(args.source_revision):
@@ -375,6 +459,19 @@ def run_reader(args: argparse.Namespace) -> dict[str, Any]:
         name for name in source_files
         if Path(name).name.lower().startswith("license") or Path(name).name.lower() in {"copying", "copyright"}
     )
+    vocab_dump_path = None
+    vocab_dump_sha256 = None
+    if args.worker_index == 0:
+        vocab_dump_path = args.output.with_name(args.output.stem + ".vocab.jsonl")
+        vocab_dump_path.parent.mkdir(parents=True, exist_ok=True)
+        with vocab_dump_path.open("w", encoding="utf-8") as vocab_stream:
+            for token_id in sorted(source_meta["vocab"]):
+                vocab_stream.write(json.dumps({
+                    "token_id": token_id,
+                    "token": source_meta["vocab"][token_id],
+                }, ensure_ascii=False, separators=(",", ":")) + "\n")
+        vocab_dump_sha256 = sha256_file(vocab_dump_path)
+
     report = {
         "schema_version": 1,
         "reader": "NeuroCore Open-Weight Reader",
@@ -384,7 +481,11 @@ def run_reader(args: argparse.Namespace) -> dict[str, Any]:
             "revision": args.source_revision,
             "config_sha256": source_meta["config_sha256"],
             "tokenizer_sha256": source_meta["tokenizer_sha256"],
+            "tokenizer_format": source_meta["tokenizer_format"],
+            "tokenizer_file_hashes": source_meta["tokenizer_file_hashes"],
             "vocab_sha256": source_meta["vocab_sha256"],
+            "vocab_dump_file": vocab_dump_path.name if vocab_dump_path else None,
+            "vocab_dump_sha256": vocab_dump_sha256,
             "vocab_entries": source_meta["vocab_entries"],
             "vocab_max_id": source_meta["vocab_max_id"],
             "architecture_signature": source_meta["architecture_signature"],
@@ -395,6 +496,8 @@ def run_reader(args: argparse.Namespace) -> dict[str, Any]:
             "revision": args.target_revision,
             "config_sha256": target_meta["config_sha256"],
             "tokenizer_sha256": target_meta["tokenizer_sha256"],
+            "tokenizer_format": target_meta["tokenizer_format"],
+            "tokenizer_file_hashes": target_meta["tokenizer_file_hashes"],
             "vocab_sha256": target_meta["vocab_sha256"],
             "vocab_entries": target_meta["vocab_entries"],
             "architecture_signature": target_meta["architecture_signature"],
@@ -417,7 +520,7 @@ def run_reader(args: argparse.Namespace) -> dict[str, Any]:
                 tensor["name"]
                 for shard in shard_reports for tensor in shard["tensors"]
                 if tensor["role_hint"] == "token_embedding_candidate"
-                and tensor["shape"] and tensor["shape"][0] == source_meta["vocab_entries"]
+                and tensor["shape"] and tensor["shape"][0] == source_meta["architecture_signature"].get("vocab_size")
             ],
         },
         "shards": shard_reports,
