@@ -1,0 +1,34 @@
+name: NeuroCore open-weight vocabulary and tensor reader
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/open_model_weight_reader.py"
+      - "models/neurocore_edge/test_open_model_weight_reader.py"
+      - "models/neurocore_edge/OPEN_WEIGHT_READER.md"
+      - ".github/workflows/neurocore_open_weight_reader.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reader-unit-tests:
+    name: Validate bounded-memory tokenizer and Safetensors reader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile reader and run isolated fixtures
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile open_model_weight_reader.py test_open_model_weight_reader.py
+          python -m unittest -v test_open_model_weight_reader.py
