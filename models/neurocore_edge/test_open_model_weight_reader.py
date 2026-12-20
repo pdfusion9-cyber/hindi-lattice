@@ -69,7 +69,7 @@ class OpenModelWeightReaderTests(unittest.TestCase):
         self.assertEqual(vocab[2], "bytes:6162")
         self.assertEqual(vocab[3], "special:<|eot|>")
         self.assertIn("tiktoken.model", hashes)
-        self.assertEqual(fmt, "tiktoken_bpe_plus_hf_added_tokens")
+        self.assertEqual(fmt, "tiktoken_bpe_plus_named_and_reserved_special_tokens")
 
     def test_tiktoken_vocab_fills_all_reserved_slots_to_config_vocab_size(self):
         with tempfile.TemporaryDirectory() as temp:
