@@ -15,9 +15,9 @@ on:
         required: true
         default: "16"
       max_new_tokens:
-        description: "Greedy generation budget (16-256 tokens)"
+        description: "Adaptive output token budget is selected per prompt from 1,024–4,096"
         required: true
-        default: "128"
+        default: "4096"
 
 permissions:
   contents: read
@@ -83,9 +83,9 @@ jobs:
           print("PASS: one-step dense-only pilot checkpoint manifest verified")
           PY
       - name: Greedy generation from pinned Dhīr-2B base
-        run: python models/neurocore_edge/benchmark_generation_base_vs_pilot.py --which base --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json --threads 4 --max-sequence-length 512 --sample-seed 20261221 --max-examples "${{ inputs.max_examples || '16' }}" --max-new-tokens "${{ inputs.max_new_tokens || '128' }}" --output artifacts/neurocore-generation/base_report.json
+        run: python models/neurocore_edge/benchmark_generation_base_vs_pilot.py --which base --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json --threads 4 --max-sequence-length 512 --sample-seed 20261221 --max-examples "${{ inputs.max_examples || '16' }}" --min-adaptive-tokens 1024 --max-adaptive-tokens 4096 --context-limit 16384 --context-reserve 128 --output artifacts/neurocore-generation/base_report.json
       - name: Greedy generation from one-step NeuroCore pilot
-        run: python models/neurocore_edge/benchmark_generation_base_vs_pilot.py --which pilot --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json --checkpoint-dir artifacts/neurocore-full-weight/full_weight_checkpoint --threads 4 --max-sequence-length 512 --sample-seed 20261221 --max-examples "${{ inputs.max_examples || '16' }}" --max-new-tokens "${{ inputs.max_new_tokens || '128' }}" --output artifacts/neurocore-generation/pilot_report.json
+        run: python models/neurocore_edge/benchmark_generation_base_vs_pilot.py --which pilot --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json --checkpoint-dir artifacts/neurocore-full-weight/full_weight_checkpoint --threads 4 --max-sequence-length 512 --sample-seed 20261221 --max-examples "${{ inputs.max_examples || '16' }}" --min-adaptive-tokens 1024 --max-adaptive-tokens 4096 --context-limit 16384 --context-reserve 128 --output artifacts/neurocore-generation/pilot_report.json
       - name: Verify paired prompts and read-only inference; summarize exact answer comparison
         run: |
           python - <<'PY'
@@ -115,7 +115,9 @@ jobs:
             "base_parse_rate": base["answer_parse_rate"],
             "pilot_parse_rate": pilot["answer_parse_rate"],
             "base_generation_limit_hits": base["examples_hit_generation_token_limit"],
+            "base_budget_tiers": sorted(set(base["decoding"]["per_example_budgets"].values())),
             "pilot_generation_limit_hits": pilot["examples_hit_generation_token_limit"],
+            "pilot_budget_tiers": sorted(set(pilot["decoding"]["per_example_budgets"].values())),
             "base_elapsed_seconds": base["elapsed_generation_seconds"],
             "pilot_elapsed_seconds": pilot["elapsed_generation_seconds"],
             "sample_seed": base["sample_seed"],
