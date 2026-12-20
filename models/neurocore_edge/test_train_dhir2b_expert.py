@@ -316,6 +316,25 @@ class TrainingApprovalGateTests(unittest.TestCase):
         self.assertEqual(labels.tolist(), [[-100, -100, -100, 8, 2], [-100, -100, -100, 9, 2]])
         self.assertEqual(attention_mask.tolist(), [[1, 1, 1, 1, 1], [1, 1, 1, 1, 1]])
 
+    def test_source_row_index_is_preserved_for_federated_assignment(self):
+        class ChatTokenizer(FakeTokenizer):
+            chat_template = "test-native-dhir-template"
+
+            def apply_chat_template(self, messages, *, tokenize, add_generation_prompt):
+                if add_generation_prompt:
+                    return [1, 4, 5]
+                return [1, 4, 5, 8, 9, 2]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sft.jsonl"
+            path.write_text(
+                json.dumps({"prompt": "पहला प्रश्न", "response": "पहला उत्तर"}, ensure_ascii=False) + "\n" +
+                json.dumps({"prompt": "दूसरा प्रश्न", "response": "दूसरा उत्तर"}, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            rows = read_rows(path, ChatTokenizer(), max_length=8, max_rows=5)
+            self.assertEqual([row["source_row_index"] for row in rows], [0, 1])
+
     def test_invalid_row_limit_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "training.jsonl"
