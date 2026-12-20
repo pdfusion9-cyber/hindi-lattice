@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
+
 import torch
 from torch import nn
 
@@ -11,8 +15,11 @@ from full_weight_training import (
     DEFAULT_MODEL_ID,
     enable_full_dense_training,
     enable_gradient_checkpointing,
+    load_jsonl,
     validate_full_weight_authorization,
 )
+
+from prepare_gsm8k_dataset import convert_split
 
 
 def valid_approval():
@@ -65,6 +72,33 @@ class FakeDhirCore(nn.Module):
         self.layers = nn.ModuleList([nn.Linear(4, 4)])
         self.gradient_checkpointing = False
         self.config = type("Config", (), {"use_cache": True})()
+
+
+class JsonlUnicodeBoundaryTests(unittest.TestCase):
+    def test_training_loader_keeps_unicode_separator_inside_json_value(self):
+        row = {
+            "id": "unicode-separator-row",
+            "prompt": "keep this separator \u2028 inside the prompt",
+            "response": "keep this paragraph separator \u2029 inside the response",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "unicode.jsonl"
+            path.write_text(json.dumps(row, ensure_ascii=False) + "\n", encoding="utf-8")
+            loaded = load_jsonl(path)
+        self.assertEqual(len(loaded), 1)
+        self.assertEqual(loaded[0]["prompt"], row["prompt"])
+        self.assertEqual(loaded[0]["response"], row["response"])
+
+    def test_gsm8k_importer_keeps_unicode_separator_inside_source_record(self):
+        source_row = {
+            "question": "keep this separator \u2028 inside the question",
+            "answer": "The result is one.\n#### 1",
+        }
+        raw = (json.dumps(source_row, ensure_ascii=False) + "\n").encode("utf-8")
+        rows, stats = convert_split(raw, "train")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(stats["invalid_rows_removed"], 0)
+        self.assertIn("\u2028", rows[0]["prompt"])
 
 
 class FullWeightTrainingTests(unittest.TestCase):
