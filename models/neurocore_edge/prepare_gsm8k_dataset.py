@@ -106,7 +106,9 @@ def convert_split(raw: bytes, split_name: str) -> tuple[list[dict[str, Any]], di
         "invalid_rows_removed": 0,
         "calculator_annotations_checked": 0,
     }
-    for line_number, line in enumerate(raw.decode("utf-8").splitlines(), 1):
+    # JSONL uses LF record boundaries; splitlines() would also split
+    # Unicode line/paragraph separators that may legally occur inside JSON strings.
+    for line_number, line in enumerate(raw.decode("utf-8").split("\n"), 1):
         if not line.strip():
             continue
         stats["source_rows"] += 1
