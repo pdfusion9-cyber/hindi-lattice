@@ -116,6 +116,10 @@ jobs:
           assert [x["id"] for x in base["per_example_losses"]] == base["evaluated_ids"]
           assert [x["id"] for x in pilot["per_example_losses"]] == pilot["evaluated_ids"]
           assert base["sample_seed"] == pilot["sample_seed"]
+          assert base["per_example_losses"] and pilot["per_example_losses"]
+          assert [x["id"] for x in base["per_example_losses"]] == base["evaluated_ids"]
+          assert [x["id"] for x in pilot["per_example_losses"]] == pilot["evaluated_ids"]
+          assert base["sample_seed"] == pilot["sample_seed"]
           assert base["optimizer_steps_this_evaluation"] == pilot["optimizer_steps_this_evaluation"] == 0
           assert base["optimizer_created"] is pilot["optimizer_created"] is False
           assert base["backward_called"] is pilot["backward_called"] is False
@@ -127,6 +131,11 @@ jobs:
             "examples_total": base["validation_examples_total"],
             "examples_evaluated": base["validation_examples_evaluated"],
             "evaluated_ids": base["evaluated_ids"],
+            "per_example_loss_deltas": [
+              {"id": b["id"], "base_loss": b["loss"], "pilot_loss": p["loss"], "delta": p["loss"] - b["loss"]}
+              for b, p in zip(base["per_example_losses"], pilot["per_example_losses"])
+            ],
+            "sample_seed": base["sample_seed"],
             "per_example_loss_deltas": [
               {"id": b["id"], "base_loss": b["loss"], "pilot_loss": p["loss"], "delta": p["loss"] - b["loss"]}
               for b, p in zip(base["per_example_losses"], pilot["per_example_losses"])
