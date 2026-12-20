@@ -15,7 +15,9 @@ from full_weight_training import (
     DEFAULT_MODEL_ID,
     enable_full_dense_training,
     enable_gradient_checkpointing,
+    evaluate_loss,
     load_jsonl,
+    SequenceLengthError,
     validate_full_weight_authorization,
 )
 
@@ -72,6 +74,55 @@ class FakeDhirCore(nn.Module):
         self.layers = nn.ModuleList([nn.Linear(4, 4)])
         self.gradient_checkpointing = False
         self.config = type("Config", (), {"use_cache": True})()
+
+
+class ValidationLengthHandlingTests(unittest.TestCase):
+    def test_evaluator_skips_overlength_rows_and_reports_ids(self):
+        from unittest.mock import patch
+
+        class TinyEvalBackbone(nn.Module):
+            def forward(self, input_ids, attention_mask, labels, use_cache=False):
+                return type("Output", (), {"loss": torch.tensor(2.5)})()
+
+        rows = [
+            {"id": "fits", "prompt": "short", "response": "answer"},
+            {"id": "too-long", "prompt": "long", "response": "answer"},
+        ]
+
+        def fake_encode(tokenizer, prompt, response, *, max_sequence_length):
+            if prompt == "long":
+                raise SequenceLengthError(300, max_sequence_length)
+            tokens = torch.tensor([[1, 2]], dtype=torch.long)
+            return {"input_ids": tokens, "attention_mask": torch.ones_like(tokens), "labels": tokens}
+
+        with patch("full_weight_training.encode_prompt_response", side_effect=fake_encode):
+            result = evaluate_loss(TinyEvalBackbone(), object(), rows, max_sequence_length=256)
+
+        self.assertEqual(result["loss"], 2.5)
+        self.assertEqual(result["examples_total"], 2)
+        self.assertEqual(result["examples_evaluated"], 1)
+        self.assertEqual(result["examples_skipped_overlength"], 1)
+        self.assertEqual(result["skipped_overlength"][0]["id"], "too-long")
+        self.assertEqual(result["skipped_overlength"][0]["sequence_length"], 300)
+
+    def test_evaluator_returns_none_loss_when_all_rows_are_overlength(self):
+        from unittest.mock import patch
+
+        class TinyEvalBackbone(nn.Module):
+            def forward(self, input_ids, attention_mask, labels, use_cache=False):
+                return type("Output", (), {"loss": torch.tensor(1.0)})()
+
+        rows = [{"id": "long", "prompt": "long", "response": "answer"}]
+
+        def fake_encode(tokenizer, prompt, response, *, max_sequence_length):
+            raise SequenceLengthError(400, max_sequence_length)
+
+        with patch("full_weight_training.encode_prompt_response", side_effect=fake_encode):
+            result = evaluate_loss(TinyEvalBackbone(), object(), rows, max_sequence_length=256)
+
+        self.assertIsNone(result["loss"])
+        self.assertEqual(result["examples_evaluated"], 0)
+        self.assertEqual(result["examples_skipped_overlength"], 1)
 
 
 class JsonlUnicodeBoundaryTests(unittest.TestCase):
