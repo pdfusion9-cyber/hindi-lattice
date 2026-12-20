@@ -138,8 +138,68 @@ class FullWeightTrainingTests(unittest.TestCase):
         backbone.model = FakeDhirCore()
         enable_gradient_checkpointing(backbone)
         self.assertTrue(backbone.model.gradient_checkpointing)
-        self.assertFalse(backbone.config.use_cache if hasattr(backbone, "config") else True)
         self.assertFalse(backbone.model.config.use_cache)
+
+
+    def test_gradient_checkpointing_uses_core_config_when_wrapper_has_none(self):
+        backbone = FakeBackbone()
+        backbone.model = FakeDhirCore()
+        enable_gradient_checkpointing(backbone)
+        self.assertTrue(backbone.model.gradient_checkpointing)
+        self.assertFalse(backbone.model.config.use_cache)
+
+    def test_full_dense_training_step_updates_all_toy_parameters(self):
+        class TinyCausalLM(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.embedding = nn.Embedding(16, 8)
+                self.projection = nn.Linear(8, 16)
+
+            def forward(self, input_ids, attention_mask=None, labels=None, use_cache=False):
+                logits = self.projection(self.embedding(input_ids))
+                loss = nn.functional.cross_entropy(
+                    logits[:, :-1, :].reshape(-1, 16),
+                    labels[:, 1:].reshape(-1),
+                    ignore_index=-100,
+                )
+                return type("Output", (), {"loss": loss})()
+
+        from full_weight_training import training_step
+        model = TinyCausalLM()
+        for parameter in model.parameters():
+            parameter.requires_grad_(True)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        before = [parameter.detach().clone() for parameter in model.parameters()]
+        batch = {
+            "input_ids": torch.tensor([[1, 2, 3, 4]], dtype=torch.long),
+            "attention_mask": torch.ones((1, 4), dtype=torch.long),
+            "labels": torch.tensor([[-100, 2, 3, 4]], dtype=torch.long),
+        }
+        loss = training_step(model, optimizer, batch)
+        self.assertTrue(torch.isfinite(torch.tensor(loss)))
+        self.assertTrue(all(parameter.grad is not None for parameter in model.parameters()))
+        self.assertTrue(any(not torch.equal(old, new) for old, new in zip(before, model.parameters())))
+
+    def test_optimizer_resume_restores_step_cursor_and_state(self):
+        from full_weight_training import restore_optimizer_state
+        model = nn.Linear(3, 2)
+        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+        x = torch.ones((2, 3))
+        loss = model(x).square().mean()
+        loss.backward()
+        optimizer.step()
+        expected = {"dataset_id": "test-dataset", "approval_id": "test-approval"}
+        state = {
+            "metadata": expected,
+            "steps_completed": 7,
+            "optimizer_state_dict": optimizer.state_dict(),
+            "torch_rng_state": torch.get_rng_state(),
+        }
+        second_model = nn.Linear(3, 2)
+        second_optimizer = torch.optim.AdamW(second_model.parameters(), lr=1e-3)
+        steps = restore_optimizer_state(second_optimizer, state, expected_metadata=expected)
+        self.assertEqual(steps, 7)
+        self.assertTrue(second_optimizer.state)
 
 
 if __name__ == "__main__":

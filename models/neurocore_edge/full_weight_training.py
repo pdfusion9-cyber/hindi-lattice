@@ -175,7 +175,12 @@ def enable_gradient_checkpointing(backbone: torch.nn.Module) -> None:
     if core is None or not hasattr(core, "layers") or not hasattr(core, "gradient_checkpointing"):
         raise TypeError("loaded backbone is not the reviewed Dhīr decoder implementation")
     core.gradient_checkpointing = True
-    backbone.config.use_cache = False
+    config = getattr(backbone, "config", None) or getattr(core, "config", None)
+    if config is None or not hasattr(config, "use_cache"):
+        raise TypeError("Dhīr backbone/core config must expose use_cache")
+    config.use_cache = False
+    if hasattr(core, "config") and hasattr(core.config, "use_cache"):
+        core.config.use_cache = False
 
 
 def _as_input_ids(value: Any) -> torch.Tensor:
@@ -357,9 +362,9 @@ def save_full_weight_checkpoint(
 def load_resume_checkpoint(
     checkpoint_dir: Path,
     *,
-    optimizer: torch.optim.Optimizer,
     expected_metadata: Mapping[str, Any],
-) -> tuple[torch.nn.Module, NeuroCoreTokenizer, int]:
+) -> tuple[torch.nn.Module, NeuroCoreTokenizer, dict[str, Any], int]:
+    """Load a complete dense model/tokenizer/optimizer checkpoint for continuation."""
     from dhir_vendor.modeling_dhir import DhirForCausalLM
 
     root = Path(checkpoint_dir)
@@ -368,9 +373,12 @@ def load_resume_checkpoint(
         raise ValueError("resume checkpoint is not a full dense Dhīr/NeuroCore checkpoint")
     if any(manifest.get(key) is not False for key in ("experts", "lora", "adapters")):
         raise ValueError("resume checkpoint contains a forbidden Expert/adapter state")
+    if manifest.get("base_weights_updated") is not True:
+        raise ValueError("resume checkpoint does not attest full base-weight updates")
     for key, value in expected_metadata.items():
         if manifest.get(key) != value:
-            raise ValueError("resume checkpoint metadata mismatch: " + key)
+            raise ValueError("resume checkpoint manifest mismatch: " + key)
+
     backbone, loading = DhirForCausalLM.from_pretrained(
         str(root / "backbone"),
         torch_dtype=torch.bfloat16,
@@ -384,7 +392,7 @@ def load_resume_checkpoint(
     }
     if problems:
         raise RuntimeError("resume checkpoint tensor loading audit failed: " + json.dumps(problems))
-    from neurocore_tokenizer import NeuroCoreTokenizer
+
     tokenizer = NeuroCoreTokenizer.from_pretrained(
         root / "tokenizer",
         base_model_id=str(expected_metadata["base_model_id"]),
@@ -392,14 +400,42 @@ def load_resume_checkpoint(
         expected_vocab_size=131072,
     )
     state = torch.load(root / "optimizer_state.pt", map_location="cpu", weights_only=True)
-    optimizer.load_state_dict(state["optimizer_state_dict"])
-    steps = int(state["steps_completed"])
-    if steps < 0:
-        raise ValueError("resume checkpoint has a negative step count")
-    torch.set_rng_state(state["torch_rng_state"].cpu())
-    return backbone, tokenizer, steps
+    state_metadata = state.get("metadata", {})
+    for key, value in expected_metadata.items():
+        if state_metadata.get(key) != value:
+            raise ValueError("optimizer-state metadata mismatch: " + key)
+    if state_metadata != {key: manifest.get(key) for key in state_metadata}:
+        raise ValueError("optimizer state metadata differs from the training manifest")
+    steps = int(state.get("steps_completed", -1))
+    if steps < 0 or steps != int(manifest.get("steps_completed", -2)):
+        raise ValueError("resume checkpoint step count is missing or inconsistent")
+    if not isinstance(state.get("optimizer_state_dict"), dict):
+        raise ValueError("resume checkpoint is missing optimizer_state_dict")
+    if not torch.is_tensor(state.get("torch_rng_state")):
+        raise ValueError("resume checkpoint is missing torch RNG state")
+    return backbone, tokenizer, state, steps
 
 
+def restore_optimizer_state(
+    optimizer: torch.optim.Optimizer,
+    checkpoint_state: Mapping[str, Any],
+    *,
+    expected_metadata: Mapping[str, Any],
+) -> int:
+    """Restore optimizer slots and CPU RNG after the dense model is trainable."""
+    state_metadata = checkpoint_state.get("metadata", {})
+    for key, value in expected_metadata.items():
+        if state_metadata.get(key) != value:
+            raise ValueError("optimizer resume metadata mismatch: " + key)
+    optimizer_state = checkpoint_state.get("optimizer_state_dict")
+    if not isinstance(optimizer_state, dict):
+        raise ValueError("resume checkpoint is missing optimizer_state_dict")
+    optimizer.load_state_dict(optimizer_state)
+    rng_state = checkpoint_state.get("torch_rng_state")
+    if not torch.is_tensor(rng_state):
+        raise ValueError("resume checkpoint is missing torch RNG state")
+    torch.set_rng_state(rng_state.cpu())
+    return int(checkpoint_state["steps_completed"])
 def run_training(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(__file__).resolve().parent
     train_path = root / TRAIN_PATH
@@ -413,25 +449,52 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     if approval.get("approved") is not True:
         raise PermissionError("full_weight_training_approval.json is default-deny; no optimizer step is permitted")
 
-    if args.resume_from:
-        raise NotImplementedError(
-            "resume loading requires model/tokenizer construction before optimizer creation; use checkpoint import preflight first"
-        )
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_state = None
+    completed_before = 0
 
-    model, tokenizer, loading_info = Dhir2BNeuroCore.import_pretrained(
-        model_id=DEFAULT_MODEL_ID,
-        revision=BASE_REVISION,
-        dtype=torch.bfloat16,
-    )
-    problems = {
-        key: loading_info.get(key, [])
-        for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")
-        if loading_info.get(key)
-    }
-    if problems:
-        raise RuntimeError("base checkpoint loading audit failed: " + json.dumps(problems))
-    if model.num_decoder_layers != 28 or model.vocab_size != 131072:
-        raise RuntimeError("loaded Dhīr model does not match the expected native architecture")
+    if args.resume_from:
+        checkpoint_dir = Path(args.resume_from)
+        # Verify the data lock before loading a large model checkpoint.
+        manifest = json.loads((checkpoint_dir / "training_manifest.json").read_text(encoding="utf-8"))
+        if manifest.get("train_sha256") != train_sha:
+            raise PermissionError("resume checkpoint training-data hash differs from current approved data")
+        if manifest.get("validation_sha256") != validation_sha:
+            raise PermissionError("resume checkpoint validation-data hash differs from current held-out data")
+        backbone, tokenizer, checkpoint_state, completed_before = load_resume_checkpoint(
+            checkpoint_dir,
+            expected_metadata={
+                "base_model_id": DEFAULT_MODEL_ID,
+                "base_model_revision": BASE_REVISION,
+                "architecture_version": ARCHITECTURE_VERSION,
+                "dataset_id": DATASET_ID,
+                "train_sha256": train_sha,
+                "validation_sha256": validation_sha,
+            },
+        )
+    else:
+        model, tokenizer, loading_info = Dhir2BNeuroCore.import_pretrained(
+            model_id=DEFAULT_MODEL_ID,
+            revision=BASE_REVISION,
+            dtype=torch.bfloat16,
+        )
+        problems = {
+            key: loading_info.get(key, [])
+            for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")
+            if loading_info.get(key)
+        }
+        if problems:
+            raise RuntimeError("base checkpoint loading audit failed: " + json.dumps(problems))
+        if model.num_decoder_layers != 28 or model.vocab_size != 131072:
+            raise RuntimeError("loaded Dhīr model does not match the expected native architecture")
+        backbone = model.backbone
+
+    if int(config_facts(backbone.config).get("num_hidden_layers", 0)) != 28:
+        raise RuntimeError("loaded model does not contain the reviewed 28-layer Dhīr backbone")
+    if int(config_facts(backbone.config).get("vocab_size", 0)) != 131072:
+        raise RuntimeError("loaded model vocabulary does not match the pinned Dhīr checkpoint")
+
     tokenizer_sha = str(tokenizer.neurocore_manifest["tokenizer_vocab_sha256"])
     authorization = validate_full_weight_authorization(
         approval,
@@ -440,12 +503,14 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         tokenizer_vocab_sha256=tokenizer_sha,
         requested_steps=args.steps,
     )
+    if args.steps < completed_before:
+        raise ValueError("requested total target steps is below the resume checkpoint's completed steps")
 
-    parameter_audit = enable_full_dense_training(model.backbone)
-    enable_gradient_checkpointing(model.backbone)
+    parameter_audit = enable_full_dense_training(backbone)
+    enable_gradient_checkpointing(backbone)
     torch.set_num_threads(args.threads)
     optimizer = Adafactor(
-        [parameter for parameter in model.backbone.parameters() if parameter.requires_grad],
+        [parameter for parameter in backbone.parameters() if parameter.requires_grad],
         lr=args.learning_rate,
         scale_parameter=False,
         relative_step=False,
@@ -467,42 +532,53 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "optimizer_steps_authorized_max": authorization["approved_maximum_optimizer_steps"],
         "full_dense_parameters": parameter_audit["total_parameters"],
     }
-    output_dir = Path(args.output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    if checkpoint_state is not None:
+        completed_before = restore_optimizer_state(
+            optimizer,
+            checkpoint_state,
+            expected_metadata=metadata,
+        )
+
     started = time.monotonic()
     losses: list[float] = []
-    for step in range(args.steps):
+    completed = completed_before
+    for target_step in range(completed_before + 1, args.steps + 1):
         if (time.monotonic() - started) >= args.max_walltime_minutes * 60:
             break
-        row = rows[step % len(rows)]
+        row = rows[(target_step - 1) % len(rows)]
         batch = encode_prompt_response(
             tokenizer,
             row["prompt"],
             row["response"],
             max_sequence_length=args.max_sequence_length,
         )
-        loss = training_step(model.backbone, optimizer, batch)
+        loss = training_step(backbone, optimizer, batch)
         losses.append(loss)
-        completed = step + 1
+        completed = target_step
         if completed % args.checkpoint_every_steps == 0 or completed == args.steps:
             save_full_weight_checkpoint(
-                model.backbone,
+                backbone,
                 tokenizer,
                 optimizer,
                 output_dir,
                 steps_completed=completed,
                 metadata=metadata,
             )
-    if not losses:
-        raise RuntimeError("wall-time limit elapsed before the first optimizer step")
+
+    if completed == completed_before:
+        raise RuntimeError("wall-time limit elapsed before the next optimizer step")
     checkpoint_dir = output_dir / "full_weight_checkpoint"
-    if not checkpoint_dir.exists():
+    checkpoint_manifest = (
+        json.loads((checkpoint_dir / "training_manifest.json").read_text(encoding="utf-8"))
+        if (checkpoint_dir / "training_manifest.json").is_file() else {}
+    )
+    if checkpoint_manifest.get("steps_completed") != completed:
         save_full_weight_checkpoint(
-            model.backbone, tokenizer, optimizer, output_dir,
-            steps_completed=len(losses), metadata=metadata,
+            backbone, tokenizer, optimizer, output_dir,
+            steps_completed=completed, metadata=metadata,
         )
     validation_loss = evaluate_loss(
-        model.backbone, tokenizer, validation_rows,
+        backbone, tokenizer, validation_rows,
         max_sequence_length=args.max_sequence_length,
     )
     report = {
@@ -513,8 +589,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "dataset_id": DATASET_ID,
         "approval_id": authorization["approval_id"],
         "optimizer": "Adafactor",
-        "steps_completed": len(losses),
-        "step_losses": losses,
+        "steps_completed_total": completed,
+        "steps_completed_this_session": len(losses),
+        "step_losses_this_session": losses,
         "held_out_validation_loss": validation_loss,
         "total_parameters": parameter_audit["total_parameters"],
         "trainable_parameters": parameter_audit["trainable_parameters"],
@@ -523,7 +600,7 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "lora": False,
         "adapters": False,
         "checkpoint": str(checkpoint_dir),
-        "checkpoint_cadence": "every_configured_optimizer_steps",
+        "checkpoint_cadence": "every_configured_optimizer_steps_plus_session_end",
         "training_is_not_a_quality_or_convergence_guarantee": True,
     }
     (output_dir / "full_weight_training_report.json").write_text(
@@ -531,8 +608,6 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         encoding="utf-8",
     )
     return report
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--steps", type=int, default=1)
