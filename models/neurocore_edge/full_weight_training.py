@@ -29,9 +29,9 @@ from dhir2b_neurocore import (
 from neurocore_tokenizer import NeuroCoreTokenizer
 
 BASE_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
-DATASET_ID = "neurocore_advanced_reasoning_candidate_v3"
-TRAIN_PATH = Path("reasoning_sft_candidate_v3/train.jsonl")
-VALIDATION_PATH = Path("reasoning_sft_candidate_v3/validation.jsonl")
+DATASET_ID = "openai_gsm8k_mit_full_weight_v1"
+TRAIN_PATH = Path("gsm8k_openai_mit/train.jsonl")
+VALIDATION_PATH = Path("gsm8k_openai_mit/validation.jsonl")
 APPROVAL_PATH = Path("full_weight_training_approval.json")
 FORBIDDEN_PARAMETER_TERMS = ("lora", "adapter", "expert", "router")
 
@@ -693,6 +693,15 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     approval = json.loads(approval_path.read_text(encoding="utf-8"))
     if approval.get("approved") is not True:
         raise PermissionError("full_weight_training_approval.json is default-deny; no optimizer step is permitted")
+    if approval.get("approval_scope") != "internal_research_full_base_weight_one_step_pilot":
+        raise PermissionError("only the bounded GSM8K internal one-step pilot approval scope is accepted")
+    if approval.get("maximum_optimizer_steps") != 1 or args.steps != 1:
+        raise PermissionError("GSM8K pilot approval authorizes exactly one optimizer step; no expansion permitted")
+    source = approval.get("dataset_source") or {}
+    if source.get("repository") != "openai/grade-school-math" or source.get("revision") != "3101c7d5072418e28b9008a6636bde82a006892c" or source.get("license") != "MIT":
+        raise PermissionError("dataset source revision/license differs from bounded pilot approval")
+    if source.get("commercial_training_allowed") is not False or source.get("public_redistribution_allowed") is not False:
+        raise PermissionError("commercial training and public redistribution must remain disabled")
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -739,6 +748,12 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         raise RuntimeError("loaded model does not contain the reviewed 28-layer Dhīr backbone")
     if int(config_facts(backbone.config).get("vocab_size", 0)) != 131072:
         raise RuntimeError("loaded model vocabulary does not match the pinned Dhīr checkpoint")
+    if len(rows) > 10000 or len(validation_rows) > 2000:
+        raise RuntimeError("GSM8K pilot row count exceeds expected source split bounds")
+    train_questions = {str(row.get("question_sha256", "")) for row in rows}
+    validation_questions = {str(row.get("question_sha256", "")) for row in validation_rows}
+    if "" in train_questions or "" in validation_questions or train_questions & validation_questions:
+        raise PermissionError("GSM8K train/test normalized-question leakage or missing hashes detected")
 
     tokenizer_sha = str(tokenizer.neurocore_manifest["tokenizer_vocab_sha256"])
     authorization = validate_full_weight_authorization(
@@ -769,6 +784,8 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "base_model_revision": BASE_REVISION,
         "architecture_version": ARCHITECTURE_VERSION,
         "dataset_id": DATASET_ID,
+        "dataset_source_revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+        "dataset_license": "MIT",
         "train_sha256": train_sha,
         "validation_sha256": validation_sha,
         "tokenizer_vocab_sha256": tokenizer_sha,
