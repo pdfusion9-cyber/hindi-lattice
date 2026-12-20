@@ -223,6 +223,15 @@ class EpisodicMemoryStore:
             output.append(item)
         return output
 
+    def get_episode(self, episode_id: str, *, tenant_id: str) -> dict[str, Any] | None:
+        tenant = self._validate_tenant(tenant_id)
+        with self._lock, self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM episodes WHERE tenant_id=? AND episode_id=?",
+                (tenant, str(episode_id)),
+            ).fetchone()
+        return self._public_row(row, include_content=False) if row else None
+
     def review(self, episode_id: str, *, tenant_id: str, status: str,
                reviewer: str, note: str) -> dict[str, Any]:
         tenant = self._validate_tenant(tenant_id)
@@ -446,10 +455,17 @@ class ReplayConsolidator:
 
 
 class NeuroCoreMemorySystem:
-    """Coordinate existing semantic and document memory with fast and episodic memory."""
+    """Coordinate memory for one tenant; give it tenant-private graph/index instances.
 
-    def __init__(self, root: str | Path, *, graph: Any, document_index: Any | None = None,
-                 fast_max_entries: int = 256, fast_ttl_seconds: int = 1800):
+    A system instance is deliberately single-tenant because the existing graph and
+    LocalDocumentIndex APIs are not tenant-aware. Create one private instance and
+    private database/index path per tenant; do not share the injected graph/index.
+    """
+
+    def __init__(self, root: str | Path, *, tenant_id: str, graph: Any,
+                 document_index: Any | None = None, fast_max_entries: int = 256,
+                 fast_ttl_seconds: int = 1800):
+        self.tenant_id = EpisodicMemoryStore._validate_tenant(tenant_id)
         self.root = Path(root).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.graph = graph
@@ -460,19 +476,31 @@ class NeuroCoreMemorySystem:
         )
         self.consolidator = ReplayConsolidator(self.episodes)
 
+    def _assert_tenant(self, tenant_id: str) -> str:
+        tenant = EpisodicMemoryStore._validate_tenant(tenant_id)
+        if tenant != self.tenant_id:
+            raise PermissionError("NeuroCoreMemorySystem is bound to a different tenant")
+        return tenant
+
     def observe(self, content: str, *, tenant_id: str, source_id: str, source_label: str,
                 event_type: str = "observation", source_sha256: str | None = None,
                 confidence: float = 0.5, salience: float = 0.5,
                 persistence_consent: bool = False,
                 metadata: Mapping[str, Any] | None = None) -> dict[str, Any]:
+        tenant = self._assert_tenant(tenant_id)
+        fast_metadata = {
+            **dict(metadata or {}),
+            "source_id": str(source_id),
+            "source_label": str(source_label),
+        }
         fast_signal = self.fast.observe(
-            content, tenant_id=tenant_id, confidence=confidence,
-            salience=salience, metadata=metadata,
+            content, tenant_id=tenant, confidence=confidence,
+            salience=salience, metadata=fast_metadata,
         )
         persisted = None
         if persistence_consent:
             persisted = self.episodes.record(
-                tenant_id=tenant_id, content=content, source_id=source_id,
+                tenant_id=tenant, content=content, source_id=source_id,
                 source_label=source_label, event_type=event_type,
                 source_sha256=source_sha256, confidence=confidence,
                 salience=salience, surprise=fast_signal.surprise,
@@ -502,7 +530,7 @@ class NeuroCoreMemorySystem:
         }
 
     def recall(self, query: str, *, tenant_id: str, limit: int = 5) -> dict[str, Any]:
-        tenant = EpisodicMemoryStore._validate_tenant(tenant_id)
+        tenant = self._assert_tenant(tenant_id)
         if not 1 <= limit <= 50:
             raise ValueError("limit must be between 1 and 50")
         graph_result = self.graph.retrieve_related(
@@ -511,8 +539,9 @@ class NeuroCoreMemorySystem:
         )
         documents = []
         if self.document_index is not None:
+            # This injected index must be private to this system's tenant. The
+            # existing LocalDocumentIndex schema has no tenant_id column.
             documents = self.document_index.search(query, top_k=limit)
-            documents = [item for item in documents if item.get("tenant_id") == tenant]
         return {
             "status": "MEMORY_RECALL_COMPLETED",
             "tenant_id": tenant,
@@ -525,8 +554,11 @@ class NeuroCoreMemorySystem:
         }
 
     def forget_episode(self, episode_id: str, *, tenant_id: str) -> dict[str, Any]:
-        fast_removed = self.fast.forget(episode_id, tenant_id=tenant_id)
-        episode_removed = self.episodes.forget_episode(episode_id, tenant_id=tenant_id)
+        tenant = self._assert_tenant(tenant_id)
+        previous = self.episodes.get_episode(episode_id, tenant_id=tenant)
+        fast_id = (previous or {}).get("metadata", {}).get("fast_memory_id")
+        fast_removed = self.fast.forget(fast_id, tenant_id=tenant) if fast_id else False
+        episode_removed = self.episodes.forget_episode(episode_id, tenant_id=tenant)
         return {
             "episode_removed": episode_removed,
             "fast_item_removed": fast_removed,
@@ -536,11 +568,12 @@ class NeuroCoreMemorySystem:
         }
 
     def forget_source_episodes(self, source_id: str, *, tenant_id: str) -> dict[str, Any]:
-        count = self.episodes.forget_source(source_id, tenant_id=tenant_id)
+        tenant = self._assert_tenant(tenant_id)
+        count = self.episodes.forget_source(source_id, tenant_id=tenant)
         with self.fast._lock:
             fast_ids = [
                 key for key, item in self.fast._items.items()
-                if item["tenant_id"] == str(tenant_id).strip()
+                if item["tenant_id"] == tenant
                 and item.get("metadata", {}).get("source_id") == source_id
             ]
             for key in fast_ids:
@@ -555,6 +588,7 @@ class NeuroCoreMemorySystem:
     def prepare_replay_manifest(self, *, tenant_id: str,
                                 output_path: str | Path | None = None,
                                 limit: int = 256) -> dict[str, Any]:
+        tenant = self._assert_tenant(tenant_id)
         return self.consolidator.prepare_manifest(
-            tenant_id=tenant_id, output_path=output_path, limit=limit
+            tenant_id=tenant, output_path=output_path, limit=limit
         )

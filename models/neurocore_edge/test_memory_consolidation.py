@@ -20,7 +20,7 @@ class MemoryConsolidationTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.graph = KnowledgeGraphStore(self.root / "graph.sqlite3")
         self.memory = NeuroCoreMemorySystem(
-            self.root / "memory", graph=self.graph,
+            self.root / "memory", tenant_id="tenant-a", graph=self.graph,
             document_index=EmptyDocumentIndex(),
             fast_max_entries=4, fast_ttl_seconds=60,
         )
@@ -119,6 +119,39 @@ class MemoryConsolidationTests(unittest.TestCase):
         self.assertTrue(result["episodic_persistence"]["created"])
         self.assertFalse(result["fast_memory"]["semantic_fact_created"])
         self.assertEqual(self.graph.stats()["edges"], 0)
+
+    def test_memory_system_rejects_cross_tenant_graph_and_index_access(self):
+        with self.assertRaises(PermissionError):
+            self.memory.recall("private", tenant_id="tenant-b")
+        with self.assertRaises(PermissionError):
+            self.memory.observe(
+                "private event", tenant_id="tenant-b", source_id="other",
+                source_label="other tenant",
+            )
+
+    def test_forgetting_episode_also_clears_linked_fast_memory(self):
+        result = self.memory.observe(
+            "एक उपयोगी घटना सुरक्षित रखी गई।",
+            tenant_id="tenant-a", source_id="episode-source",
+            source_label="local notes", persistence_consent=True,
+        )
+        fast_id = result["fast_memory"]["memory_id"]
+        episode_id = result["episodic_persistence"]["episode"]["episode_id"]
+        self.assertGreaterEqual(len(self.memory.fast.search("उपयोगी घटना", tenant_id="tenant-a")), 1)
+        forgotten = self.memory.forget_episode(episode_id, tenant_id="tenant-a")
+        self.assertTrue(forgotten["episode_removed"])
+        self.assertTrue(forgotten["fast_item_removed"])
+        self.assertFalse(self.memory.fast.forget(fast_id, tenant_id="tenant-a"))
+
+    def test_forget_source_clears_fast_and_episodic_records(self):
+        self.memory.observe(
+            "स्रोत से मिली उपयोगी जानकारी।",
+            tenant_id="tenant-a", source_id="source-delete",
+            source_label="local notes", persistence_consent=True,
+        )
+        result = self.memory.forget_source_episodes("source-delete", tenant_id="tenant-a")
+        self.assertEqual(result["episodes_removed"], 1)
+        self.assertEqual(result["fast_items_removed"], 1)
 
     def test_graph_retrieval_remains_existing_semantic_memory(self):
         self.graph.add_relation(
