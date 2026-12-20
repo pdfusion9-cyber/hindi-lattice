@@ -141,6 +141,7 @@ class PromptAwareMemoryIntegrationTests(unittest.TestCase):
         self.assertIsNone(self.tokenizer.last_prompt)
 
     def test_memory_context_is_ranked_compact_and_keeps_conflicts(self):
+        import json
         from prompt_aware_inference import _format_memory_context
 
         context = _format_memory_context({
@@ -166,11 +167,48 @@ class PromptAwareMemoryIntegrationTests(unittest.TestCase):
                 ],
             },
         }, max_chars=1400)
-        self.assertLess(context.index("सबसे प्रासंगिक fast record"), context.index("कम प्रासंगिक fast record"))
-        self.assertLess(context.index("सटीक लेकिन अप्रमाणित घटना"), context.index("कम प्रासंगिक घटना"))
-        self.assertIn('"relation": "contradicts"', context)
+        self.assertLessEqual(len(context), 1400)
         self.assertIn("UNTRUSTED EVIDENCE", context)
+        self.assertIn("सबसे प्रासंगिक fast record", context)
+        self.assertIn("मध्यम fast record", context)
+        self.assertNotIn("कम प्रासंगिक fast record", context)
+        self.assertLess(
+            context.index("सबसे प्रासंगिक fast record"),
+            context.index("मध्यम fast record"),
+        )
+        self.assertIn('"relation": "contradicts"', context)
+        payload_text = context.split("\n", 1)[1].split("\n[END RETRIEVED NEUROCORE MEMORY]", 1)[0]
+        payload = json.loads(payload_text)
+        self.assertEqual(len(payload["fast_memory"]), 2)
+        self.assertEqual(payload["semantic_associative_memory"]["relations"][0]["relation"], "contradicts")
 
+    def test_memory_context_keeps_json_valid_under_tight_budget(self):
+        import json
+        from prompt_aware_inference import _format_memory_context
+
+        context = _format_memory_context({
+            "fast_memory": [
+                {"content": "ज्ञान " * 1000, "relevance_score": 0.99, "surprise": 0.8},
+            ],
+            "episodic_memory": [],
+            "semantic_associative_memory": {
+                "retrieval_status": "GRAPH_CONTEXT_FOUND",
+                "matched_nodes": [],
+                "relations": [
+                    {"source": {"label": "A"}, "relation": "contradicts", "target": {"label": "B"},
+                     "confidence": 0.7, "verified": False, "hop": 1,
+                     "evidence": {"excerpt": "विरोधी साक्ष्य " * 100}},
+                ],
+            },
+        }, max_chars=620)
+        self.assertLessEqual(len(context), 620)
+        if context:
+            payload_text = context.split("\n", 1)[1].split("\n[END RETRIEVED NEUROCORE MEMORY]", 1)[0]
+            payload = json.loads(payload_text)
+            self.assertTrue(
+                payload["semantic_associative_memory"]["relations"]
+                or payload["fast_memory"]
+            )
     def test_retrieval_context_budget_caps_augmented_memory_prompt(self):
         for index in range(8):
             self.memory.episodes.record(

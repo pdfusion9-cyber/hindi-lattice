@@ -29,6 +29,7 @@ from dhir2b_neurocore import Dhir2BNeuroCore, DEFAULT_MODEL_ID
 from live_learning import LocalDocumentIndex
 from relational_intelligence import KnowledgeGraphStore
 from prompt_intelligence import PromptIntelligence
+from reasoning_verification import verify_benchmark_answer
 
 EXPECTED_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
 SEED = 241219
@@ -181,6 +182,14 @@ def score_answer(answer: str, criteria: list[str]) -> dict[str, Any]:
     }
 
 
+def count_status(records: list[dict[str, Any]], condition: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for record in records:
+        status = record[condition]["independent_verification"]["status"]
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
 def run(args: argparse.Namespace) -> dict[str, Any]:
     torch.set_num_threads(args.threads)
     torch.manual_seed(SEED)
@@ -216,10 +225,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "case_id": case["id"],
             "domain": case["domain"],
             "language_tag": case["language_tag"],
-            "base_dhir": {**base, "automatic_coverage": score_answer(base["answer"], case["criteria"])},
+            "base_dhir": {
+                **base,
+                "automatic_coverage": score_answer(base["answer"], case["criteria"]),
+                "independent_verification": verify_benchmark_answer(case["id"], base["answer"]),
+            },
             "neurocore_relational": {
                 **neuro,
                 "automatic_coverage": score_answer(neuro["answer"], case["criteria"]),
+                "independent_verification": verify_benchmark_answer(case["id"], neuro["answer"]),
                 "intent": composed["analysis"]["intent"],
                 "graph_retrieval_status": composed["analysis"]["knowledge_graph"]["retrieval_status"],
                 "retrieved_edge_count": len(composed["analysis"]["knowledge_graph"]["relations"]),
@@ -259,6 +273,13 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "mean_output_tokens_per_second": {
             "base_dhir": statistics.mean(r["base_dhir"]["output_tokens_per_second"] for r in records),
             "neurocore_relational": statistics.mean(r["neurocore_relational"]["output_tokens_per_second"] for r in records),
+        },
+        "independent_verification_scope": "Deterministic case-specific checks for R02 chemistry, R03 chained percentages, R08 thermostat direction, and R10 algebraic self-contradiction; not a general semantic verifier.",
+        "independent_verification_status_counts": {
+            condition: {
+                status: count_status(records, condition)
+                for condition in ("base_dhir", "neurocore_relational")
+            }
         },
         "interpretation_warning": "This benchmark measures an inference prompt/graph augmentation, not trained weight improvement. Automated lexical criterion coverage is not a reliable standalone measure of reasoning correctness; review answers blind using a semantic rubric.",
         "records": records,
