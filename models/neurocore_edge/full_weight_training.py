@@ -47,7 +47,9 @@ def sha256_file(path: Path) -> str:
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for line_number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+    # JSONL records are delimited by LF only. str.splitlines() also splits
+    # valid Unicode separators (for example U+2028/U+2029) inside JSON strings.
+    for line_number, line in enumerate(Path(path).read_text(encoding="utf-8").split("\n"), 1):
         if not line.strip():
             continue
         row = json.loads(line)
