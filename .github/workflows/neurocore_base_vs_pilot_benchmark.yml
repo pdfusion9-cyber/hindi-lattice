@@ -1,4 +1,5 @@
 name: NeuroCore read-only base vs pilot benchmark
+run-name: NeuroCore paired evaluation · 64 examples · seed 20261221
 
 on:
   push:
