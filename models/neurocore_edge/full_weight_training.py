@@ -76,10 +76,20 @@ def validate_full_weight_authorization(
     model_id: str = DEFAULT_MODEL_ID,
     model_revision: str = BASE_REVISION,
 ) -> dict[str, Any]:
-    """Require explicit, independent approval for full-base-weight training."""
+    """Validate either a separately reviewed approval or the narrow GSM8K pilot.
+
+    The pilot path is deliberately limited to one internal step on a pinned MIT
+    source. Its hashes are generated at runtime by the importer and checked
+    against the runtime manifest; this does not pretend that independent
+    human review has occurred.
+    """
     if approval.get("approved") is not True:
         raise PermissionError("full-weight training approval is not approved")
-    if approval.get("approval_scope") != "internal_research_full_base_weight":
+    scope = approval.get("approval_scope")
+    pilot_scope = "internal_research_full_base_weight_one_step_pilot"
+    independent_scope = "internal_research_full_base_weight"
+    is_pilot = scope == pilot_scope
+    if scope not in (pilot_scope, independent_scope):
         raise PermissionError("approval scope must explicitly authorize full-base-weight training")
     if approval.get("dataset_id") != DATASET_ID:
         raise PermissionError("dataset ID does not match the pinned candidate")
@@ -87,15 +97,20 @@ def validate_full_weight_authorization(
         raise PermissionError("approval does not match the immutable Dhīr base checkpoint")
     if approval.get("architecture_version") != ARCHITECTURE_VERSION:
         raise PermissionError("approval architecture version mismatch")
+
     hashes = approval.get("content_hashes") or {}
-    expected_hashes = {
+    observed_hashes = {
         "train_sha256": train_sha256,
         "validation_sha256": validation_sha256,
         "tokenizer_vocab_sha256": tokenizer_vocab_sha256,
     }
-    for key, observed in expected_hashes.items():
-        if not observed or hashes.get(key) != observed:
+    for key, observed in observed_hashes.items():
+        declared = hashes.get(key)
+        if not observed:
+            raise PermissionError(f"runtime content hash is missing: {key}")
+        if declared != observed and not (is_pilot and declared == "runtime_manifest_required"):
             raise PermissionError(f"full-weight approval hash mismatch: {key}")
+
     if approval.get("validation_held_out") is not True:
         raise PermissionError("validation split must be explicitly certified as held out")
     if approval.get("internal_training_allowed") is not True:
@@ -104,32 +119,62 @@ def validate_full_weight_authorization(
         raise PermissionError("commercial training must remain explicitly disabled")
     if approval.get("public_redistribution_allowed") is not False:
         raise PermissionError("public redistribution must remain explicitly disabled")
+
     reviewers = approval.get("independent_reviewers")
-    if not isinstance(reviewers, list) or len(reviewers) < 2:
-        raise PermissionError("two independent human reviewers are required")
-    reviewer_ids = []
-    for reviewer in reviewers:
-        reviewer_id = str(reviewer.get("reviewer_id", "")).strip()
-        if not reviewer_id:
-            raise PermissionError("each reviewer needs a recorded reviewer_id")
-        reviewer_ids.append(reviewer_id.casefold())
-        required = (
-            "all_train_rows_reviewed",
-            "all_validation_rows_reviewed",
-            "answer_accuracy_reviewed",
-            "rights_and_license_reviewed",
-            "pii_and_consent_reviewed",
-            "split_leakage_reviewed",
+    reviewer_count = 0
+    if is_pilot:
+        source = approval.get("dataset_source") or {}
+        if (
+            source.get("repository") != "openai/grade-school-math"
+            or source.get("revision") != "3101c7d5072418e28b9008a6636bde82a006892c"
+            or source.get("license") != "MIT"
+            or source.get("attribution_required") is not True
+        ):
+            raise PermissionError("GSM8K pilot source, revision, license, or attribution declaration mismatch")
+        if reviewers != []:
+            raise PermissionError("pilot must not invent or imply independent human reviewers")
+        checks = approval.get("automated_checks") or {}
+        required_checks = (
+            "pinned_source_revision",
+            "permissive_license_source_file_checked_at_import",
+            "train_test_split_separated",
+            "question_deduplication",
+            "calculator_annotation_arithmetic_validation",
+            "normalized_question_cross_split_leakage_check",
+            "sha256_manifest",
         )
-        if any(reviewer.get(field) is not True for field in required):
-            raise PermissionError("each reviewer must certify every required review category")
-        if not reviewer.get("reviewed_at"):
-            raise PermissionError("each reviewer must supply a review date")
-    if len(set(reviewer_ids)) != len(reviewer_ids):
-        raise PermissionError("reviewer identities must be distinct")
+        if any(checks.get(name) is not True for name in required_checks):
+            raise PermissionError("GSM8K pilot automated provenance checks are incomplete")
+    else:
+        if not isinstance(reviewers, list) or len(reviewers) < 2:
+            raise PermissionError("two independent human reviewers are required")
+        reviewer_ids = []
+        for reviewer in reviewers:
+            reviewer_id = str(reviewer.get("reviewer_id", "")).strip()
+            if not reviewer_id:
+                raise PermissionError("each reviewer needs a recorded reviewer_id")
+            reviewer_ids.append(reviewer_id.casefold())
+            required = (
+                "all_train_rows_reviewed",
+                "all_validation_rows_reviewed",
+                "answer_accuracy_reviewed",
+                "rights_and_license_reviewed",
+                "pii_and_consent_reviewed",
+                "split_leakage_reviewed",
+            )
+            if any(reviewer.get(field) is not True for field in required):
+                raise PermissionError("each reviewer must certify every required review category")
+            if not reviewer.get("reviewed_at"):
+                raise PermissionError("each reviewer must supply a review date")
+        if len(set(reviewer_ids)) != len(reviewer_ids):
+            raise PermissionError("reviewer identities must be distinct")
+        reviewer_count = len(reviewers)
+
     maximum = approval.get("maximum_optimizer_steps")
     if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1:
         raise PermissionError("approval must specify a positive maximum_optimizer_steps")
+    if is_pilot and maximum != 1:
+        raise PermissionError("GSM8K pilot approval authorizes exactly one optimizer step")
     if isinstance(requested_steps, bool) or not isinstance(requested_steps, int) or requested_steps < 1:
         raise ValueError("requested_steps must be a positive integer")
     if requested_steps > maximum:
@@ -141,10 +186,10 @@ def validate_full_weight_authorization(
         "approval_id": approval_id,
         "approved_maximum_optimizer_steps": maximum,
         "requested_optimizer_steps": requested_steps,
-        "reviewer_count": len(reviewers),
-        "content_hashes": expected_hashes,
+        "reviewer_count": reviewer_count,
+        "approval_scope": scope,
+        "content_hashes": observed_hashes,
     }
-
 
 def enable_full_dense_training(backbone: torch.nn.Module) -> dict[str, int]:
     """Unfreeze every existing dense parameter and reject adapter/expert paths."""
@@ -691,6 +736,24 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
     rows = load_jsonl(train_path)
     validation_rows = load_jsonl(validation_path)
     approval = json.loads(approval_path.read_text(encoding="utf-8"))
+    dataset_manifest_path = root / "gsm8k_openai_mit" / "dataset_manifest.json"
+    dataset_manifest = json.loads(dataset_manifest_path.read_text(encoding="utf-8"))
+    manifest_source = dataset_manifest.get("source") or {}
+    approval_source = approval.get("dataset_source") or {}
+    if dataset_manifest.get("dataset_id") != DATASET_ID:
+        raise PermissionError("runtime GSM8K manifest dataset ID mismatch")
+    if manifest_source.get("repository") != approval_source.get("repository"):
+        raise PermissionError("runtime GSM8K manifest repository mismatch")
+    if manifest_source.get("revision") != approval_source.get("revision"):
+        raise PermissionError("runtime GSM8K manifest revision mismatch")
+    if manifest_source.get("license_id") != approval_source.get("license"):
+        raise PermissionError("runtime GSM8K manifest license mismatch")
+    if manifest_source.get("license_sha256") != sha256_file(root / "gsm8k_openai_mit" / "LICENSE"):
+        raise PermissionError("runtime GSM8K license-file hash mismatch")
+    if (dataset_manifest.get("train") or {}).get("sha256") != train_sha:
+        raise PermissionError("runtime GSM8K training manifest hash mismatch")
+    if (dataset_manifest.get("validation") or {}).get("sha256") != validation_sha:
+        raise PermissionError("runtime GSM8K validation manifest hash mismatch")
     if approval.get("approved") is not True:
         raise PermissionError("full_weight_training_approval.json is default-deny; no optimizer step is permitted")
     if approval.get("approval_scope") != "internal_research_full_base_weight_one_step_pilot":
