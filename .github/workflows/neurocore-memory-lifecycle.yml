@@ -39,5 +39,5 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python -m py_compile memory_consolidation.py relational_intelligence.py prompt_aware_inference.py dhir2b_neurocore.py test_memory_consolidation.py test_prompt_aware_inference.py test_dhir2b_neurocore.py
+          python -m py_compile memory_consolidation.py relational_intelligence.py live_learning.py prompt_aware_inference.py dhir2b_neurocore.py test_memory_consolidation.py test_prompt_aware_inference.py test_dhir2b_neurocore.py
           python -m unittest -v test_memory_consolidation.py test_relational_intelligence.py test_prompt_aware_inference.py test_dhir2b_neurocore.py

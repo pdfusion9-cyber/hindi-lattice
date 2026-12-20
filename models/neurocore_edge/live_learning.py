@@ -199,9 +199,15 @@ class LocalDocumentIndex:
             folded = text.casefold()
             hits = sum(1 for term in terms if term in folded)
             if hits:
-                scored.append((hits / max(len(terms), 1), hits, row))
+                coverage = hits / max(len(terms), 1)
+                precision = hits / max(len({term for term in terms if term in folded}), 1)
+                scored.append((coverage, hits, row))
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        return [item[2] for item in scored[:top_k]]
+        return [
+            {**row, "lexical_match_score": round(coverage, 4),
+             "relevance_score": round(coverage, 4)}
+            for coverage, _hits, row in scored[:top_k]
+        ]
 
 
 @dataclass(frozen=True)

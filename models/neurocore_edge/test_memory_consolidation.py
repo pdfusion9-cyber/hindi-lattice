@@ -166,6 +166,63 @@ class MemoryConsolidationTests(unittest.TestCase):
             "GRAPH_CONTEXT_FOUND",
         )
 
+    def test_episodic_ranking_prefers_query_coverage_over_recent_weak_match(self):
+        import time
+
+        query = "प्रकाश संश्लेषण क्लोरोफिल ऊर्जा"
+        self.memory.episodes.record(
+            tenant_id="tenant-a", content="ऊर्जा पर एक सामान्य नोट।",
+            source_id="recent-weak", source_label="recent note",
+            event_time=time.time() - 10, confidence=0.95, salience=0.9,
+            persistence_consent=True,
+        )
+        self.memory.episodes.record(
+            tenant_id="tenant-a",
+            content="प्रकाश संश्लेषण में क्लोरोफिल प्रकाश ऊर्जा को अवशोषित करता है।",
+            source_id="older-exact", source_label="biology reference",
+            event_time=time.time() - 86400 * 30, confidence=0.8, salience=0.8,
+            persistence_consent=True,
+        )
+        matches = self.memory.episodes.search(query, tenant_id="tenant-a", limit=4)
+        self.assertEqual(matches[0]["source_id"], "older-exact")
+        self.assertGreater(matches[0]["relevance_score"], matches[1]["relevance_score"])
+
+    def test_fast_memory_search_exposes_relevance_ranking(self):
+        self.memory.fast.observe(
+            "ऊर्जा पर सामान्य टिप्पणी।", tenant_id="tenant-a",
+            confidence=0.9, salience=0.8,
+        )
+        self.memory.fast.observe(
+            "प्रकाश संश्लेषण में क्लोरोफिल प्रकाश ऊर्जा ग्रहण करता है।",
+            tenant_id="tenant-a", confidence=0.8, salience=0.8,
+        )
+        matches = self.memory.fast.search(
+            "प्रकाश संश्लेषण क्लोरोफिल ऊर्जा", tenant_id="tenant-a", limit=4
+        )
+        self.assertEqual(len(matches), 2)
+        self.assertGreater(matches[0]["relevance_score"], matches[1]["relevance_score"])
+
+    def test_memory_recall_uses_bounded_graph_and_retrieval_limits(self):
+        class RecordingGraph:
+            def __init__(self, wrapped):
+                self.wrapped = wrapped
+                self.last_bounds = None
+
+            def retrieve_related(self, query, **kwargs):
+                self.last_bounds = dict(kwargs)
+                return self.wrapped.retrieve_related(query, **kwargs)
+
+        recorder = RecordingGraph(self.graph)
+        self.memory.graph = recorder
+        self.memory.fast.graph = recorder
+        result = self.memory.recall("जल ऊर्जा", tenant_id="tenant-a", limit=10)
+        self.assertEqual(recorder.last_bounds["max_hops"], 1)
+        self.assertEqual(recorder.last_bounds["max_nodes"], 8)
+        self.assertEqual(recorder.last_bounds["max_edges"], 12)
+        self.assertLessEqual(len(result["fast_memory"]), 3)
+        self.assertLessEqual(len(result["episodic_memory"]), 4)
+        self.assertLessEqual(result["retrieval_budget"]["document_limit"], 3)
+
     def test_replay_manifest_file_has_no_raw_episode_text(self):
         record = self.record()
         self.memory.episodes.review(

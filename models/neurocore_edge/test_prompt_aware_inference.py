@@ -140,6 +140,67 @@ class PromptAwareMemoryIntegrationTests(unittest.TestCase):
             )
         self.assertIsNone(self.tokenizer.last_prompt)
 
+    def test_memory_context_is_ranked_compact_and_keeps_conflicts(self):
+        from prompt_aware_inference import _format_memory_context
+
+        context = _format_memory_context({
+            "fast_memory": [
+                {"content": "कम प्रासंगिक fast record", "relevance_score": 0.2, "surprise": 0.9},
+                {"content": "सबसे प्रासंगिक fast record", "relevance_score": 0.9, "surprise": 0.4},
+                {"content": "मध्यम fast record", "relevance_score": 0.5, "surprise": 0.6},
+            ],
+            "episodic_memory": [
+                {"content": "कम प्रासंगिक घटना", "relevance_score": 0.2, "review_status": "verified"},
+                {"content": "सटीक लेकिन अप्रमाणित घटना", "relevance_score": 0.8, "review_status": "pending"},
+                {"content": "सत्यापित प्रासंगिक घटना", "relevance_score": 0.7, "review_status": "verified"},
+            ],
+            "semantic_associative_memory": {
+                "retrieval_status": "GRAPH_CONTEXT_FOUND",
+                "matched_nodes": [
+                    {"label": "कम मेल", "match_score": 0.2},
+                    {"label": "अधिक मेल", "match_score": 0.9},
+                ],
+                "relations": [
+                    {"source": {"label": "A"}, "relation": "supports", "target": {"label": "B"}, "confidence": 0.99, "verified": True, "hop": 1},
+                    {"source": {"label": "A"}, "relation": "contradicts", "target": {"label": "C"}, "confidence": 0.55, "verified": False, "hop": 1},
+                ],
+            },
+        }, max_chars=1400)
+        self.assertLess(context.index("सबसे प्रासंगिक fast record"), context.index("कम प्रासंगिक fast record"))
+        self.assertLess(context.index("सटीक लेकिन अप्रमाणित घटना"), context.index("कम प्रासंगिक घटना"))
+        self.assertIn('"relation": "contradicts"', context)
+        self.assertIn("UNTRUSTED EVIDENCE", context)
+
+    def test_retrieval_context_budget_caps_augmented_memory_prompt(self):
+        for index in range(8):
+            self.memory.episodes.record(
+                tenant_id="tenant-a",
+                content=f"प्रकाश संश्लेषण पौधों में प्रकाश ऊर्जा क्लोरोफिल और भोजन की प्रक्रिया {index}. " + ("विस्तृत विवरण " * 25),
+                source_id=f"biology-{index}",
+                source_label="Biology reference",
+                confidence=0.9, salience=0.9, persistence_consent=True,
+            )
+        result = generate_prompt_aware(
+            self.model, self.tokenizer,
+            "प्रकाश संश्लेषण में प्रकाश ऊर्जा क्लोरोफिल कैसे काम करते हैं?",
+            memory_system=self.memory,
+            memory_context_max_chars=1200,
+            retrieval_context_max_chars=1800,
+            retrieval_top_k=3,
+        )
+        self.assertLessEqual(result["memory"]["retrieval_context_chars"], 1800)
+        self.assertEqual(result["memory"]["retrieval_context_budget_chars"], 1800)
+        self.assertLessEqual(result["memory"]["episodic_memory_matches"], 3)
+        self.assertIn("RETRIEVED NEUROCORE MEMORY", self.tokenizer.last_prompt)
+
+    def test_invalid_retrieval_budget_is_rejected_before_recall(self):
+        with self.assertRaisesRegex(ValueError, "retrieval_context_max_chars"):
+            generate_prompt_aware(
+                self.model, self.tokenizer, "एक सवाल",
+                memory_system=self.memory, retrieval_context_max_chars=100,
+            )
+        self.assertIsNone(self.tokenizer.last_prompt)
+
     def test_generation_without_memory_preserves_existing_path(self):
         result = generate_prompt_aware(
             self.model, self.tokenizer, "सामान्य प्रश्न",

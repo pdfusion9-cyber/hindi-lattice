@@ -210,16 +210,34 @@ class EpisodicMemoryStore:
                    ORDER BY event_time DESC LIMIT 5000""",
                 (tenant, time.time()),
             ).fetchall()
+        now = time.time()
         scored = []
         for row in rows:
-            overlap = len(query_terms & _tokens(row["content"]))
-            if overlap:
-                scored.append((overlap / len(query_terms), float(row["event_time"]), row))
-        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            record_terms = _tokens(row["content"])
+            overlap_terms = query_terms & record_terms
+            overlap = len(overlap_terms)
+            if not overlap:
+                continue
+            coverage = overlap / max(len(query_terms), 1)
+            jaccard = overlap / max(len(query_terms | record_terms), 1)
+            confidence = float(row["confidence"])
+            verified = 1.0 if row["review_status"] == "verified" else 0.0
+            age_days = max(0.0, now - float(row["event_time"])) / 86400.0
+            recency = math.exp(-age_days / 180.0)
+            relevance = (
+                0.76 * coverage
+                + 0.16 * jaccard
+                + 0.05 * confidence
+                + 0.02 * verified
+                + 0.01 * recency
+            )
+            scored.append((relevance, coverage, float(row["event_time"]), row))
+        scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
         output = []
-        for score, _when, row in scored[:limit]:
+        for relevance, coverage, _when, row in scored[:limit]:
             item = self._public_row(row, include_content=include_content)
-            item["lexical_match_score"] = round(score, 4)
+            item["lexical_match_score"] = round(coverage, 4)
+            item["relevance_score"] = round(relevance, 4)
             output.append(item)
         return output
 
@@ -382,11 +400,26 @@ class FastMemoryBuffer:
             for item in self._items.values():
                 if item["tenant_id"] != tenant:
                     continue
-                overlap = len(terms & _tokens(item["content"]))
-                if overlap:
-                    matches.append((overlap / len(terms), item))
-            matches.sort(key=lambda pair: (pair[0], pair[1]["surprise"]), reverse=True)
-            return [{**item, "lexical_match_score": round(score, 4)} for score, item in matches[:limit]]
+                record_terms = _tokens(item["content"])
+                overlap = len(terms & record_terms)
+                if not overlap:
+                    continue
+                coverage = overlap / max(len(terms), 1)
+                jaccard = overlap / max(len(terms | record_terms), 1)
+                relevance = (
+                    0.78 * coverage
+                    + 0.14 * jaccard
+                    + 0.04 * float(item["confidence"])
+                    + 0.02 * float(item["salience"])
+                    + 0.02 * float(item["surprise"])
+                )
+                matches.append((relevance, coverage, item))
+            matches.sort(key=lambda pair: (pair[0], pair[1], pair[2]["surprise"]), reverse=True)
+            return [
+                {**item, "lexical_match_score": round(coverage, 4),
+                 "relevance_score": round(relevance, 4)}
+                for relevance, coverage, item in matches[:limit]
+            ]
 
     def forget(self, memory_id: str, *, tenant_id: str) -> bool:
         tenant = str(tenant_id).strip()
@@ -533,23 +566,52 @@ class NeuroCoreMemorySystem:
         tenant = self._assert_tenant(tenant_id)
         if not 1 <= limit <= 50:
             raise ValueError("limit must be between 1 and 50")
+        # Keep retrieval bounded: the generator benefits more from a few strong
+        # records than from a large, noisy graph dump.
+        fast_limit = min(limit, 3)
+        episode_limit = min(limit, 4)
+        document_limit = min(limit, 3)
+        graph_node_limit = min(8, max(4, limit + 3))
+        graph_edge_limit = min(12, max(4, limit * 2))
         graph_result = self.graph.retrieve_related(
-            query, max_hops=2, max_nodes=16, max_edges=min(32, limit * 4),
-            min_confidence=0.35,
+            query,
+            max_hops=1,
+            max_nodes=graph_node_limit,
+            max_edges=graph_edge_limit,
+            min_confidence=0.45,
         )
         documents = []
         if self.document_index is not None:
             # This injected index must be private to this system's tenant. The
             # existing LocalDocumentIndex schema has no tenant_id column.
-            documents = self.document_index.search(query, top_k=limit)
+            documents = self.document_index.search(query, top_k=document_limit)
+            documents = sorted(
+                documents,
+                key=lambda item: float(item.get("relevance_score", item.get("lexical_match_score", 0.0))),
+                reverse=True,
+            )[:document_limit]
+        episodes = [
+            item for item in self.episodes.search(query, tenant_id=tenant, limit=episode_limit)
+            if float(item.get("relevance_score", 0.0)) >= 0.10
+        ]
         return {
             "status": "MEMORY_RECALL_COMPLETED",
             "tenant_id": tenant,
             "query": query,
-            "fast_memory": self.fast.search(query, tenant_id=tenant, limit=limit),
-            "episodic_memory": self.episodes.search(query, tenant_id=tenant, limit=limit),
+            "fast_memory": self.fast.search(query, tenant_id=tenant, limit=fast_limit),
+            "episodic_memory": episodes,
             "semantic_associative_memory": graph_result,
             "document_memory": documents,
+            "retrieval_budget": {
+                "fast_limit": fast_limit,
+                "episodic_limit": episode_limit,
+                "document_limit": document_limit,
+                "graph_max_hops": 1,
+                "graph_max_nodes": graph_node_limit,
+                "graph_max_edges": graph_edge_limit,
+                "graph_min_confidence": 0.45,
+                "minimum_episode_relevance": 0.10,
+            },
             "evidence_is_not_ground_truth": True,
         }
 
