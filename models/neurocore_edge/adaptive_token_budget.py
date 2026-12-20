@@ -23,6 +23,16 @@ _HIGH_COMPLEXITY_MARKERS = (
     "step-by-step", "compare", "analyze", "analyse", "derive",
     "calculate", "prove", "plan", "evaluate", "trade-off",
 )
+_MATH_COMPLEXITY_MARKERS = (
+    "each", "every", "per", "twice", "double", "half", "left over",
+    "remaining", "altogether", "combined", "difference", "average",
+    "percentage", "percent", "ratio", "rate", "profit", "interest",
+    "speed", "distance", "area", "volume", "equally", "shared",
+    "before", "after", "then", "finally", "more than", "less than",
+    "प्रत्येक", "हर", "कुल", "शेष", "बचा हुआ", "अंतर", "औसत",
+    "प्रतिशत", "अनुपात", "दर", "गति", "दूरी", "क्षेत्रफल", "आयतन",
+    "साझा", "बराबर", "पहले", "बाद", "फिर",
+)
 
 
 @dataclass(frozen=True)
@@ -51,10 +61,29 @@ def _complexity(prompt: str, task: str) -> tuple[int, list[str]]:
         score += 2
         reasons.append("reasoning_task")
 
-    markers = [m for m in _HIGH_COMPLEXITY_MARKERS if m in text]
-    if markers:
-        score += min(3, len(markers))
-        reasons.append("complexity_language:" + ",".join(markers[:5]))
+    reasoning_markers = [m for m in _HIGH_COMPLEXITY_MARKERS if m in text]
+    if reasoning_markers:
+        score += min(3, len(reasoning_markers))
+        reasons.append("reasoning_language:" + ",".join(reasoning_markers[:5]))
+
+    math_markers = [m for m in _MATH_COMPLEXITY_MARKERS if m in text]
+    if math_markers:
+        score += min(3, len(math_markers))
+        reasons.append("math_structure:" + ",".join(math_markers[:6]))
+
+    numeric_mentions = re.findall(
+        r"(?<!\w)(?:[$£€₹]\s*)?\d+(?:,\d{3})*(?:\.\d+)?%?",
+        prompt,
+    )
+    if len(numeric_mentions) >= 9:
+        score += 3
+        reasons.append("many_numeric_quantities")
+    elif len(numeric_mentions) >= 6:
+        score += 2
+        reasons.append("several_numeric_quantities")
+    elif len(numeric_mentions) >= 3:
+        score += 1
+        reasons.append("multiple_numeric_quantities")
 
     numbered = len(re.findall(r"(?m)^\s*(?:\d+[.)]|[-*])\s+", prompt))
     if numbered >= 3:
@@ -62,9 +91,20 @@ def _complexity(prompt: str, task: str) -> tuple[int, list[str]]:
         reasons.append("multi_item_structure")
 
     arithmetic_ops = len(re.findall(r"(?<!\w)[+*/=]|(?<!\w)-(?!\w)", prompt))
-    if arithmetic_ops >= 2:
+    if arithmetic_ops >= 3:
+        score += 2
+        reasons.append("multiple_arithmetic_operators")
+    elif arithmetic_ops >= 2:
         score += 1
-        reasons.append("multi_operation_expression")
+        reasons.append("arithmetic_expression")
+
+    conditions = len(re.findall(
+        r"\b(?:if|when|before|after|while|until|unless|otherwise|then)\b",
+        text,
+    ))
+    if conditions >= 2:
+        score += 1
+        reasons.append("multiple_conditions")
 
     sentence_count = len([x for x in re.split(r"[.!?।]+", prompt) if x.strip()])
     if sentence_count >= 4:
@@ -92,15 +132,16 @@ def choose_adaptive_budget(
 ) -> AdaptiveBudget:
     """Choose a 1,024–4,096 output ceiling within the context window.
 
-    A long prompt reduces available context headroom, but never silently
-    returns less than the minimum tier: it fails closed if 1,024 tokens
-    cannot fit safely.
+    Prompt language, quantitative complexity, conditional structure and
+    encoded prompt length contribute to the deterministic budget. A long
+    prompt reduces available context headroom. The selector fails closed if
+    the 1,024-token minimum cannot fit safely; it never silently truncates.
     """
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("prompt must be a non-empty string")
     if not isinstance(task, str) or not task.strip():
         raise ValueError("task must be a non-empty string")
-    if int(prompt_tokens) < 1:
+    if isinstance(prompt_tokens, bool) or int(prompt_tokens) < 1:
         raise ValueError("prompt_tokens must be at least 1")
     if int(context_limit) < 1 or int(context_reserve) < 0:
         raise ValueError("invalid context limit or reserve")
@@ -125,8 +166,6 @@ def choose_adaptive_budget(
         )
 
     effective = min(requested, headroom)
-    # Preserve the advertised discrete tiers; if headroom falls between tiers,
-    # choose the largest tier that safely fits.
     fitting = [level for level in BUDGET_LEVELS if level <= effective]
     effective = max(fitting)
 
