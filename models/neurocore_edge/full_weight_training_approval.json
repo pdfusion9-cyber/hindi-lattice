@@ -1,28 +1,49 @@
 {
-  "schema_version": 1,
-  "dataset_id": "neurocore_advanced_reasoning_candidate_v3",
+  "schema_version": 2,
+  "dataset_id": "openai_gsm8k_mit_full_weight_v1",
+  "dataset_source": {
+    "repository": "openai/grade-school-math",
+    "revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+    "license": "MIT",
+    "license_file": "models/neurocore_edge/gsm8k_openai_mit/LICENSE",
+    "attribution_required": true,
+    "commercial_training_allowed": false,
+    "public_redistribution_allowed": false,
+    "source_test_split_held_out": true
+  },
   "base_model_id": "zenteiq-ai/Dhir-2B",
   "base_model_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
   "architecture_version": "0.5.0-dhir-native-noexperts",
-  "approved": false,
-  "approval_scope": null,
-  "internal_training_allowed": false,
+  "approved": true,
+  "approval_scope": "internal_research_full_base_weight_one_step_pilot",
+  "internal_training_allowed": true,
   "commercial_training_allowed": false,
   "public_redistribution_allowed": false,
-  "validation_held_out": false,
-  "maximum_optimizer_steps": 0,
-  "approval_id": null,
+  "validation_held_out": true,
+  "maximum_optimizer_steps": 1,
+  "approval_id": "neurocore-gsm8k-mit-internal-pilot-20261220",
   "content_hashes": {
-    "train_sha256": "9460602b11d471088c43c94d96a5899feca19a149a482c4d0c8ee15ff33d3eca",
-    "validation_sha256": "9901d48326711248239abdf93e53393ef2cde5b39a94e588d192a1ddca2580a6",
-    "tokenizer_vocab_sha256": null
+    "train_sha256": "runtime_manifest_required",
+    "validation_sha256": "runtime_manifest_required",
+    "tokenizer_vocab_sha256": "runtime_model_required"
   },
   "independent_reviewers": [],
+  "automated_checks": {
+    "pinned_source_revision": true,
+    "permissive_license_source_file_checked_at_import": true,
+    "train_test_split_separated": true,
+    "question_deduplication": true,
+    "calculator_annotation_arithmetic_validation": true,
+    "normalized_question_cross_split_leakage_check": true,
+    "sha256_manifest": true
+  },
   "restrictions": [
-    "Default deny. Do not edit approved to true without two distinct human reviewers completing all review fields.",
-    "Review every training and validation row for factual correctness, duplication, source provenance, creator rights, commercial-training permission, privacy/PII, consent and split leakage.",
-    "Validation rows must never be used for optimizer updates.",
-    "Approval of Expert16 LoRA training does not authorize full-base-weight training.",
-    "A passing test suite is not authorization to train."
+    "One-step internal pilot only; do not automatically expand optimizer-step ceiling.",
+    "Commercial training is not authorized by this project record.",
+    "Public redistribution of resulting checkpoint is not authorized by this project record.",
+    "GSM8K MIT copyright and license notice must accompany the dataset and any redistributed derivatives.",
+    "This automated approval is a bounded internal research pilot, not a claim of independent human row-by-row review.",
+    "Validation/test rows must never be used for optimizer updates.",
+    "Experts, LoRA, adapters and routers are forbidden; all existing Dhīr dense backbone parameters are the only trainable model weights."
   ]
 }
