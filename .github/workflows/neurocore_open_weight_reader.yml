@@ -99,6 +99,41 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+
+  dhir5b-teacher-metadata-preflight:
+    name: Resolve and audit Dhīr-5B MoE teacher metadata
+    needs: reader-unit-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install metadata-only Hub client
+        run: python -m pip install "huggingface_hub==0.36.0"
+      - name: Resolve immutable teacher SHA and compare tokenizer
+        run: |
+          python models/neurocore_edge/dhir_teacher_checkpoint_preflight.py \
+            --teacher-model-id zenteiq-ai/Dhir-5B-A1.7B \
+            --student-model-id zenteiq-ai/Dhir-2B \
+            --student-revision 7cbe444cd1e45e25197cfa0f683b2cb575858169 \
+            --output artifacts/dhir-teacher-preflight/report.json
+      - name: Preserve teacher metadata and source-code hashes
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-dhir5b-teacher-metadata-preflight
+          path: artifacts/dhir-teacher-preflight/
+          if-no-files-found: error
+          retention-days: 30
+
+
   merge-qwen4-reports:
     name: Verify all 33 shards and merge their manifests
     needs: read-qwen4-weight-shards
