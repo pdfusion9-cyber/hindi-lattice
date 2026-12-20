@@ -45,6 +45,7 @@ jobs:
   read-qwen4-weight-shards:
     name: Read Qwen4 shard ${{ matrix.worker }}
     needs: reader-unit-tests
+    if: github.event_name == 'workflow_dispatch' && inputs.run_full_weight_scan == true
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     strategy:
