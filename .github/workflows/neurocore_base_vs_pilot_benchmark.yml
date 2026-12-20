@@ -1,0 +1,137 @@
+name: NeuroCore read-only base vs pilot benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_examples:
+        description: "Same held-out examples per model (1-16)"
+        required: true
+        default: "4"
+      max_sequence_length:
+        description: "No-truncation token cap"
+        required: true
+        default: "256"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-readonly-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONPATH: models/neurocore_edge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU inference and benchmark requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "transformers==4.57.3" "safetensors>=0.4.5" "accelerate>=0.26"
+      - name: Prepare immutable held-out GSM8K split
+        run: |
+          python models/neurocore_edge/prepare_gsm8k_dataset.py --output-dir models/neurocore_edge/gsm8k_openai_mit
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("models/neurocore_edge/gsm8k_openai_mit")
+          manifest = json.loads((root / "dataset_manifest.json").read_text())
+          assert manifest["dataset_id"] == "openai_gsm8k_mit_full_weight_v1"
+          assert manifest["source"]["revision"] == "3101c7d5072418e28b9008a6636bde82a006892c"
+          assert manifest["source"]["license_id"] == "MIT"
+          print("PASS: pinned held-out GSM8K data and manifest ready")
+          PY
+      - name: Download verified one-step pilot checkpoint from run #19
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-full-dense-checkpoint
+          path: artifacts/neurocore-full-weight
+          repository: ${{ github.repository }}
+          run-id: 50629851571
+          github-token: ${{ github.token }}
+      - name: Verify checkpoint is one-step, dense-only, and held-out hash-bound
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path("artifacts/neurocore-full-weight/full_weight_checkpoint/training_manifest.json").read_text())
+          assert m["checkpoint_kind"] == "full_dense_dhir_neurocore"
+          assert m["base_weights_updated"] is True and m["steps_completed"] == 1
+          assert m["experts"] is False and m["lora"] is False and m["adapters"] is False
+          print("PASS: checkpoint manifest verified; pilot step count is exactly one")
+          PY
+      - name: Evaluate pinned Dhīr-2B base on fixed held-out sample
+        run: |
+          python models/neurocore_edge/benchmark_base_vs_pilot.py \
+            --which base \
+            --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl \
+            --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json \
+            --threads 4 --max-sequence-length "${{ inputs.max_sequence_length }}" \
+            --max-examples "${{ inputs.max_examples }}" \
+            --output artifacts/neurocore-comparison/base_report.json
+      - name: Evaluate one-step pilot on identical held-out sample
+        run: |
+          python models/neurocore_edge/benchmark_base_vs_pilot.py \
+            --which pilot \
+            --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl \
+            --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json \
+            --checkpoint-dir artifacts/neurocore-full-weight/full_weight_checkpoint \
+            --threads 4 --max-sequence-length "${{ inputs.max_sequence_length }}" \
+            --max-examples "${{ inputs.max_examples }}" \
+            --output artifacts/neurocore-comparison/pilot_report.json
+      - name: Compare reports and ensure no training occurred
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("artifacts/neurocore-comparison")
+          base = json.loads((root / "base_report.json").read_text())
+          pilot = json.loads((root / "pilot_report.json").read_text())
+          assert base["status"] == pilot["status"] == "READ_ONLY_MODEL_EVALUATION_COMPLETED"
+          assert base["validation_sha256"] == pilot["validation_sha256"]
+          assert base["tokenizer_vocab_sha256"] == pilot["tokenizer_vocab_sha256"]
+          assert base["evaluated_ids"] == pilot["evaluated_ids"]
+          assert base["optimizer_steps_this_evaluation"] == pilot["optimizer_steps_this_evaluation"] == 0
+          assert base["optimizer_created"] is pilot["optimizer_created"] is False
+          assert base["backward_called"] is pilot["backward_called"] is False
+          summary = {
+            "status": "BASE_VS_ONE_STEP_PILOT_COMPARISON_COMPLETED",
+            "base_loss": base["validation_loss"],
+            "pilot_loss": pilot["validation_loss"],
+            "loss_delta_pilot_minus_base": pilot["validation_loss"] - base["validation_loss"],
+            "examples_total": base["validation_examples_total"],
+            "examples_evaluated": base["validation_examples_evaluated"],
+            "evaluated_ids": base["evaluated_ids"],
+            "same_validation_hash": True,
+            "same_tokenizer_fingerprint": True,
+            "same_evaluated_ids": True,
+            "optimizer_steps": 0,
+            "quality_improvement_claim": False,
+            "interpretation": "Small-sample diagnostic only; not proof of model quality improvement or statistically representative validation."
+          }
+          (root / "comparison_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+          print(json.dumps(summary, indent=2))
+          PY
+      - name: Preserve comparative benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-base-vs-pilot-readonly-benchmark
+          path: artifacts/neurocore-comparison/
+          if-no-files-found: warn
+          retention-days: 30
