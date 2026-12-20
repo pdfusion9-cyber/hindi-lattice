@@ -17,6 +17,7 @@ from full_weight_training import (
     enable_gradient_checkpointing,
     evaluate_loss,
     load_jsonl,
+    resolve_checkpoint_dir,
     SequenceLengthError,
     validate_full_weight_authorization,
 )
@@ -74,6 +75,29 @@ class FakeDhirCore(nn.Module):
         self.layers = nn.ModuleList([nn.Linear(4, 4)])
         self.gradient_checkpointing = False
         self.config = type("Config", (), {"use_cache": True})()
+
+
+class ValidationOnlyCheckpointPathTests(unittest.TestCase):
+    def test_validation_only_uses_source_checkpoint_not_output_directory(self):
+        source = Path("artifacts/source/full_weight_checkpoint")
+        output = Path("artifacts/new-validation-report")
+        resolved = resolve_checkpoint_dir(
+            output, resume_from=str(source), validation_only=True
+        )
+        self.assertEqual(resolved, source)
+
+    def test_normal_training_uses_output_checkpoint_directory(self):
+        output = Path("artifacts/training-output")
+        resolved = resolve_checkpoint_dir(
+            output, resume_from=None, validation_only=False
+        )
+        self.assertEqual(resolved, output / "full_weight_checkpoint")
+
+    def test_validation_only_requires_resume_checkpoint(self):
+        with self.assertRaisesRegex(ValueError, "requires a source checkpoint"):
+            resolve_checkpoint_dir(
+                Path("artifacts/out"), resume_from=None, validation_only=True
+            )
 
 
 class ValidationLengthHandlingTests(unittest.TestCase):
