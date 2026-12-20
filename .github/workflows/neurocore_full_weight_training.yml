@@ -146,12 +146,70 @@ jobs:
           assert (root / "LICENSE").is_file()
           print("PASS: isolated training runner has the pinned GSM8K files and license.")
           PY
-      - name: Run bounded one-step full-dense GSM8K pilot
+      - name: Download run #19 checkpoint artifact for validation-only audit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.request, zipfile
+          from pathlib import Path
+          repo = os.environ["GITHUB_REPOSITORY"]
+          artifact_id = "17370174335"
+          api = f"https://api.github.com/repos/{repo}/actions/artifacts/{artifact_id}/zip"
+          request = urllib.request.Request(api, headers={
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          })
+          with urllib.request.urlopen(request, timeout=90) as response:
+              payload = response.read()
+          target = Path("artifacts/neurocore-full-weight/full_weight_checkpoint")
+          target.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(__import__("io").BytesIO(payload)) as archive:
+              members = archive.namelist()
+              roots = [n for n in members if n.endswith("training_manifest.json")]
+              if len(roots) != 1:
+                  raise RuntimeError(f"expected one training manifest in run #19 artifact, found {roots}")
+              prefix = roots[0].rsplit("training_manifest.json", 1)[0]
+              for name in members:
+                  if name.startswith(prefix) and not name.endswith("/"):
+                      relative = name[len(prefix):]
+                      destination = target / relative
+                      destination.parent.mkdir(parents=True, exist_ok=True)
+                      destination.write_bytes(archive.read(name))
+          manifest = json.loads((target / "training_manifest.json").read_text(encoding="utf-8"))
+          assert manifest["checkpoint_kind"] == "full_dense_dhir_neurocore"
+          assert manifest["base_weights_updated"] is True
+          assert manifest["steps_completed"] == 1
+          assert manifest["experts"] is False and manifest["lora"] is False and manifest["adapters"] is False
+          print("PASS: run #19 full-dense checkpoint manifest verified; optimizer step count=1.")
+          PY
+      - name: Validate saved checkpoint without another optimizer step
         run: |
           python models/neurocore_edge/full_weight_training.py \
             --steps 1 --threads 4 --max-walltime-minutes 330 \
             --max-sequence-length 256 --checkpoint-every-steps 1 \
-            --output-dir artifacts/neurocore-full-weight
+            --validation-only --validation-examples 4 \
+            --resume-from artifacts/neurocore-full-weight/full_weight_checkpoint \
+            --output-dir artifacts/neurocore-full-weight-validation
+      - name: Verify validation-only report and unchanged optimizer step count
+        if: success()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/neurocore-full-weight-validation/full_weight_training_report.json").read_text())
+          assert report["status"] == "FULL_DENSE_CHECKPOINT_VALIDATED"
+          assert report["validation_only"] is True
+          assert report["steps_completed_total"] == 1
+          assert report["steps_completed_this_session"] == 0
+          assert report["held_out_validation_examples_total"] == (
+              report["held_out_validation_examples_evaluated"]
+              + report["held_out_validation_examples_skipped_overlength"]
+              + report["held_out_validation_examples_eligible_not_evaluated_due_budget"]
+          )
+          print(json.dumps(report, indent=2))
+          PY
       - name: Preserve full dense checkpoint and report
         if: always()
         uses: actions/upload-artifact@v4
