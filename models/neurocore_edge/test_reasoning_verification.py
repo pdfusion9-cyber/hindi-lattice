@@ -46,7 +46,7 @@ class ReasoningVerificationTests(unittest.TestCase):
 
     def test_benchmark_thermostat_reversed_control_is_rejected(self):
         wrong = "Temperature rises above 70°C and the heater turns on."
-        right = "When temperature rises above the setpoint, the heater turns off; below it, the heater turns on."
+        right = "When temperature rises above the setpoint, the heater turns off; when temperature falls below the setpoint, the heater turns on."
         self.assertEqual(verify_benchmark_answer("R08", wrong)["status"], "FAIL")
         self.assertEqual(verify_benchmark_answer("R08", right)["status"], "PASS")
 
