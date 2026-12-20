@@ -26,7 +26,7 @@ native Dhīr-2B dense backbone and does not receive Qwen experts or vision modul
    byte offsets, embedding/head hints.
 3. Each tensor payload in bounded chunks (default 16 MiB), recording per-chunk and
    per-tensor SHA-256. The reader does not materialize a whole tensor in memory.
-4. A vocabulary dump (lossless byte-hex entries for tiktoken BPE) from worker zero.
+4. A complete vocabulary dump from worker zero, including lossless byte-hex BPE values, readable GPT-2-style byte-unicode token displays, named special tokens and all reserved placeholder IDs.
 5. A conservative source/target architecture and tokenizer compatibility report.
 
 For Qwen4, NOWR parses the upstream tiktoken BPE file and added-token metadata directly.

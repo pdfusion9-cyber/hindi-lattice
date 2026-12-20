@@ -131,24 +131,56 @@ def load_model_vocab(model_dir: Path) -> tuple[dict[int, str], dict[str, str], s
             # Hex preserves the exact byte sequence even for invalid UTF-8 BPE pieces.
             vocab[token_id] = "bytes:" + bytes(token_bytes).hex()
 
-        config = load_json(tokenizer_config)
-        added = config.get("added_tokens_decoder") or {}
+        tokenizer_config_data = load_json(tokenizer_config)
+        added = tokenizer_config_data.get("added_tokens_decoder") or {}
         if not isinstance(added, dict):
             raise ValueError("tokenizer_config.json added_tokens_decoder must be an object")
+
+        model_config = load_json(model_dir / "config.json")
+        config_sources = [model_config]
+        for section in ("text_config", "language_config", "llm_config"):
+            nested = model_config.get(section)
+            if isinstance(nested, dict):
+                config_sources.append(nested)
+        declared_vocab_size = next(
+            (source["vocab_size"] for source in config_sources
+             if isinstance(source.get("vocab_size"), int) and not isinstance(source.get("vocab_size"), bool)),
+            None,
+        )
+        base_vocab_size = len(mergeable_ranks)
+        ranks = list(mergeable_ranks.values())
+        if not ranks or min(ranks) != 0 or max(ranks) + 1 != base_vocab_size:
+            raise ValueError("tiktoken BPE ranks must be unique and contiguous from zero")
+        if declared_vocab_size is None or declared_vocab_size < base_vocab_size:
+            raise ValueError("config.json must declare a vocab_size >= the tiktoken BPE rank count")
+
+        known_specials: dict[int, str] = {}
         for raw_id, item in added.items():
             try:
                 token_id = int(raw_id)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"invalid added-token ID: {raw_id!r}") from exc
-            if token_id < 0 or not isinstance(item, dict) or not isinstance(item.get("content"), str):
-                raise ValueError(f"malformed added-token entry for ID {raw_id!r}")
-            token_repr = "special:" + item["content"]
-            existing = vocab.get(token_id)
-            if existing is not None and existing != token_repr:
-                raise ValueError(f"added token ID {token_id} conflicts with BPE rank vocabulary")
+            if (
+                token_id < base_vocab_size or token_id >= declared_vocab_size
+                or not isinstance(item, dict) or not isinstance(item.get("content"), str)
+            ):
+                raise ValueError(f"malformed or out-of-range added-token entry for ID {raw_id!r}")
+            if token_id in known_specials:
+                raise ValueError(f"duplicate added-token ID: {token_id}")
+            known_specials[token_id] = item["content"]
+
+        # The official Qwen4 tokenizer reserves the entire post-BPE ID range.
+        # Named added tokens keep their upstream content; unnamed slots receive
+        # deterministic reserved-token names, matching the reference tokenizer.
+        for token_id in range(base_vocab_size, declared_vocab_size):
+            token_repr = (
+                "special:" + known_specials[token_id]
+                if token_id in known_specials
+                else f"reserved:<|reserved_token_{token_id}|>"
+            )
             vocab[token_id] = token_repr
 
-        tokenizer_format = "tiktoken_bpe_plus_hf_added_tokens"
+        tokenizer_format = "tiktoken_bpe_plus_named_and_reserved_special_tokens"
         tokenizer_files = {
             "tiktoken.model": sha256_file(tiktoken_model),
             "tokenizer_config.json": sha256_file(tokenizer_config),
@@ -191,6 +223,14 @@ def inspect_model_metadata(model_dir: Path) -> dict[str, Any]:
                     break
             if found:
                 break
+    declared_vocab_size = config_signature.get("vocab_size")
+    if (
+        isinstance(declared_vocab_size, int) and not isinstance(declared_vocab_size, bool)
+        and len(vocab) != declared_vocab_size
+    ):
+        raise ValueError(
+            f"tokenizer vocabulary has {len(vocab)} IDs but model config declares {declared_vocab_size}"
+        )
 
     return {
         "config": config,
@@ -405,6 +445,35 @@ def download_metadata(repo_id: str, revision: str, token: str | None) -> tuple[P
     ))
     return directory, files
 
+
+def _byte_to_unicode_map() -> dict[int, str]:
+    """Reproduce the lossless byte-to-unicode view used by GPT-2-style BPE tokenizers."""
+    byte_values = list(range(ord("!"), ord("~") + 1))
+    byte_values += list(range(ord("¡"), ord("¬") + 1))
+    byte_values += list(range(ord("®"), ord("ÿ") + 1))
+    codepoints = list(byte_values)
+    extra = 0
+    for value in range(256):
+        if value not in byte_values:
+            byte_values.append(value)
+            codepoints.append(256 + extra)
+            extra += 1
+    return {value: chr(codepoint) for value, codepoint in zip(byte_values, codepoints)}
+
+
+_BYTE_TO_UNICODE = _byte_to_unicode_map()
+
+
+def display_vocab_token(token: str) -> str:
+    if token.startswith("bytes:"):
+        raw = bytes.fromhex(token[6:])
+        return "".join(_BYTE_TO_UNICODE[value] for value in raw)
+    if token.startswith("special:"):
+        return token[len("special:"):]
+    if token.startswith("reserved:"):
+        return token[len("reserved:"):]
+    return token
+
 def run_reader(args: argparse.Namespace) -> dict[str, Any]:
     if not REVISION_RE.fullmatch(args.source_revision):
         raise ValueError("--source-revision must be an immutable 40-character commit SHA")
@@ -466,9 +535,11 @@ def run_reader(args: argparse.Namespace) -> dict[str, Any]:
         vocab_dump_path.parent.mkdir(parents=True, exist_ok=True)
         with vocab_dump_path.open("w", encoding="utf-8") as vocab_stream:
             for token_id in sorted(source_meta["vocab"]):
+                token_value = source_meta["vocab"][token_id]
                 vocab_stream.write(json.dumps({
                     "token_id": token_id,
-                    "token": source_meta["vocab"][token_id],
+                    "token": token_value,
+                    "display_token": display_vocab_token(token_value),
                 }, ensure_ascii=False, separators=(",", ":")) + "\n")
         vocab_dump_sha256 = sha256_file(vocab_dump_path)
 

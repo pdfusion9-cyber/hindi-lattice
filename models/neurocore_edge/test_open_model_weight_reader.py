@@ -70,6 +70,25 @@ class OpenModelWeightReaderTests(unittest.TestCase):
         self.assertIn("tiktoken.model", hashes)
         self.assertEqual(fmt, "tiktoken_bpe_plus_hf_added_tokens")
 
+    def test_tiktoken_vocab_fills_all_reserved_slots_to_config_vocab_size(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            rows = [
+                base64.b64encode(b"a").decode("ascii") + " 0",
+                base64.b64encode(b"b").decode("ascii") + " 1",
+                base64.b64encode(b"ab").decode("ascii") + " 2",
+            ]
+            (root / "tiktoken.model").write_text("\n".join(rows) + "\n", encoding="utf-8")
+            (root / "tokenizer_config.json").write_text(json.dumps({
+                "added_tokens_decoder": {"3": {"content": "<|named|>", "special": True}}
+            }), encoding="utf-8")
+            (root / "config.json").write_text(json.dumps({"vocab_size": 7}), encoding="utf-8")
+            vocab, _, _ = load_model_vocab(root)
+        self.assertEqual(len(vocab), 7)
+        self.assertEqual(vocab[3], "special:<|named|>")
+        self.assertEqual(vocab[4], "reserved:<|reserved_token_4|>")
+        self.assertEqual(vocab[6], "reserved:<|reserved_token_6|>")
+
     def test_rejects_conflicting_added_token_id(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -79,6 +98,7 @@ class OpenModelWeightReaderTests(unittest.TestCase):
             (root / "tokenizer_config.json").write_text(json.dumps({
                 "added_tokens_decoder": {"0": {"content": "<conflict>"}}
             }), encoding="utf-8")
+            (root / "config.json").write_text(json.dumps({"vocab_size": 1}), encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_model_vocab(root)
 

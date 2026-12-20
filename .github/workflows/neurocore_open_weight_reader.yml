@@ -11,6 +11,12 @@ on:
       - "models/neurocore_edge/OPEN_WEIGHT_READER.md"
       - ".github/workflows/neurocore_open_weight_reader.yml"
   workflow_dispatch:
+    inputs:
+      run_full_weight_scan:
+        description: "Download and inspect all 33 Qwen4 weight shards across twenty runners"
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -92,6 +98,7 @@ jobs:
   merge-qwen4-reports:
     name: Verify all 33 shards and merge their manifests
     needs: read-qwen4-weight-shards
+    if: github.event_name == 'workflow_dispatch' && inputs.run_full_weight_scan == true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
