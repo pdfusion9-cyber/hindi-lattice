@@ -9,6 +9,7 @@ on:
       - "models/neurocore_edge/full_weight_training.py"
       - "models/neurocore_edge/test_full_weight_training.py"
       - "models/neurocore_edge/full_weight_training_approval.json"
+      - "models/neurocore_edge/prepare_gsm8k_dataset.py"
       - ".github/workflows/neurocore_full_weight_training.yml"
   workflow_dispatch:
     inputs:
@@ -51,17 +52,37 @@ jobs:
         run: |
           python -m py_compile dhir_vendor/modeling_dhir.py full_weight_training.py test_full_weight_training.py
           python -m unittest -v test_full_weight_training.py
-      - name: Prove repository approval remains default-deny
+      - name: Validate bounded GSM8K internal pilot approval
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
-          p=Path("models/neurocore_edge/full_weight_training_approval.json")
-          a=json.loads(p.read_text(encoding="utf-8"))
-          assert a["approved"] is False
-          assert a["internal_training_allowed"] is False
-          assert a["maximum_optimizer_steps"] == 0
-          print("PASS: full-base-weight approval remains default-deny; no model update authorized.")
+          a=json.loads(Path("models/neurocore_edge/full_weight_training_approval.json").read_text(encoding="utf-8"))
+          assert a["approved"] is True
+          assert a["approval_scope"] == "internal_research_full_base_weight_one_step_pilot"
+          assert a["internal_training_allowed"] is True
+          assert a["maximum_optimizer_steps"] == 1
+          assert a["dataset_id"] == "openai_gsm8k_mit_full_weight_v1"
+          assert a["dataset_source"]["license"] == "MIT"
+          assert a["dataset_source"]["revision"] == "3101c7d5072418e28b9008a6636bde82a006892c"
+          assert a["commercial_training_allowed"] is False
+          assert a["public_redistribution_allowed"] is False
+          assert a["independent_reviewers"] == []
+          print("PASS: bounded one-step internal pilot approval; commercial/public redistribution disabled.")
+          PY
+      - name: Prepare pinned GSM8K corpus with dedup, arithmetic and split-leakage checks
+        run: |
+          python models/neurocore_edge/prepare_gsm8k_dataset.py --output-dir models/neurocore_edge/gsm8k_openai_mit
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path("models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json").read_text(encoding="utf-8"))
+          assert m["dataset_id"] == "openai_gsm8k_mit_full_weight_v1"
+          assert m["source"]["revision"] == "3101c7d5072418e28b9008a6636bde82a006892c"
+          assert m["source"]["license_id"] == "MIT"
+          assert m["train"]["kept_rows"] > 7000
+          assert m["validation"]["kept_rows"] > 1000
+          print("PASS: pinned GSM8K import and provenance checks.")
           PY
 
       - name: Load pinned real Dhīr checkpoint and audit full dense trainability (no optimizer)
@@ -109,11 +130,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
           python -m pip install "transformers==4.57.3" "safetensors>=0.4.5" "accelerate>=0.26"
-      - name: Run fail-closed full-weight trainer
+      - name: Run bounded one-step full-dense GSM8K pilot
         run: |
           python models/neurocore_edge/full_weight_training.py \
-            --steps "${{ inputs.steps }}" --threads 4 --max-walltime-minutes 330 \
-            --max-sequence-length 256 --checkpoint-every-steps 10 \
+            --steps 1 --threads 4 --max-walltime-minutes 330 \
+            --max-sequence-length 256 --checkpoint-every-steps 1 \
             --output-dir artifacts/neurocore-full-weight
       - name: Preserve full dense checkpoint and report
         if: always()
