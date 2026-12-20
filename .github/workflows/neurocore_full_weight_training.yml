@@ -186,10 +186,12 @@ jobs:
           import json
           from pathlib import Path
           report = json.loads(Path("artifacts/neurocore-full-weight-validation/full_weight_training_report.json").read_text())
+          manifest = json.loads(Path("artifacts/neurocore-full-weight/full_weight_checkpoint/training_manifest.json").read_text())
           assert report["status"] == "FULL_DENSE_CHECKPOINT_VALIDATED"
           assert report["validation_only"] is True
           assert report["steps_completed_total"] == 1
           assert report["steps_completed_this_session"] == 0
+          assert manifest["steps_completed"] == 1 and manifest["base_weights_updated"] is True
           assert report["held_out_validation_examples_total"] == (
               report["held_out_validation_examples_evaluated"]
               + report["held_out_validation_examples_skipped_overlength"]
