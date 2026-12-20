@@ -776,6 +776,20 @@ def run_base_preflight(args: argparse.Namespace) -> dict[str, Any]:
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return report
 
+def resolve_checkpoint_dir(
+    output_dir: Path,
+    *,
+    resume_from: str | None,
+    validation_only: bool,
+) -> Path:
+    """Use the source checkpoint for read-only audits, never the fresh report directory."""
+    if validation_only:
+        if not resume_from:
+            raise ValueError("validation-only mode requires a source checkpoint")
+        return Path(resume_from)
+    return Path(output_dir) / "full_weight_checkpoint"
+
+
 def run_training(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(__file__).resolve().parent
     train_path = root / TRAIN_PATH
@@ -944,7 +958,11 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         raise RuntimeError("wall-time limit elapsed before the next optimizer step")
     if args.validation_only and completed_before < 1:
         raise RuntimeError("validation-only mode requires a checkpoint with a completed optimizer step")
-    checkpoint_dir = output_dir / "full_weight_checkpoint"
+    checkpoint_dir = resolve_checkpoint_dir(
+        output_dir,
+        resume_from=args.resume_from,
+        validation_only=args.validation_only,
+    )
     checkpoint_manifest = (
         json.loads((checkpoint_dir / "training_manifest.json").read_text(encoding="utf-8"))
         if (checkpoint_dir / "training_manifest.json").is_file() else {}
