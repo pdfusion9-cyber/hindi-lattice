@@ -1,0 +1,564 @@
+"""Fail-closed full-dense Dhīr/NeuroCore training.
+
+This trainer updates the existing Dhīr-2B backbone parameters directly.
+It does not create Experts, routers, LoRA, or adapter sidecars. Training is
+blocked until an exact full-base-weight dataset approval is independently
+recorded in full_weight_training_approval.json.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Mapping
+
+import torch
+from transformers import Adafactor
+
+from dhir2b_neurocore import (
+    ARCHITECTURE_VERSION,
+    DEFAULT_MODEL_ID,
+    Dhir2BNeuroCore,
+    config_facts,
+)
+from neurocore_tokenizer import NeuroCoreTokenizer
+
+BASE_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
+DATASET_ID = "neurocore_advanced_reasoning_candidate_v3"
+TRAIN_PATH = Path("reasoning_sft_candidate_v3/train.jsonl")
+VALIDATION_PATH = Path("reasoning_sft_candidate_v3/validation.jsonl")
+APPROVAL_PATH = Path("full_weight_training_approval.json")
+FORBIDDEN_PARAMETER_TERMS = ("lora", "adapter", "expert", "router")
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for line_number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        row_id = row.get("id")
+        prompt, response = row.get("prompt"), row.get("response")
+        if not isinstance(row_id, str) or not row_id.strip() or row_id in seen:
+            raise ValueError(f"{path}:{line_number}: missing or duplicate row id")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError(f"{path}:{line_number}: prompt must be non-empty")
+        if not isinstance(response, str) or not response.strip():
+            raise ValueError(f"{path}:{line_number}: response must be non-empty")
+        seen.add(row_id)
+        rows.append(row)
+    if not rows:
+        raise ValueError(f"{path}: no non-empty rows")
+    return rows
+
+
+def validate_full_weight_authorization(
+    approval: Mapping[str, Any],
+    *,
+    train_sha256: str,
+    validation_sha256: str,
+    tokenizer_vocab_sha256: str,
+    requested_steps: int,
+    model_id: str = DEFAULT_MODEL_ID,
+    model_revision: str = BASE_REVISION,
+) -> dict[str, Any]:
+    """Require explicit, independent approval for full-base-weight training."""
+    if approval.get("approved") is not True:
+        raise PermissionError("full-weight training approval is not approved")
+    if approval.get("approval_scope") != "internal_research_full_base_weight":
+        raise PermissionError("approval scope must explicitly authorize full-base-weight training")
+    if approval.get("dataset_id") != DATASET_ID:
+        raise PermissionError("dataset ID does not match the pinned candidate")
+    if approval.get("base_model_id") != model_id or approval.get("base_model_revision") != model_revision:
+        raise PermissionError("approval does not match the immutable Dhīr base checkpoint")
+    if approval.get("architecture_version") != ARCHITECTURE_VERSION:
+        raise PermissionError("approval architecture version mismatch")
+    hashes = approval.get("content_hashes") or {}
+    expected_hashes = {
+        "train_sha256": train_sha256,
+        "validation_sha256": validation_sha256,
+        "tokenizer_vocab_sha256": tokenizer_vocab_sha256,
+    }
+    for key, observed in expected_hashes.items():
+        if not observed or hashes.get(key) != observed:
+            raise PermissionError(f"full-weight approval hash mismatch: {key}")
+    if approval.get("validation_held_out") is not True:
+        raise PermissionError("validation split must be explicitly certified as held out")
+    if approval.get("internal_training_allowed") is not True:
+        raise PermissionError("internal full-weight training is not authorized")
+    if approval.get("commercial_training_allowed") is not False:
+        raise PermissionError("commercial training must remain explicitly disabled")
+    if approval.get("public_redistribution_allowed") is not False:
+        raise PermissionError("public redistribution must remain explicitly disabled")
+    reviewers = approval.get("independent_reviewers")
+    if not isinstance(reviewers, list) or len(reviewers) < 2:
+        raise PermissionError("two independent human reviewers are required")
+    reviewer_ids = []
+    for reviewer in reviewers:
+        reviewer_id = str(reviewer.get("reviewer_id", "")).strip()
+        if not reviewer_id:
+            raise PermissionError("each reviewer needs a recorded reviewer_id")
+        reviewer_ids.append(reviewer_id.casefold())
+        required = (
+            "all_train_rows_reviewed",
+            "all_validation_rows_reviewed",
+            "answer_accuracy_reviewed",
+            "rights_and_license_reviewed",
+            "pii_and_consent_reviewed",
+            "split_leakage_reviewed",
+        )
+        if any(reviewer.get(field) is not True for field in required):
+            raise PermissionError("each reviewer must certify every required review category")
+        if not reviewer.get("reviewed_at"):
+            raise PermissionError("each reviewer must supply a review date")
+    if len(set(reviewer_ids)) != len(reviewer_ids):
+        raise PermissionError("reviewer identities must be distinct")
+    maximum = approval.get("maximum_optimizer_steps")
+    if isinstance(maximum, bool) or not isinstance(maximum, int) or maximum < 1:
+        raise PermissionError("approval must specify a positive maximum_optimizer_steps")
+    if isinstance(requested_steps, bool) or not isinstance(requested_steps, int) or requested_steps < 1:
+        raise ValueError("requested_steps must be a positive integer")
+    if requested_steps > maximum:
+        raise PermissionError("requested optimizer steps exceed the approved ceiling")
+    approval_id = str(approval.get("approval_id", "")).strip()
+    if not approval_id:
+        raise PermissionError("an immutable approval_id is required")
+    return {
+        "approval_id": approval_id,
+        "approved_maximum_optimizer_steps": maximum,
+        "requested_optimizer_steps": requested_steps,
+        "reviewer_count": len(reviewers),
+        "content_hashes": expected_hashes,
+    }
+
+
+def enable_full_dense_training(backbone: torch.nn.Module) -> dict[str, int]:
+    """Unfreeze every existing dense parameter and reject adapter/expert paths."""
+    named = list(backbone.named_parameters())
+    if not named:
+        raise ValueError("backbone has no parameters")
+    forbidden = [
+        name for name, _ in named
+        if any(term in name.casefold() for term in FORBIDDEN_PARAMETER_TERMS)
+    ]
+    if forbidden:
+        raise RuntimeError("adapter/Expert/router parameter names are forbidden: " + ", ".join(forbidden[:8]))
+    for _, parameter in named:
+        parameter.requires_grad_(True)
+    frozen = [name for name, parameter in named if not parameter.requires_grad]
+    if frozen:
+        raise RuntimeError("some backbone parameters remain frozen: " + ", ".join(frozen[:8]))
+    total = sum(parameter.numel() for _, parameter in named)
+    trainable = sum(parameter.numel() for _, parameter in named if parameter.requires_grad)
+    if trainable != total:
+        raise RuntimeError("full dense training invariant failed: trainable != total")
+    return {"total_parameters": total, "trainable_parameters": trainable}
+
+
+def enable_gradient_checkpointing(backbone: torch.nn.Module) -> None:
+    """Enable per-decoder-layer activation recomputation for the Dhīr vendor model."""
+    core = getattr(backbone, "model", None)
+    if core is None or not hasattr(core, "layers") or not hasattr(core, "gradient_checkpointing"):
+        raise TypeError("loaded backbone is not the reviewed Dhīr decoder implementation")
+    core.gradient_checkpointing = True
+    backbone.config.use_cache = False
+
+
+def _as_input_ids(value: Any) -> torch.Tensor:
+    if isinstance(value, Mapping):
+        value = value["input_ids"]
+    tensor = value if torch.is_tensor(value) else torch.tensor(value, dtype=torch.long)
+    if tensor.ndim == 1:
+        tensor = tensor.unsqueeze(0)
+    if tensor.ndim != 2 or tensor.shape[0] != 1:
+        raise ValueError("training examples must encode to exactly one input sequence")
+    return tensor.to(dtype=torch.long)
+
+
+def encode_prompt_response(
+    tokenizer: NeuroCoreTokenizer,
+    prompt: str,
+    response: str,
+    *,
+    max_sequence_length: int,
+) -> dict[str, torch.Tensor]:
+    """Encode user+assistant chat and mask user/header tokens from the loss."""
+    raw = getattr(tokenizer, "_tokenizer", None)
+    if raw is None or not getattr(raw, "chat_template", None):
+        raise ValueError("full-weight SFT requires the pinned Dhīr chat template")
+    prefix = raw.apply_chat_template(
+        [{"role": "user", "content": prompt}],
+        tokenize=True,
+        add_generation_prompt=True,
+        return_tensors="pt",
+    )
+    full = raw.apply_chat_template(
+        [
+            {"role": "user", "content": prompt},
+            {"role": "assistant", "content": response},
+        ],
+        tokenize=True,
+        add_generation_prompt=False,
+        return_tensors="pt",
+    )
+    prefix_ids = _as_input_ids(prefix)
+    input_ids = _as_input_ids(full)
+    prefix_length = int(prefix_ids.shape[1])
+    if input_ids.shape[1] > max_sequence_length:
+        raise ValueError("training example exceeds max_sequence_length; do not silently truncate")
+    if input_ids.shape[1] <= prefix_length:
+        raise ValueError("training example has no assistant completion tokens")
+    if not torch.equal(input_ids[:, :prefix_length], prefix_ids):
+        raise ValueError("Dhīr chat template prefix is not stable; refuse unsafe label masking")
+    labels = input_ids.clone()
+    labels[:, :prefix_length] = -100
+    if not bool((labels != -100).any()):
+        raise ValueError("training example contains no supervised assistant tokens")
+    return {
+        "input_ids": input_ids,
+        "attention_mask": torch.ones_like(input_ids),
+        "labels": labels,
+    }
+
+
+def training_step(
+    backbone: torch.nn.Module,
+    optimizer: torch.optim.Optimizer,
+    batch: Mapping[str, torch.Tensor],
+    *,
+    max_grad_norm: float = 1.0,
+) -> float:
+    backbone.train()
+    optimizer.zero_grad(set_to_none=True)
+    output = backbone(
+        input_ids=batch["input_ids"],
+        attention_mask=batch["attention_mask"],
+        labels=batch["labels"],
+        use_cache=False,
+    )
+    loss = output.loss
+    if loss is None or not bool(torch.isfinite(loss)):
+        raise FloatingPointError("full-weight training produced a missing or non-finite loss")
+    loss.backward()
+    trainable = [parameter for parameter in backbone.parameters() if parameter.requires_grad]
+    if not trainable or any(parameter.grad is None for parameter in trainable):
+        raise RuntimeError("not every dense parameter received a gradient; refusing partial update")
+    torch.nn.utils.clip_grad_norm_(trainable, max_grad_norm)
+    optimizer.step()
+    return float(loss.detach().cpu().item())
+
+
+def evaluate_loss(
+    backbone: torch.nn.Module,
+    tokenizer: NeuroCoreTokenizer,
+    rows: list[dict[str, Any]],
+    *,
+    max_sequence_length: int,
+) -> float:
+    backbone.eval()
+    losses = []
+    with torch.inference_mode():
+        for row in rows:
+            batch = encode_prompt_response(
+                tokenizer, row["prompt"], row["response"],
+                max_sequence_length=max_sequence_length,
+            )
+            output = backbone(
+                input_ids=batch["input_ids"],
+                attention_mask=batch["attention_mask"],
+                labels=batch["labels"],
+                use_cache=False,
+            )
+            if output.loss is None or not bool(torch.isfinite(output.loss)):
+                raise FloatingPointError("held-out evaluation produced a non-finite loss")
+            losses.append(float(output.loss.cpu().item()))
+    if not losses:
+        raise ValueError("held-out validation set is empty")
+    return sum(losses) / len(losses)
+
+
+def save_full_weight_checkpoint(
+    backbone: torch.nn.Module,
+    tokenizer: NeuroCoreTokenizer,
+    optimizer: torch.optim.Optimizer,
+    output_dir: Path,
+    *,
+    steps_completed: int,
+    metadata: Mapping[str, Any],
+) -> Path:
+    """Atomically save full dense weights, tokenizer, optimizer, and resume metadata."""
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target = output_dir / "full_weight_checkpoint"
+    staging = output_dir / ".full_weight_checkpoint.staging"
+    backup = output_dir / ".full_weight_checkpoint.previous"
+    for stale in (staging, backup):
+        if stale.exists():
+            shutil.rmtree(stale)
+    staging.mkdir(parents=True)
+    try:
+        backbone.save_pretrained(
+            str(staging / "backbone"),
+            safe_serialization=True,
+            max_shard_size="1GB",
+        )
+        tokenizer.save_pretrained(str(staging / "tokenizer"))
+        torch.save(
+            {
+                "optimizer_state_dict": optimizer.state_dict(),
+                "steps_completed": int(steps_completed),
+                "torch_rng_state": torch.get_rng_state(),
+                "metadata": dict(metadata),
+            },
+            staging / "optimizer_state.pt",
+        )
+        manifest = {
+            "schema_version": 1,
+            "checkpoint_kind": "full_dense_dhir_neurocore",
+            "base_weights_updated": True,
+            "experts": False,
+            "lora": False,
+            "adapters": False,
+            "steps_completed": int(steps_completed),
+            **dict(metadata),
+        }
+        (staging / "training_manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        if target.exists():
+            target.rename(backup)
+        staging.rename(target)
+        if backup.exists():
+            shutil.rmtree(backup)
+    except Exception:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        if backup.exists() and not target.exists():
+            backup.rename(target)
+        raise
+    return target
+
+
+def load_resume_checkpoint(
+    checkpoint_dir: Path,
+    *,
+    optimizer: torch.optim.Optimizer,
+    expected_metadata: Mapping[str, Any],
+) -> tuple[torch.nn.Module, NeuroCoreTokenizer, int]:
+    from dhir_vendor.modeling_dhir import DhirForCausalLM
+
+    root = Path(checkpoint_dir)
+    manifest = json.loads((root / "training_manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("checkpoint_kind") != "full_dense_dhir_neurocore":
+        raise ValueError("resume checkpoint is not a full dense Dhīr/NeuroCore checkpoint")
+    if any(manifest.get(key) is not False for key in ("experts", "lora", "adapters")):
+        raise ValueError("resume checkpoint contains a forbidden Expert/adapter state")
+    for key, value in expected_metadata.items():
+        if manifest.get(key) != value:
+            raise ValueError("resume checkpoint metadata mismatch: " + key)
+    backbone, loading = DhirForCausalLM.from_pretrained(
+        str(root / "backbone"),
+        torch_dtype=torch.bfloat16,
+        local_files_only=True,
+        output_loading_info=True,
+    )
+    problems = {
+        key: loading.get(key, [])
+        for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")
+        if loading.get(key)
+    }
+    if problems:
+        raise RuntimeError("resume checkpoint tensor loading audit failed: " + json.dumps(problems))
+    from neurocore_tokenizer import NeuroCoreTokenizer
+    tokenizer = NeuroCoreTokenizer.from_pretrained(
+        root / "tokenizer",
+        base_model_id=str(expected_metadata["base_model_id"]),
+        base_revision=str(expected_metadata["base_model_revision"]),
+        expected_vocab_size=131072,
+    )
+    state = torch.load(root / "optimizer_state.pt", map_location="cpu", weights_only=True)
+    optimizer.load_state_dict(state["optimizer_state_dict"])
+    steps = int(state["steps_completed"])
+    if steps < 0:
+        raise ValueError("resume checkpoint has a negative step count")
+    torch.set_rng_state(state["torch_rng_state"].cpu())
+    return backbone, tokenizer, steps
+
+
+def run_training(args: argparse.Namespace) -> dict[str, Any]:
+    root = Path(__file__).resolve().parent
+    train_path = root / TRAIN_PATH
+    validation_path = root / VALIDATION_PATH
+    approval_path = root / APPROVAL_PATH
+    train_sha = sha256_file(train_path)
+    validation_sha = sha256_file(validation_path)
+    rows = load_jsonl(train_path)
+    validation_rows = load_jsonl(validation_path)
+    approval = json.loads(approval_path.read_text(encoding="utf-8"))
+    if approval.get("approved") is not True:
+        raise PermissionError("full_weight_training_approval.json is default-deny; no optimizer step is permitted")
+
+    if args.resume_from:
+        raise NotImplementedError(
+            "resume loading requires model/tokenizer construction before optimizer creation; use checkpoint import preflight first"
+        )
+
+    model, tokenizer, loading_info = Dhir2BNeuroCore.import_pretrained(
+        model_id=DEFAULT_MODEL_ID,
+        revision=BASE_REVISION,
+        dtype=torch.bfloat16,
+    )
+    problems = {
+        key: loading_info.get(key, [])
+        for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")
+        if loading_info.get(key)
+    }
+    if problems:
+        raise RuntimeError("base checkpoint loading audit failed: " + json.dumps(problems))
+    if model.num_decoder_layers != 28 or model.vocab_size != 131072:
+        raise RuntimeError("loaded Dhīr model does not match the expected native architecture")
+    tokenizer_sha = str(tokenizer.neurocore_manifest["tokenizer_vocab_sha256"])
+    authorization = validate_full_weight_authorization(
+        approval,
+        train_sha256=train_sha,
+        validation_sha256=validation_sha,
+        tokenizer_vocab_sha256=tokenizer_sha,
+        requested_steps=args.steps,
+    )
+
+    parameter_audit = enable_full_dense_training(model.backbone)
+    enable_gradient_checkpointing(model.backbone)
+    torch.set_num_threads(args.threads)
+    optimizer = Adafactor(
+        [parameter for parameter in model.backbone.parameters() if parameter.requires_grad],
+        lr=args.learning_rate,
+        scale_parameter=False,
+        relative_step=False,
+        warmup_init=False,
+        clip_threshold=1.0,
+        weight_decay=0.0,
+    )
+
+    metadata = {
+        "base_model_id": DEFAULT_MODEL_ID,
+        "base_model_revision": BASE_REVISION,
+        "architecture_version": ARCHITECTURE_VERSION,
+        "dataset_id": DATASET_ID,
+        "train_sha256": train_sha,
+        "validation_sha256": validation_sha,
+        "tokenizer_vocab_sha256": tokenizer_sha,
+        "approval_id": authorization["approval_id"],
+        "optimizer": "Adafactor",
+        "optimizer_steps_authorized_max": authorization["approved_maximum_optimizer_steps"],
+        "full_dense_parameters": parameter_audit["total_parameters"],
+    }
+    output_dir = Path(args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    losses: list[float] = []
+    for step in range(args.steps):
+        if (time.monotonic() - started) >= args.max_walltime_minutes * 60:
+            break
+        row = rows[step % len(rows)]
+        batch = encode_prompt_response(
+            tokenizer,
+            row["prompt"],
+            row["response"],
+            max_sequence_length=args.max_sequence_length,
+        )
+        loss = training_step(model.backbone, optimizer, batch)
+        losses.append(loss)
+        completed = step + 1
+        if completed % args.checkpoint_every_steps == 0 or completed == args.steps:
+            save_full_weight_checkpoint(
+                model.backbone,
+                tokenizer,
+                optimizer,
+                output_dir,
+                steps_completed=completed,
+                metadata=metadata,
+            )
+    if not losses:
+        raise RuntimeError("wall-time limit elapsed before the first optimizer step")
+    checkpoint_dir = output_dir / "full_weight_checkpoint"
+    if not checkpoint_dir.exists():
+        save_full_weight_checkpoint(
+            model.backbone, tokenizer, optimizer, output_dir,
+            steps_completed=len(losses), metadata=metadata,
+        )
+    validation_loss = evaluate_loss(
+        model.backbone, tokenizer, validation_rows,
+        max_sequence_length=args.max_sequence_length,
+    )
+    report = {
+        "status": "FULL_DENSE_WEIGHTS_UPDATED",
+        "base_model_id": DEFAULT_MODEL_ID,
+        "base_model_revision": BASE_REVISION,
+        "architecture_version": ARCHITECTURE_VERSION,
+        "dataset_id": DATASET_ID,
+        "approval_id": authorization["approval_id"],
+        "optimizer": "Adafactor",
+        "steps_completed": len(losses),
+        "step_losses": losses,
+        "held_out_validation_loss": validation_loss,
+        "total_parameters": parameter_audit["total_parameters"],
+        "trainable_parameters": parameter_audit["trainable_parameters"],
+        "base_weights_trainable": True,
+        "experts": False,
+        "lora": False,
+        "adapters": False,
+        "checkpoint": str(checkpoint_dir),
+        "checkpoint_cadence": "every_configured_optimizer_steps",
+        "training_is_not_a_quality_or_convergence_guarantee": True,
+    }
+    (output_dir / "full_weight_training_report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--steps", type=int, default=1)
+    parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--max-walltime-minutes", type=int, default=300)
+    parser.add_argument("--max-sequence-length", type=int, default=256)
+    parser.add_argument("--checkpoint-every-steps", type=int, default=10)
+    parser.add_argument("--learning-rate", type=float, default=5e-5)
+    parser.add_argument("--output-dir", default="artifacts/neurocore-full-weight")
+    parser.add_argument("--resume-from", default=None)
+    args = parser.parse_args()
+    if not 1 <= args.steps <= 100000:
+        raise ValueError("--steps must be in [1, 100000]")
+    if not 1 <= args.threads <= 4:
+        raise ValueError("--threads must be in [1, 4] for the standard runner")
+    if not 1 <= args.max_walltime_minutes <= 330:
+        raise ValueError("--max-walltime-minutes must be in [1, 330]")
+    if not 32 <= args.max_sequence_length <= 1024:
+        raise ValueError("--max-sequence-length must be in [32, 1024]")
+    if not 1 <= args.checkpoint_every_steps <= 100:
+        raise ValueError("--checkpoint-every-steps must be in [1, 100]")
+    if not 1e-7 <= args.learning_rate <= 1e-3:
+        raise ValueError("--learning-rate is outside the bounded range")
+    report = run_training(args)
+    print(json.dumps(report, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

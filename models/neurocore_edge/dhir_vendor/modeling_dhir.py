@@ -21,6 +21,7 @@ Works with transformers 4.5x and 5.x; attention runs through the transformers at
 from typing import Optional
 
 import torch
+import torch.utils.checkpoint
 from torch import nn
 import transformers
 from transformers import GenerationMixin, PreTrainedModel
@@ -251,9 +252,36 @@ class DhirModel(DhirPreTrainedModel):
         mask = _causal_mask(attention_mask, inputs_embeds, past_seen, self.config._attn_implementation)
         hidden_states = inputs_embeds
         position_embeddings = self.rotary_emb(hidden_states, position_ids)
+        if self.training and self.gradient_checkpointing:
+            if past_key_values is not None:
+                raise ValueError("gradient-checkpointed Dhīr training does not support past_key_values")
+            use_cache = False
         for decoder_layer in self.layers[: self.config.num_hidden_layers]:
-            hidden_states = decoder_layer(hidden_states, attention_mask=mask, position_ids=position_ids,
-                                          past_key_values=past_key_values, position_embeddings=position_embeddings, **kwargs)
+            if self.training and self.gradient_checkpointing:
+                def custom_forward(hidden, layer=decoder_layer):
+                    return layer(
+                        hidden,
+                        attention_mask=mask,
+                        position_ids=position_ids,
+                        past_key_values=None,
+                        position_embeddings=position_embeddings,
+                        **kwargs,
+                    )
+                hidden_states = torch.utils.checkpoint.checkpoint(
+                    custom_forward,
+                    hidden_states,
+                    use_reentrant=False,
+                    preserve_rng_state=True,
+                )
+            else:
+                hidden_states = decoder_layer(
+                    hidden_states,
+                    attention_mask=mask,
+                    position_ids=position_ids,
+                    past_key_values=past_key_values,
+                    position_embeddings=position_embeddings,
+                    **kwargs,
+                )
         hidden_states = self.norm(hidden_states)
         return BaseModelOutputWithPast(last_hidden_state=hidden_states, past_key_values=past_key_values if use_cache else None)
 
