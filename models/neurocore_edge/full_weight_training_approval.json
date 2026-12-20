@@ -25,7 +25,7 @@
   "content_hashes": {
     "train_sha256": "runtime_manifest_required",
     "validation_sha256": "runtime_manifest_required",
-    "tokenizer_vocab_sha256": "runtime_model_required"
+    "tokenizer_vocab_sha256": "runtime_manifest_required"
   },
   "independent_reviewers": [],
   "automated_checks": {
