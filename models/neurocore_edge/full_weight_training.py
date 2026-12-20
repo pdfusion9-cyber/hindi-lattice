@@ -436,6 +436,73 @@ def restore_optimizer_state(
         raise ValueError("resume checkpoint is missing torch RNG state")
     torch.set_rng_state(rng_state.cpu())
     return int(checkpoint_state["steps_completed"])
+def run_base_preflight(args: argparse.Namespace) -> dict[str, Any]:
+    """Load the pinned real Dhīr checkpoint and audit dense trainability without an optimizer."""
+    import resource
+
+    model, tokenizer, loading_info = Dhir2BNeuroCore.import_pretrained(
+        model_id=DEFAULT_MODEL_ID,
+        revision=BASE_REVISION,
+        dtype=torch.bfloat16,
+    )
+    problems = {
+        key: loading_info.get(key, [])
+        for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")
+        if loading_info.get(key)
+    }
+    if problems:
+        raise RuntimeError("base checkpoint loading audit failed: " + json.dumps(problems))
+    backbone = model.backbone
+    if model.num_decoder_layers != 28 or model.vocab_size != 131072:
+        raise RuntimeError("loaded Dhīr model does not match the reviewed architecture")
+    parameter_audit = enable_full_dense_training(backbone)
+    enable_gradient_checkpointing(backbone)
+
+    tokenizer_raw = getattr(tokenizer, "_tokenizer", None)
+    chat_template = getattr(tokenizer_raw, "chat_template", None)
+    if not isinstance(chat_template, str) or not chat_template.strip():
+        raise RuntimeError("pinned Dhīr tokenizer has no usable chat_template for supervised fine-tuning")
+    if len(tokenizer) != 131072:
+        raise RuntimeError("pinned Dhīr tokenizer vocabulary size mismatch")
+
+    named = list(backbone.named_parameters())
+    dtype_bytes: dict[str, int] = {}
+    for _, parameter in named:
+        dtype_bytes[str(parameter.dtype)] = dtype_bytes.get(str(parameter.dtype), 0) + parameter.numel() * parameter.element_size()
+    parameter_bytes = sum(dtype_bytes.values())
+    report = {
+        "status": "REAL_DHIR_BASE_PREFLIGHT_PASSED",
+        "base_model_id": DEFAULT_MODEL_ID,
+        "base_model_revision": BASE_REVISION,
+        "architecture_version": ARCHITECTURE_VERSION,
+        "num_decoder_layers": model.num_decoder_layers,
+        "vocab_size": model.vocab_size,
+        "total_parameters": parameter_audit["total_parameters"],
+        "trainable_parameters": parameter_audit["trainable_parameters"],
+        "all_backbone_parameters_trainable": parameter_audit["total_parameters"] == parameter_audit["trainable_parameters"],
+        "forbidden_expert_lora_router_adapter_parameters": False,
+        "parameter_bytes": parameter_bytes,
+        "parameter_bytes_by_dtype": dtype_bytes,
+        "minimum_parameter_plus_gradient_bytes_estimate": parameter_bytes * 2,
+        "gradient_checkpointing_enabled": bool(backbone.model.gradient_checkpointing),
+        "kv_cache_disabled_for_training": backbone.config.use_cache is False,
+        "tokenizer_vocab_sha256": tokenizer.neurocore_manifest["tokenizer_vocab_sha256"],
+        "chat_template_available": True,
+        "checkpoint_loading_info_clean": True,
+        "optimizer_created": False,
+        "optimizer_steps": 0,
+        "model_weights_modified": False,
+        "max_rss_kib": int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss),
+        "runner_cpu_count": os.cpu_count(),
+        "torch_threads": args.threads,
+        "note": "Preflight only: no optimizer, backward pass, checkpoint save or weight update was performed.",
+    }
+    output = Path(args.preflight_output)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
 def run_training(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(__file__).resolve().parent
     train_path = root / TRAIN_PATH
@@ -618,6 +685,8 @@ def main() -> None:
     parser.add_argument("--learning-rate", type=float, default=5e-5)
     parser.add_argument("--output-dir", default="artifacts/neurocore-full-weight")
     parser.add_argument("--resume-from", default=None)
+    parser.add_argument("--preflight-only", action="store_true")
+    parser.add_argument("--preflight-output", default="artifacts/neurocore-full-weight/base_preflight_report.json")
     args = parser.parse_args()
     if not 1 <= args.steps <= 100000:
         raise ValueError("--steps must be in [1, 100000]")
@@ -631,7 +700,10 @@ def main() -> None:
         raise ValueError("--checkpoint-every-steps must be in [1, 100]")
     if not 1e-7 <= args.learning_rate <= 1e-3:
         raise ValueError("--learning-rate is outside the bounded range")
-    report = run_training(args)
+    if args.preflight_only:
+        report = run_base_preflight(args)
+    else:
+        report = run_training(args)
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 

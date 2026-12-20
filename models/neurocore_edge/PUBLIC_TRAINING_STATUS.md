@@ -30,3 +30,9 @@
 3. Verify the saved Dhīr tokenizer vocabulary hash against the approval record.
 4. Execute the gated single-runner smoke and inspect memory, finite loss, gradient coverage, checkpoint reload and held-out loss.
 5. Design and verify full-weight multi-worker aggregation before claiming a 20-runner continuous training loop.
+
+
+## Real-checkpoint preflight added
+
+- The full-weight preflight now loads the immutable real Dhīr-2B checkpoint on the standard CPU runner, checks clean tensor loading, verifies the 28-layer/131072-tokenizer configuration, requires the native chat template, unfreezes and counts every dense parameter, enables activation checkpointing, and records the parameter/gradient memory lower bound.
+- This read-only preflight creates no optimizer and performs zero backward or optimizer steps. It does not bypass the full-weight dataset approval gate.

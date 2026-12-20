@@ -30,7 +30,7 @@ jobs:
   preflight:
     name: Validate full-dense trainer and fail-closed approval gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -63,6 +63,26 @@ jobs:
           assert a["maximum_optimizer_steps"] == 0
           print("PASS: full-base-weight approval remains default-deny; no model update authorized.")
           PY
+
+      - name: Load pinned real Dhīr checkpoint and audit full dense trainability (no optimizer)
+        env:
+          OMP_NUM_THREADS: "4"
+          MKL_NUM_THREADS: "4"
+          HF_HUB_DISABLE_TELEMETRY: "1"
+          TOKENIZERS_PARALLELISM: "false"
+          PYTHONPATH: models/neurocore_edge
+        run: |
+          python models/neurocore_edge/full_weight_training.py \
+            --preflight-only --threads 4 \
+            --preflight-output artifacts/neurocore-full-weight/base_preflight_report.json
+      - name: Preserve read-only base-model preflight report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-real-dhir-base-preflight
+          path: artifacts/neurocore-full-weight/base_preflight_report.json
+          if-no-files-found: warn
+          retention-days: 14
 
   train:
     name: Single-runner full-dense smoke / approved session
