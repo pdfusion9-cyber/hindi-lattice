@@ -437,7 +437,7 @@ def restore_optimizer_state(
     torch.set_rng_state(rng_state.cpu())
     return int(checkpoint_state["steps_completed"])
 def run_base_preflight(args: argparse.Namespace) -> dict[str, Any]:
-    """Load the pinned real Dhīr checkpoint and audit dense trainability without an optimizer."""
+    """Load the pinned real Dhīr model; optionally run backward-only synthetic smoke (no optimizer)."""
     import resource
 
     model, tokenizer, loading_info = Dhir2BNeuroCore.import_pretrained(
@@ -470,6 +470,74 @@ def run_base_preflight(args: argparse.Namespace) -> dict[str, Any]:
     for _, parameter in named:
         dtype_bytes[str(parameter.dtype)] = dtype_bytes.get(str(parameter.dtype), 0) + parameter.numel() * parameter.element_size()
     parameter_bytes = sum(dtype_bytes.values())
+    smoke_report: dict[str, Any] = {
+        "executed": False,
+        "optimizer_created": False,
+        "optimizer_steps": 0,
+        "weights_modified": False,
+    }
+    if args.gradient_smoke_test:
+        # Synthetic token IDs only: no unapproved corpus rows are read or trained on.
+        # A backward pass allocates gradients, but deliberately no optimizer is constructed.
+        torch.set_num_threads(args.threads)
+        sequence_length = 32
+        generator = torch.Generator(device="cpu")
+        generator.manual_seed(20261220)
+        input_ids = torch.randint(
+            low=0,
+            high=model.vocab_size,
+            size=(1, sequence_length),
+            generator=generator,
+            dtype=torch.long,
+        )
+        labels = input_ids.clone()
+        labels[:, 0] = -100
+        backbone.train()
+        backbone.zero_grad(set_to_none=True)
+        started = time.monotonic()
+        output = backbone(
+            input_ids=input_ids,
+            attention_mask=torch.ones_like(input_ids),
+            labels=labels,
+            use_cache=False,
+        )
+        if output.loss is None or not bool(torch.isfinite(output.loss)):
+            raise FloatingPointError("synthetic full-dense backward smoke produced a non-finite loss")
+        output.loss.backward()
+        missing_gradients = [
+            name for name, parameter in named if parameter.requires_grad and parameter.grad is None
+        ]
+        gradient_parameters = sum(
+            parameter.numel() for _, parameter in named
+            if parameter.requires_grad and parameter.grad is not None
+        )
+        gradient_bytes = sum(
+            parameter.grad.numel() * parameter.grad.element_size()
+            for _, parameter in named if parameter.grad is not None
+        )
+        if missing_gradients:
+            raise RuntimeError(
+                "synthetic backward smoke did not reach every dense parameter: "
+                + ", ".join(missing_gradients[:12])
+            )
+        smoke_report = {
+            "executed": True,
+            "input_source": "deterministic_synthetic_token_ids_no_dataset_rows",
+            "sequence_length": sequence_length,
+            "loss_finite": True,
+            "loss": float(output.loss.detach().cpu().item()),
+            "total_parameters": parameter_audit["total_parameters"],
+            "parameters_with_gradients": gradient_parameters,
+            "gradient_tensor_bytes": gradient_bytes,
+            "all_trainable_parameters_received_gradients": True,
+            "backward_seconds": round(time.monotonic() - started, 3),
+            "optimizer_created": False,
+            "optimizer_steps": 0,
+            "weights_modified": False,
+        }
+        backbone.zero_grad(set_to_none=True)
+        backbone.eval()
+        del output, input_ids, labels
     report = {
         "status": "REAL_DHIR_BASE_PREFLIGHT_PASSED",
         "base_model_id": DEFAULT_MODEL_ID,
@@ -489,19 +557,16 @@ def run_base_preflight(args: argparse.Namespace) -> dict[str, Any]:
         "tokenizer_vocab_sha256": tokenizer.neurocore_manifest["tokenizer_vocab_sha256"],
         "chat_template_available": True,
         "checkpoint_loading_info_clean": True,
-        "optimizer_created": False,
-        "optimizer_steps": 0,
-        "model_weights_modified": False,
+        "gradient_smoke_test": smoke_report,
         "max_rss_kib": int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss),
         "runner_cpu_count": os.cpu_count(),
         "torch_threads": args.threads,
-        "note": "Preflight only: no optimizer, backward pass, checkpoint save or weight update was performed.",
+        "note": "Preflight does not create an optimizer or perform an optimizer step. Synthetic backward smoke computes and clears gradients only; model weights remain unchanged.",
     }
     output = Path(args.preflight_output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return report
-
 
 def run_training(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(__file__).resolve().parent
@@ -687,6 +752,7 @@ def main() -> None:
     parser.add_argument("--resume-from", default=None)
     parser.add_argument("--preflight-only", action="store_true")
     parser.add_argument("--preflight-output", default="artifacts/neurocore-full-weight/base_preflight_report.json")
+    parser.add_argument("--gradient-smoke-test", action="store_true")
     args = parser.parse_args()
     if not 1 <= args.steps <= 100000:
         raise ValueError("--steps must be in [1, 100000]")

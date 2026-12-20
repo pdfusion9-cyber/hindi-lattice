@@ -73,7 +73,7 @@ jobs:
           PYTHONPATH: models/neurocore_edge
         run: |
           python models/neurocore_edge/full_weight_training.py \
-            --preflight-only --threads 4 \
+            --preflight-only --gradient-smoke-test --threads 4 \
             --preflight-output artifacts/neurocore-full-weight/base_preflight_report.json
       - name: Preserve read-only base-model preflight report
         if: always()
