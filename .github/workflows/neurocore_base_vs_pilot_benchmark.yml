@@ -10,13 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       max_examples:
-        description: "Same held-out examples per model (1-16)"
+        description: "Same deterministically sampled held-out examples per model (1-64)"
         required: true
-        default: "4"
+        default: "32"
       max_sequence_length:
-        description: "No-truncation token cap"
+        description: "No-truncation token cap; longer sequences use more CPU/RAM"
         required: true
-        default: "256"
+        default: "512"
 
 permissions:
   contents: read
@@ -87,8 +87,8 @@ jobs:
             --which base \
             --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl \
             --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json \
-            --threads 4 --max-sequence-length "${{ inputs.max_sequence_length || '256' }}" \
-            --max-examples "${{ inputs.max_examples || '4' }}" \
+            --threads 4 --max-sequence-length "${{ inputs.max_sequence_length || '512' }}" \
+            --max-examples "${{ inputs.max_examples || '32' }}" \
             --output artifacts/neurocore-comparison/base_report.json
       - name: Evaluate one-step pilot on identical held-out sample
         run: |
@@ -112,6 +112,10 @@ jobs:
           assert base["validation_sha256"] == pilot["validation_sha256"]
           assert base["tokenizer_vocab_sha256"] == pilot["tokenizer_vocab_sha256"]
           assert base["evaluated_ids"] == pilot["evaluated_ids"]
+          assert base["per_example_losses"] and pilot["per_example_losses"]
+          assert [x["id"] for x in base["per_example_losses"]] == base["evaluated_ids"]
+          assert [x["id"] for x in pilot["per_example_losses"]] == pilot["evaluated_ids"]
+          assert base["sample_seed"] == pilot["sample_seed"]
           assert base["optimizer_steps_this_evaluation"] == pilot["optimizer_steps_this_evaluation"] == 0
           assert base["optimizer_created"] is pilot["optimizer_created"] is False
           assert base["backward_called"] is pilot["backward_called"] is False
@@ -123,12 +127,17 @@ jobs:
             "examples_total": base["validation_examples_total"],
             "examples_evaluated": base["validation_examples_evaluated"],
             "evaluated_ids": base["evaluated_ids"],
+            "per_example_loss_deltas": [
+              {"id": b["id"], "base_loss": b["loss"], "pilot_loss": p["loss"], "delta": p["loss"] - b["loss"]}
+              for b, p in zip(base["per_example_losses"], pilot["per_example_losses"])
+            ],
+            "sample_seed": base["sample_seed"],
             "same_validation_hash": True,
             "same_tokenizer_fingerprint": True,
             "same_evaluated_ids": True,
             "optimizer_steps": 0,
             "quality_improvement_claim": False,
-            "interpretation": "Small-sample diagnostic only; not proof of model quality improvement or statistically representative validation."
+            "interpretation": "Bounded deterministic paired diagnostic; still not a full-dataset or statistically powered quality claim."
           }
           (root / "comparison_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
           print(json.dumps(summary, indent=2))
