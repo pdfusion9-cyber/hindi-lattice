@@ -24,7 +24,7 @@ def valid_approval():
     return {
         "approved": True,
         "approval_scope": "internal_research_full_base_weight",
-        "dataset_id": "neurocore_advanced_reasoning_candidate_v3",
+        "dataset_id": "openai_gsm8k_mit_full_weight_v1",
         "base_model_id": "zenteiq-ai/Dhir-2B",
         "base_model_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
         "architecture_version": "0.5.0-dhir-native-noexperts",
