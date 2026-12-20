@@ -1,6 +1,12 @@
 name: NeuroCore read-only base vs pilot benchmark
 
 on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/benchmark_base_vs_pilot.py"
+      - ".github/workflows/neurocore_base_vs_pilot_benchmark.yml"
   workflow_dispatch:
     inputs:
       max_examples:
