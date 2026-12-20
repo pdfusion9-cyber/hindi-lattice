@@ -18,6 +18,7 @@ from typing import Any
 
 import torch
 
+from adaptive_token_budget import choose_adaptive_budget
 from dhir2b_neurocore import Dhir2BNeuroCore
 from full_weight_training import (
     ARCHITECTURE_VERSION,
@@ -169,7 +170,10 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--max-sequence-length", type=int, default=512)
     parser.add_argument("--max-examples", type=int, default=16)
-    parser.add_argument("--max-new-tokens", type=int, default=128)
+    parser.add_argument("--min-adaptive-tokens", type=int, default=1024)
+    parser.add_argument("--max-adaptive-tokens", type=int, default=4096)
+    parser.add_argument("--context-limit", type=int, default=16384)
+    parser.add_argument("--context-reserve", type=int, default=128)
     parser.add_argument("--sample-seed", type=int, default=20261221)
     args = parser.parse_args()
 
@@ -179,8 +183,10 @@ def main() -> None:
         raise ValueError("max sequence length must be in [32, 1024]")
     if not 1 <= args.max_examples <= 32:
         raise ValueError("max examples must be in [1, 32]")
-    if not 16 <= args.max_new_tokens <= 256:
-        raise ValueError("max new tokens must be in [16, 256]")
+    if args.min_adaptive_tokens != 1024 or args.max_adaptive_tokens != 4096:
+        raise ValueError("adaptive generation range is fixed at 1,024–4,096 tokens")
+    if args.context_limit < 1024 or args.context_reserve < 0:
+        raise ValueError("invalid context limit or reserve")
     torch.set_num_threads(args.threads)
 
     validation_path = Path(args.validation_jsonl)
@@ -198,7 +204,7 @@ def main() -> None:
     rows = list(load_jsonl(validation_path))
     random.Random(args.sample_seed).shuffle(rows)
 
-    selected: list[tuple[dict[str, Any], torch.Tensor, str, str]] = []
+    selected: list[tuple[dict[str, Any], torch.Tensor, str, str, Any]] = []
     skipped_overlength: list[dict[str, Any]] = []
     eligible_count = 0
     for row in rows:
@@ -214,7 +220,13 @@ def main() -> None:
         eligible_count += 1
         if len(selected) < args.max_examples:
             gold = extract_gold(row["response"])
-            selected.append((row, prompt_ids, sha256_ids(prompt_ids), gold))
+            budget = choose_adaptive_budget(
+                row["prompt"], task="math_reasoning", prompt_tokens=prompt_length,
+                context_limit=args.context_limit, context_reserve=args.context_reserve,
+            )
+            if not 1024 <= budget.effective_tokens <= 4096:
+                raise RuntimeError(f"adaptive token budget out of range: {budget.effective_tokens}")
+            selected.append((row, prompt_ids, sha256_ids(prompt_ids), gold, budget))
 
     if not selected:
         raise RuntimeError("no held-out prompts fit the configured prompt token limit")
@@ -222,12 +234,12 @@ def main() -> None:
     details: list[dict[str, Any]] = []
     started = time.monotonic()
     with torch.inference_mode():
-        for row, input_ids, prompt_hash, gold in selected:
+        for row, input_ids, prompt_hash, gold, budget in selected:
             attention_mask = torch.ones_like(input_ids)
             generation = backbone.generate(
                 input_ids=input_ids,
                 attention_mask=attention_mask,
-                max_new_tokens=args.max_new_tokens,
+                max_new_tokens=budget.effective_tokens,
                 do_sample=False,
                 num_beams=1,
                 use_cache=True,
@@ -251,6 +263,8 @@ def main() -> None:
                 "id": str(row["id"]),
                 "prompt_sha256": prompt_hash,
                 "prompt_tokens": int(input_ids.shape[1]),
+                "adaptive_budget": budget.to_dict(),
+                "max_new_tokens": budget.effective_tokens,
                 "gold_answer": gold,
                 "predicted_answer": predicted,
                 "answer_parsed": predicted is not None,
@@ -280,7 +294,11 @@ def main() -> None:
             "strategy": "greedy",
             "do_sample": False,
             "num_beams": 1,
-            "max_new_tokens": args.max_new_tokens,
+            "adaptive_budget_range": [1024, 4096],
+            "adaptive_budget_selector": "adaptive_token_budget.choose_adaptive_budget task=math_reasoning",
+            "context_limit": args.context_limit,
+            "context_reserve": args.context_reserve,
+            "per_example_budgets": {item["id"]: item["max_new_tokens"] for item in details},
             "use_cache": True,
             "prompt_truncation": False,
             "answer_parser": "strict terminal #### numeric marker; no numeric fallback",
