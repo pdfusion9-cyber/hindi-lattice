@@ -276,10 +276,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         },
         "independent_verification_scope": "Deterministic case-specific checks for R02 chemistry, R03 chained percentages, R08 thermostat direction, and R10 algebraic self-contradiction; not a general semantic verifier.",
         "independent_verification_status_counts": {
-            condition: {
-                status: count_status(records, condition)
-                for condition in ("base_dhir", "neurocore_relational")
-            }
+            "base_dhir": count_status(records, "base_dhir"),
+            "neurocore_relational": count_status(records, "neurocore_relational"),
         },
         "interpretation_warning": "This benchmark measures an inference prompt/graph augmentation, not trained weight improvement. Automated lexical criterion coverage is not a reliable standalone measure of reasoning correctness; review answers blind using a semantic rubric.",
         "records": records,
