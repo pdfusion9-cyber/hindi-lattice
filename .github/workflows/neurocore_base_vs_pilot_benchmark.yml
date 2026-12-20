@@ -113,6 +113,7 @@ jobs:
           assert base["tokenizer_vocab_sha256"] == pilot["tokenizer_vocab_sha256"]
           assert base["evaluated_ids"] == pilot["evaluated_ids"]
           assert base["per_example_losses"] and pilot["per_example_losses"]
+          assert base["per_example_losses"] and pilot["per_example_losses"]
           assert [x["id"] for x in base["per_example_losses"]] == base["evaluated_ids"]
           assert [x["id"] for x in pilot["per_example_losses"]] == pilot["evaluated_ids"]
           assert base["sample_seed"] == pilot["sample_seed"]
@@ -140,7 +141,6 @@ jobs:
               {"id": b["id"], "base_loss": b["loss"], "pilot_loss": p["loss"], "delta": p["loss"] - b["loss"]}
               for b, p in zip(base["per_example_losses"], pilot["per_example_losses"])
             ],
-            "sample_seed": base["sample_seed"],
             "same_validation_hash": True,
             "same_tokenizer_fingerprint": True,
             "same_evaluated_ids": True,
