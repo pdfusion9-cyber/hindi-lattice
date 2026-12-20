@@ -125,6 +125,9 @@ class Dhir2BNeuroCore(nn.Module):
         if len(layers) != int(self.facts["num_hidden_layers"]):
             raise ValueError("decoder-layer count differs from the reviewed config")
         self.num_decoder_layers = len(layers)
+        # Optional external memory coordinator; not a trainable module and not part
+        # of the pretrained checkpoint state_dict.
+        self._memory_system = None
         # This is a ready-to-infer imported model; no adapter/Expert training is required.
         for parameter in self.backbone.parameters():
             parameter.requires_grad_(False)
@@ -152,14 +155,51 @@ class Dhir2BNeuroCore(nn.Module):
         from adaptive_generation import generate_adaptive
         return generate_adaptive(self, tokenizer, prompt, **kwargs)
 
-    def generate_response(self, tokenizer, prompt: str, **kwargs):
-        """Recommended high-level response API; adaptive budgeting is on by default.
+    def attach_memory_system(self, memory_system):
+        """Attach a tenant-bound NeuroCoreMemorySystem for optional retrieval.
 
-        Use generate()/generate_base() only when a caller explicitly needs the
-        low-level Transformers-compatible token interface.
+        The memory coordinator remains external to the pretrained model and
+        never adds trainable parameters or changes the checkpoint state_dict.
         """
-        from adaptive_generation import generate_adaptive
-        return generate_adaptive(self, tokenizer, prompt, **kwargs)
+        required = ("recall", "observe")
+        if any(not callable(getattr(memory_system, name, None)) for name in required):
+            raise TypeError("memory_system must expose callable recall() and observe()")
+        tenant_id = getattr(memory_system, "tenant_id", None)
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise ValueError("memory_system must be bound to one non-empty tenant_id")
+        self._memory_system = memory_system
+        return {
+            "status": "MEMORY_SYSTEM_ATTACHED",
+            "tenant_id": tenant_id,
+            "checkpoint_weights_modified": False,
+            "trainable_parameters_added": 0,
+        }
+
+    def detach_memory_system(self):
+        """Detach external memory without touching model weights."""
+        was_attached = self._memory_system is not None
+        self._memory_system = None
+        return {
+            "status": "MEMORY_SYSTEM_DETACHED" if was_attached else "NO_MEMORY_SYSTEM_ATTACHED",
+            "checkpoint_weights_modified": False,
+        }
+
+    def generate_response(self, tokenizer, prompt: str, **kwargs):
+        """Generate through native Dhīr inference, optionally using NeuroCore memory.
+
+        Without an attached or explicitly supplied memory_system this preserves
+        the existing adaptive native inference path. When memory is supplied,
+        prompt-aware retrieval augments context while the direct base backbone
+        remains the only generation path.
+        """
+        memory_system = kwargs.pop("memory_system", self._memory_system)
+        if memory_system is None:
+            from adaptive_generation import generate_adaptive
+            return generate_adaptive(self, tokenizer, prompt, **kwargs)
+        from prompt_aware_inference import generate_prompt_aware
+        return generate_prompt_aware(
+            self, tokenizer, prompt, memory_system=memory_system, **kwargs
+        )
 
     def train(self, mode: bool = True):
         if mode:

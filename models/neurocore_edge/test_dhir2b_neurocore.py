@@ -1,5 +1,6 @@
 import types
 import unittest
+from unittest.mock import patch
 
 import torch
 from torch import nn
@@ -159,6 +160,46 @@ class DirectNoExpertsTests(unittest.TestCase):
         self.assertEqual(result["max_new_tokens"], 1024)
         self.assertIn("quality_guard", result)
         self.assertFalse(result["weights_modified"])
+
+    def test_attached_memory_routes_high_level_response_through_prompt_aware_native_path(self):
+        class MemoryStub:
+            tenant_id = "tenant-a"
+
+            def recall(self, *args, **kwargs):
+                return {}
+
+            def observe(self, *args, **kwargs):
+                return {}
+
+        model = self.make()
+        attached = model.attach_memory_system(MemoryStub())
+        self.assertEqual(attached["status"], "MEMORY_SYSTEM_ATTACHED")
+        self.assertEqual(attached["trainable_parameters_added"], 0)
+        with patch("prompt_aware_inference.generate_prompt_aware", return_value={"status": "MEMORY_NATIVE_PATH"}) as called:
+            result = model.generate_response(object(), "एक प्रश्न", task="general")
+        self.assertEqual(result["status"], "MEMORY_NATIVE_PATH")
+        self.assertIs(called.call_args.kwargs["memory_system"], model._memory_system)
+        self.assertTrue(model.detach_memory_system()["checkpoint_weights_modified"] is False)
+
+    def test_explicit_memory_override_does_not_require_permanent_attachment(self):
+        class MemoryStub:
+            tenant_id = "tenant-b"
+
+            def recall(self, *args, **kwargs):
+                return {}
+
+            def observe(self, *args, **kwargs):
+                return {}
+
+        model = self.make()
+        with patch("prompt_aware_inference.generate_prompt_aware", return_value={"status": "OVERRIDE"}) as called:
+            result = model.generate_response(
+                object(), "एक प्रश्न", memory_system=MemoryStub(), task="general"
+            )
+        self.assertEqual(result["status"], "OVERRIDE")
+        self.assertEqual(called.call_args.kwargs["memory_system"].tenant_id, "tenant-b")
+        self.assertIsNone(model._memory_system)
+
     def test_vocab_mismatch_is_rejected(self):
         class RealCfg:
             vocab_size = 32

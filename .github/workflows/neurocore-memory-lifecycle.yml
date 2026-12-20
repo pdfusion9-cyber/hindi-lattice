@@ -8,6 +8,10 @@ on:
       - models/neurocore_edge/memory_consolidation.py
       - models/neurocore_edge/test_memory_consolidation.py
       - models/neurocore_edge/relational_intelligence.py
+      - models/neurocore_edge/dhir2b_neurocore.py
+      - models/neurocore_edge/prompt_aware_inference.py
+      - models/neurocore_edge/test_dhir2b_neurocore.py
+      - models/neurocore_edge/test_prompt_aware_inference.py
       - .github/workflows/neurocore-memory-lifecycle.yml
   workflow_dispatch:
 
@@ -30,5 +34,5 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python -m py_compile memory_consolidation.py relational_intelligence.py test_memory_consolidation.py
-          python -m unittest -v test_memory_consolidation.py test_relational_intelligence.py
+          python -m py_compile memory_consolidation.py relational_intelligence.py prompt_aware_inference.py dhir2b_neurocore.py test_memory_consolidation.py test_prompt_aware_inference.py test_dhir2b_neurocore.py
+          python -m unittest -v test_memory_consolidation.py test_relational_intelligence.py test_prompt_aware_inference.py test_dhir2b_neurocore.py
