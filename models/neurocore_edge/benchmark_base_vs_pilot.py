@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import random
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,22 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+class _LossCapture(torch.nn.Module):
+    """Capture each per-example loss while preserving read-only evaluation."""
+
+    def __init__(self, inner: torch.nn.Module):
+        super().__init__()
+        self.inner = inner
+        self.losses: list[float] = []
+
+    def forward(self, **kwargs: Any) -> Any:
+        output = self.inner(**kwargs)
+        if output.loss is None or not bool(torch.isfinite(output.loss)):
+            raise FloatingPointError("captured evaluation loss is missing or non-finite")
+        self.losses.append(float(output.loss.detach().cpu().item()))
+        return output
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--which", choices=("base", "pilot"), required=True)
@@ -48,16 +65,17 @@ def main() -> None:
     parser.add_argument("--checkpoint-dir", default=None)
     parser.add_argument("--output", required=True)
     parser.add_argument("--threads", type=int, default=4)
-    parser.add_argument("--max-sequence-length", type=int, default=256)
-    parser.add_argument("--max-examples", type=int, default=4)
+    parser.add_argument("--max-sequence-length", type=int, default=512)
+    parser.add_argument("--max-examples", type=int, default=32)
+    parser.add_argument("--sample-seed", type=int, default=20261220)
     args = parser.parse_args()
 
     if not 1 <= args.threads <= 4:
         raise ValueError("threads must be in [1, 4]")
     if args.max_sequence_length < 32 or args.max_sequence_length > 1024:
         raise ValueError("max sequence length must be in [32, 1024]")
-    if not 1 <= args.max_examples <= 16:
-        raise ValueError("max examples must be in [1, 16]")
+    if not 1 <= args.max_examples <= 64:
+        raise ValueError("max examples must be in [1, 64]")
 
     torch.set_num_threads(args.threads)
     validation_path = Path(args.validation_jsonl)
@@ -72,7 +90,6 @@ def main() -> None:
         raise PermissionError("benchmark held-out dataset hash differs from its manifest")
     rows = load_jsonl(validation_path)
 
-    expected_vocab_hash = None
     steps_completed = 0
     if args.which == "base":
         model, tokenizer, loading_info = Dhir2BNeuroCore.import_pretrained(
@@ -122,7 +139,7 @@ def main() -> None:
             expected_metadata=expected_metadata,
         )
         tokenizer_hash = str(tokenizer.neurocore_manifest["tokenizer_vocab_sha256"])
-        if tokenizer_hash != expected_vocab_hash and tokenizer_hash != expected_metadata["tokenizer_vocab_sha256"]:
+        if tokenizer_hash != expected_metadata["tokenizer_vocab_sha256"]:
             raise PermissionError("loaded pilot tokenizer fingerprint differs from checkpoint manifest")
         if steps_completed != 1:
             raise PermissionError(f"expected the authorized one-step pilot checkpoint, got {steps_completed} steps")
@@ -130,16 +147,26 @@ def main() -> None:
 
     if tokenizer_hash != getattr(tokenizer, "neurocore_manifest", {}).get("tokenizer_vocab_sha256"):
         raise RuntimeError("tokenizer fingerprint could not be established")
-    backbone.eval()
+    # Shuffle the held-out rows with a fixed seed so the bounded sample is
+    # reproducible and is not simply the first examples in source-file order.
+    sampled_rows = list(rows)
+    random.Random(args.sample_seed).shuffle(sampled_rows)
+    capture = _LossCapture(backbone)
     metrics = evaluate_loss(
-        backbone,
+        capture,
         tokenizer,
-        rows,
+        sampled_rows,
         max_sequence_length=args.max_sequence_length,
         max_examples=args.max_examples,
     )
     if metrics["examples_evaluated"] < 1 or metrics["loss"] is None:
         raise RuntimeError("no held-out validation examples were evaluated")
+    if len(capture.losses) != len(metrics["evaluated_ids"]):
+        raise RuntimeError("per-example loss capture does not align with evaluated IDs")
+    per_example_losses = [
+        {"id": row_id, "loss": loss}
+        for row_id, loss in zip(metrics["evaluated_ids"], capture.losses)
+    ]
     report = {
         "status": "READ_ONLY_MODEL_EVALUATION_COMPLETED",
         "model_label": model_label,
@@ -155,6 +182,8 @@ def main() -> None:
         "optimizer_created": False,
         "backward_called": False,
         "validation_loss": metrics["loss"],
+        "sample_seed": args.sample_seed,
+        "per_example_losses": per_example_losses,
         "validation_examples_total": metrics["examples_total"],
         "validation_examples_evaluated": metrics["examples_evaluated"],
         "validation_examples_skipped_overlength": metrics["examples_skipped_overlength"],
