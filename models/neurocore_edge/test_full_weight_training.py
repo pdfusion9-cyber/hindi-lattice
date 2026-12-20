@@ -306,7 +306,7 @@ class GSM8KOneStepPilotApprovalTests(unittest.TestCase):
         )
 
     def test_pilot_rejects_more_than_one_step(self):
-        with self.assertRaisesRegex(PermissionError, "exactly one optimizer step"):
+        with self.assertRaisesRegex(PermissionError, "exceed the approved ceiling"):
             self.validate(steps=2)
 
     def test_pilot_rejects_fabricated_human_reviewers(self):
