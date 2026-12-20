@@ -1,0 +1,34 @@
+name: NeuroCore integrated memory lifecycle
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - models/neurocore_edge/memory_consolidation.py
+      - models/neurocore_edge/test_memory_consolidation.py
+      - models/neurocore_edge/relational_intelligence.py
+      - .github/workflows/neurocore-memory-lifecycle.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  memory-lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile and exercise integrated memory lifecycle
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile memory_consolidation.py relational_intelligence.py test_memory_consolidation.py
+          python -m unittest -v test_memory_consolidation.py test_relational_intelligence.py
