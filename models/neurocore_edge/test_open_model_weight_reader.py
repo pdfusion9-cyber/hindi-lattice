@@ -63,6 +63,7 @@ class OpenModelWeightReaderTests(unittest.TestCase):
                     "3": {"content": "<|eot|>", "special": True}
                 }
             }), encoding="utf-8")
+            (root / "config.json").write_text(json.dumps({"vocab_size": 4}), encoding="utf-8")
             vocab, hashes, fmt = load_model_vocab(root)
         self.assertEqual(vocab[0], "bytes:61")
         self.assertEqual(vocab[2], "bytes:6162")
