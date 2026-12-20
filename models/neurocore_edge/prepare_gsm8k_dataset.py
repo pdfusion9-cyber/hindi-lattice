@@ -136,6 +136,7 @@ def convert_split(raw: bytes, split_name: str) -> tuple[list[dict[str, Any]], di
                 "response": ANNOTATION.sub("", answer).strip(),
                 "source_dataset": DATASET_ID,
                 "source_split": split_name,
+                "question_sha256": hashlib.sha256(key.encode("utf-8")).hexdigest(),
                 "source_row": line_number,
             })
             stats["kept_rows"] += 1
@@ -176,8 +177,8 @@ def main() -> None:
 
     train_rows, train_stats = convert_split(train_raw, "train")
     validation_rows, validation_stats = convert_split(test_raw, "test")
-    if {row["id"] for row in train_rows} & {row["id"] for row in validation_rows}:
-        raise RuntimeError("train/test ID leakage detected")
+    if {row["question_sha256"] for row in train_rows} & {row["question_sha256"] for row in validation_rows}:
+        raise RuntimeError("normalized question leakage between train and test splits detected")
 
     train_sha = write_jsonl(output / "train.jsonl", train_rows)
     validation_sha = write_jsonl(output / "validation.jsonl", validation_rows)
