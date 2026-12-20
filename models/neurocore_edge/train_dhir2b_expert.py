@@ -238,7 +238,6 @@ def read_rows(path: str | Path, tokenizer, max_length: int, max_rows: int = 5000
             if min(ids) < 0 or max(ids) >= len(tokenizer):
                 raise ValueError(f"token ID outside vocabulary at row {line_number}")
             rows.append({
-                "source_row_index": line_number - 1,
                 "input_ids": ids,
                 "labels": labels,
                 "supervision": supervision,
@@ -278,18 +277,6 @@ def expert_state(model, expert_id: int):
         for layer_index, layer in enumerate(model.adapter_layers)
         for key, value in layer.experts[expert_id].state_dict().items()
     }
-
-
-def hash_expert_state(state: dict[str, torch.Tensor]) -> str:
-    """Stable byte-level hash of one expert's exact tensor state."""
-    digest = hashlib.sha256()
-    for key in sorted(state):
-        tensor = state[key].detach().cpu().contiguous()
-        digest.update(key.encode("utf-8"))
-        digest.update(str(tensor.dtype).encode("ascii"))
-        digest.update(str(tuple(tensor.shape)).encode("ascii"))
-        digest.update(tensor.view(torch.uint8).numpy().tobytes())
-    return digest.hexdigest()
 
 
 def save_checkpoint(
@@ -359,11 +346,6 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--resume-from", default=None)
     parser.add_argument("--threads", type=int, default=2)
-    parser.add_argument("--federated-row-index", type=int, default=None,
-                        help="Train exactly one assigned source row after verifying the full approved corpus hash")
-    parser.add_argument("--report", default=None,
-                        help="Optional JSON report path for a federated worker")
-    parser.add_argument("--seed", type=int, default=20261220)
     args = parser.parse_args()
 
     if not 0 <= args.expert_id < 20:
@@ -372,11 +354,8 @@ def main():
         parser.error("steps, batch-size, max-length, max-rows and threads must be positive")
     if args.max_length < 2 or args.lr <= 0:
         parser.error("max-length must be >= 2 and learning rate positive")
-    if args.federated_row_index is not None and not 0 <= args.federated_row_index < 20:
-        parser.error("federated row index must be 0..19")
 
     torch.set_num_threads(args.threads)
-    torch.manual_seed(args.seed)
     data_sha = sha_file(args.data)
     tokenizer_sha = sha_dir(Path(args.model_dir) / "tokenizer")
 
@@ -393,28 +372,6 @@ def main():
 
     model, tokenizer, manifest = Dhir2BNeuroCore.load_checkpoint(args.model_dir)
     rows = read_rows(args.data, tokenizer, args.max_length, args.max_rows)
-    all_usable_rows = len(rows)
-    federated_row_sha256 = None
-    if args.federated_row_index is not None:
-        if args.federated_row_index < 0:
-            raise ValueError("federated row index must be non-negative")
-        raw_source_rows = [
-            json.loads(line)
-            for line in Path(args.data).read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        if args.federated_row_index >= len(raw_source_rows):
-            raise ValueError("federated row index is outside the approved source corpus")
-        selected_raw = raw_source_rows[args.federated_row_index]
-        federated_row_sha256 = hashlib.sha256(
-            json.dumps(selected_raw, ensure_ascii=False, sort_keys=True).encode("utf-8")
-        ).hexdigest()
-        rows = [row for row in rows if row.get("source_row_index") == args.federated_row_index]
-        if len(rows) != 1:
-            raise ValueError("assigned federated row was filtered or did not produce exactly one usable sequence")
-    elif args.report:
-        raise ValueError("federated worker reports require --federated-row-index")
-    initial_expert_state_sha256 = hash_expert_state(expert_state(model, args.expert_id))
     supervision_modes = sorted({row["supervision"] for row in rows})
     training_objective = "+".join(supervision_modes)
     trainable = model.prepare_expert_training(args.expert_id)
@@ -509,32 +466,15 @@ def main():
                 "status": "EXPERT_ADAPTER_TRAINING",
             }, ensure_ascii=False))
 
-    final_state_sha256 = hash_expert_state(expert_state(model, args.expert_id))
-    final_payload = {
+    print(json.dumps({
         "status": "EXPERT_ADAPTER_TRAINED_UNVALIDATED",
         "expert_id": args.expert_id,
         "training_objective": training_objective,
         "steps_completed": final_step,
         "checkpoint": args.output,
-        "base_model_id": model.base_model_id,
         "base_revision": manifest["base_revision"],
-        "dataset_sha256": data_sha,
-        "tokenizer_directory_sha256": tokenizer_sha,
-        "initial_expert_state_sha256": initial_expert_state_sha256,
-        "final_expert_state_sha256": final_state_sha256,
-        "federated_row_index": args.federated_row_index,
-        "federated_row_sha256": federated_row_sha256,
-        "training_examples_used": len(rows),
-        "full_approved_corpus_usable_rows": all_usable_rows,
-        "seed": args.seed,
         "gpu_used": False,
-    }
-    if args.report:
-        report_path = Path(args.report)
-        report_path.parent.mkdir(parents=True, exist_ok=True)
-        final_payload["checkpoint_sha256"] = sha_file(args.output)
-        report_path.write_text(json.dumps(final_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(final_payload, ensure_ascii=False, indent=2))
+    }, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
