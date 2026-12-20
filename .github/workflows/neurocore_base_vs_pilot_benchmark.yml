@@ -83,26 +83,9 @@ jobs:
           print("PASS: checkpoint manifest verified; pilot step count is exactly one")
           PY
       - name: Evaluate pinned Dhīr-2B base on fixed held-out sample
-        run: |
-          python models/neurocore_edge/benchmark_base_vs_pilot.py \
-            --which base \
-            --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl \
-            --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json \
-            --threads 4 --max-sequence-length "${{ inputs.max_sequence_length || '512' }}" \
-            --sample-seed 20261221 \\
-            --max-examples "${{ inputs.max_examples || '64' }}" \
-            --output artifacts/neurocore-comparison/base_report.json
+        run: python models/neurocore_edge/benchmark_base_vs_pilot.py --which base --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json --threads 4 --max-sequence-length "${{ inputs.max_sequence_length || '512' }}" --sample-seed 20261221 --max-examples "${{ inputs.max_examples || '64' }}" --output artifacts/neurocore-comparison/base_report.json
       - name: Evaluate one-step pilot on identical held-out sample
-        run: |
-          python models/neurocore_edge/benchmark_base_vs_pilot.py \
-            --which pilot \
-            --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl \
-            --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json \
-            --checkpoint-dir artifacts/neurocore-full-weight/full_weight_checkpoint \
-            --threads 4 --max-sequence-length "${{ inputs.max_sequence_length || '512' }}" \
-            --sample-seed 20261221 \\
-            --max-examples "${{ inputs.max_examples || '64' }}" \
-            --output artifacts/neurocore-comparison/pilot_report.json
+        run: python models/neurocore_edge/benchmark_base_vs_pilot.py --which pilot --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json --checkpoint-dir artifacts/neurocore-full-weight/full_weight_checkpoint --threads 4 --max-sequence-length "${{ inputs.max_sequence_length || '512' }}" --sample-seed 20261221 --max-examples "${{ inputs.max_examples || '64' }}" --output artifacts/neurocore-comparison/pilot_report.json
       - name: Compare reports and ensure no training occurred
         run: |
           python - <<'PY'
