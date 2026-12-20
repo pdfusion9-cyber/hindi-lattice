@@ -193,6 +193,10 @@ class Dhir2BNeuroCore(nn.Module):
         remains the only generation path.
         """
         memory_system = kwargs.pop("memory_system", self._memory_system)
+        if kwargs.get("activation_controller") is not None:
+            raise ValueError(
+                "native Dhīr NeuroCore forbids LoRA/adapter activation; use the direct base backbone"
+            )
         if memory_system is None:
             from adaptive_generation import generate_adaptive
             return generate_adaptive(self, tokenizer, prompt, **kwargs)

@@ -200,6 +200,24 @@ class DirectNoExpertsTests(unittest.TestCase):
         self.assertEqual(called.call_args.kwargs["memory_system"].tenant_id, "tenant-b")
         self.assertIsNone(model._memory_system)
 
+    def test_native_dhir_response_rejects_lora_adapter_controller(self):
+        class AdaptiveTok:
+            def encode_with_metadata(self, prompt, **kwargs):
+                return {
+                    "encoding": {"input_ids": torch.tensor([[1, 2, 3]])},
+                    "control_metadata": {},
+                    "text_metadata": {},
+                }
+
+            def decode(self, ids, **kwargs):
+                return "उत्तर"
+
+        model = self.make()
+        with self.assertRaisesRegex(ValueError, "forbids LoRA/adapter"):
+            model.generate_response(
+                AdaptiveTok(), "एक प्रश्न", activation_controller=object()
+            )
+
     def test_vocab_mismatch_is_rejected(self):
         class RealCfg:
             vocab_size = 32
