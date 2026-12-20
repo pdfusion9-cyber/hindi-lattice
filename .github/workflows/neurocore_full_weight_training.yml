@@ -130,6 +130,22 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
           python -m pip install "transformers==4.57.3" "safetensors>=0.4.5" "accelerate>=0.26"
+      - name: Rebuild pinned GSM8K dataset on the isolated training runner
+        run: |
+          python models/neurocore_edge/prepare_gsm8k_dataset.py --output-dir models/neurocore_edge/gsm8k_openai_mit
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("models/neurocore_edge/gsm8k_openai_mit")
+          manifest = json.loads((root / "dataset_manifest.json").read_text(encoding="utf-8"))
+          assert manifest["dataset_id"] == "openai_gsm8k_mit_full_weight_v1"
+          assert manifest["source"]["revision"] == "3101c7d5072418e28b9008a6636bde82a006892c"
+          assert manifest["source"]["license_id"] == "MIT"
+          assert (root / "train.jsonl").is_file()
+          assert (root / "validation.jsonl").is_file()
+          assert (root / "LICENSE").is_file()
+          print("PASS: isolated training runner has the pinned GSM8K files and license.")
+          PY
       - name: Run bounded one-step full-dense GSM8K pilot
         run: |
           python models/neurocore_edge/full_weight_training.py \
