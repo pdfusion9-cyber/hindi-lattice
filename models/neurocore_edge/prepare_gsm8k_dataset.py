@@ -133,7 +133,7 @@ def convert_split(raw: bytes, split_name: str) -> tuple[list[dict[str, Any]], di
             rows.append({
                 "id": f"gsm8k_{split_name}_{row_id}",
                 "prompt": question.strip(),
-                "response": answer.strip(),
+                "response": ANNOTATION.sub("", answer).strip(),
                 "source_dataset": DATASET_ID,
                 "source_split": split_name,
                 "source_row": line_number,
@@ -201,7 +201,7 @@ def main() -> None:
         "train": {**train_stats, "sha256": train_sha},
         "validation": {**validation_stats, "sha256": validation_sha},
         "deduplication": "NFKC + casefold + whitespace normalization of question",
-        "calculation_validation": "restricted AST arithmetic check for every <<lhs=rhs>> annotation",
+        "calculation_validation": "restricted AST arithmetic check for every source <<lhs=rhs>> annotation; calculator markers removed from model targets while natural-language arithmetic is retained",
         "validation_policy": "original upstream test split; never used for optimizer updates",
         "generated_at_utc": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
         "training_approval": "owner-directed internal research only; commercial training and public redistribution disabled",
