@@ -436,6 +436,99 @@ def restore_optimizer_state(
         raise ValueError("resume checkpoint is missing torch RNG state")
     torch.set_rng_state(rng_state.cpu())
     return int(checkpoint_state["steps_completed"])
+def run_synthetic_optimizer_smoke(
+    backbone: torch.nn.Module,
+    *,
+    input_ids: torch.Tensor,
+    learning_rate: float = 1e-3,
+    max_grad_norm: float = 1.0,
+) -> dict[str, Any]:
+    """Run one disposable synthetic Adafactor update; never save the model or optimizer."""
+    if not 1e-7 <= learning_rate <= 1e-3:
+        raise ValueError("synthetic optimizer-smoke learning rate is outside the bounded range")
+    if input_ids.ndim != 2 or input_ids.shape[0] != 1 or input_ids.shape[1] < 2:
+        raise ValueError("synthetic optimizer smoke requires one sequence of at least two tokens")
+    named = list(backbone.named_parameters())
+    trainable = [parameter for _, parameter in named if parameter.requires_grad]
+    if not trainable or len(trainable) != len(named):
+        raise RuntimeError("synthetic optimizer smoke requires every dense parameter to be trainable")
+    backbone.train()
+    backbone.zero_grad(set_to_none=True)
+    labels = input_ids.clone()
+    labels[:, 0] = -100
+    output = backbone(
+        input_ids=input_ids,
+        attention_mask=torch.ones_like(input_ids),
+        labels=labels,
+        use_cache=False,
+    )
+    if output.loss is None or not bool(torch.isfinite(output.loss)):
+        raise FloatingPointError("synthetic optimizer smoke produced a non-finite loss")
+    output.loss.backward()
+    missing = [name for name, parameter in named if parameter.requires_grad and parameter.grad is None]
+    if missing:
+        raise RuntimeError("optimizer smoke has missing gradients: " + ", ".join(missing[:12]))
+
+    probe = None
+    probe_index = None
+    for name, parameter in named:
+        gradient = parameter.grad
+        if gradient is None or gradient.numel() == 0:
+            continue
+        flat_gradient = gradient.detach().reshape(-1)
+        index = int(torch.argmax(flat_gradient.abs()).item())
+        if float(flat_gradient[index].abs().item()) > 0:
+            probe = (name, parameter)
+            probe_index = index
+            break
+    if probe is None or probe_index is None:
+        raise RuntimeError("synthetic optimizer smoke found no non-zero dense gradient")
+    probe_name, probe_parameter = probe
+    before = probe_parameter.detach().reshape(-1)[probe_index].clone()
+
+    optimizer = Adafactor(
+        trainable,
+        lr=learning_rate,
+        scale_parameter=False,
+        relative_step=False,
+        warmup_init=False,
+        clip_threshold=1.0,
+        weight_decay=0.0,
+    )
+    torch.nn.utils.clip_grad_norm_(trainable, max_grad_norm)
+    optimizer.step()
+    after = probe_parameter.detach().reshape(-1)[probe_index].clone()
+    if torch.equal(before, after):
+        raise RuntimeError("synthetic optimizer step completed but the probe weight did not change")
+    state_entries = len(optimizer.state)
+    optimizer_state_tensors = sum(
+        1 for state in optimizer.state.values()
+        for value in state.values() if torch.is_tensor(value)
+    )
+    result = {
+        "status": "SYNTHETIC_ADAFACTOR_STEP_PASSED",
+        "loss_finite": True,
+        "total_parameters": sum(parameter.numel() for parameter in trainable),
+        "parameters_with_gradients": sum(
+            parameter.numel() for parameter in trainable if parameter.grad is not None
+        ),
+        "gradient_coverage_complete": True,
+        "optimizer": "Adafactor",
+        "optimizer_steps": 1,
+        "optimizer_state_parameter_entries": state_entries,
+        "optimizer_state_tensor_count": optimizer_state_tensors,
+        "probe_parameter": probe_name,
+        "probe_weight_changed": True,
+        "checkpoint_written": False,
+        "dataset_rows_used": 0,
+        "model_mutation_scope": "temporary_in_memory_model_discarded_after_job",
+    }
+    optimizer.zero_grad(set_to_none=True)
+    backbone.zero_grad(set_to_none=True)
+    del optimizer
+    return result
+
+
 def run_base_preflight(args: argparse.Namespace) -> dict[str, Any]:
     """Load the pinned real Dhīr model; optionally run backward-only synthetic smoke (no optimizer)."""
     import resource
@@ -538,6 +631,26 @@ def run_base_preflight(args: argparse.Namespace) -> dict[str, Any]:
         backbone.zero_grad(set_to_none=True)
         backbone.eval()
         del output, input_ids, labels
+        if args.optimizer_smoke_test:
+            optimizer_input = torch.randint(
+                low=0,
+                high=model.vocab_size,
+                size=(1, sequence_length),
+                generator=generator,
+                dtype=torch.long,
+            )
+            opt_started = time.monotonic()
+            optimizer_report = run_synthetic_optimizer_smoke(
+                backbone,
+                input_ids=optimizer_input,
+                learning_rate=args.smoke_learning_rate,
+            )
+            optimizer_report["elapsed_seconds"] = round(time.monotonic() - opt_started, 3)
+            smoke_report["optimizer_smoke"] = optimizer_report
+            smoke_report["optimizer_steps"] = optimizer_report["optimizer_steps"]
+            smoke_report["weights_modified"] = False
+            backbone.eval()
+            del optimizer_input
     report = {
         "status": "REAL_DHIR_BASE_PREFLIGHT_PASSED",
         "base_model_id": DEFAULT_MODEL_ID,
@@ -753,6 +866,8 @@ def main() -> None:
     parser.add_argument("--preflight-only", action="store_true")
     parser.add_argument("--preflight-output", default="artifacts/neurocore-full-weight/base_preflight_report.json")
     parser.add_argument("--gradient-smoke-test", action="store_true")
+    parser.add_argument("--optimizer-smoke-test", action="store_true")
+    parser.add_argument("--smoke-learning-rate", type=float, default=1e-3)
     args = parser.parse_args()
     if not 1 <= args.steps <= 100000:
         raise ValueError("--steps must be in [1, 100000]")
@@ -767,7 +882,9 @@ def main() -> None:
     if not 1e-7 <= args.learning_rate <= 1e-3:
         raise ValueError("--learning-rate is outside the bounded range")
     if args.preflight_only:
-        report = run_base_preflight(args)
+        if args.optimizer_smoke_test and not args.gradient_smoke_test:
+        raise ValueError("--optimizer-smoke-test requires --gradient-smoke-test")
+    report = run_base_preflight(args)
     else:
         report = run_training(args)
     print(json.dumps(report, ensure_ascii=False, indent=2))

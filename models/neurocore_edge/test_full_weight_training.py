@@ -202,5 +202,46 @@ class FullWeightTrainingTests(unittest.TestCase):
         self.assertTrue(second_optimizer.state)
 
 
+    def test_synthetic_adafactor_step_updates_toy_weights_without_checkpoint(self):
+        from full_weight_training import run_synthetic_optimizer_smoke
+
+        class TinyCausalLM(nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.embedding = nn.Embedding(16, 8)
+                self.projection = nn.Linear(8, 16)
+
+            def forward(self, input_ids, attention_mask=None, labels=None, use_cache=False):
+                logits = self.projection(self.embedding(input_ids))
+                loss = nn.functional.cross_entropy(
+                    logits[:, :-1, :].reshape(-1, 16),
+                    labels[:, 1:].reshape(-1),
+                    ignore_index=-100,
+                )
+                return type("Output", (), {"loss": loss})()
+
+        model = TinyCausalLM()
+        result = run_synthetic_optimizer_smoke(
+            model,
+            input_ids=torch.tensor([[1, 2, 3, 4]], dtype=torch.long),
+        )
+        self.assertEqual(result["status"], "SYNTHETIC_ADAFACTOR_STEP_PASSED")
+        self.assertEqual(result["optimizer_steps"], 1)
+        self.assertTrue(result["gradient_coverage_complete"])
+        self.assertTrue(result["probe_weight_changed"])
+        self.assertFalse(result["checkpoint_written"])
+        self.assertEqual(result["dataset_rows_used"], 0)
+
+    def test_synthetic_optimizer_smoke_rejects_frozen_parameter(self):
+        from full_weight_training import run_synthetic_optimizer_smoke
+        model = nn.Linear(4, 4)
+        model.weight.requires_grad_(False)
+        with self.assertRaisesRegex(RuntimeError, "every dense parameter"):
+            run_synthetic_optimizer_smoke(
+                model,
+                input_ids=torch.tensor([[1, 2, 3]], dtype=torch.long),
+            )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
