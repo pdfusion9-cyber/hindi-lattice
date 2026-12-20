@@ -5,6 +5,10 @@ import torch
 from torch import nn
 
 from full_weight_training import (
+    ARCHITECTURE_VERSION,
+    BASE_REVISION,
+    DATASET_ID,
+    DEFAULT_MODEL_ID,
     enable_full_dense_training,
     enable_gradient_checkpointing,
     validate_full_weight_authorization,
@@ -242,6 +246,96 @@ class FullWeightTrainingTests(unittest.TestCase):
                 input_ids=torch.tensor([[1, 2, 3]], dtype=torch.long),
             )
 
+
+
+
+class GSM8KOneStepPilotApprovalTests(unittest.TestCase):
+    def pilot_approval(self):
+        return {
+            "approved": True,
+            "approval_scope": "internal_research_full_base_weight_one_step_pilot",
+            "dataset_id": DATASET_ID,
+            "base_model_id": DEFAULT_MODEL_ID,
+            "base_model_revision": BASE_REVISION,
+            "architecture_version": ARCHITECTURE_VERSION,
+            "validation_held_out": True,
+            "internal_training_allowed": True,
+            "commercial_training_allowed": False,
+            "public_redistribution_allowed": False,
+            "maximum_optimizer_steps": 1,
+            "approval_id": "neurocore-gsm8k-mit-internal-pilot-20261220",
+            "independent_reviewers": [],
+            "content_hashes": {
+                "train_sha256": "runtime_manifest_required",
+                "validation_sha256": "runtime_manifest_required",
+                "tokenizer_vocab_sha256": "runtime_manifest_required",
+            },
+            "dataset_source": {
+                "repository": "openai/grade-school-math",
+                "revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+                "license": "MIT",
+                "attribution_required": True,
+            },
+            "automated_checks": {
+                "pinned_source_revision": True,
+                "permissive_license_source_file_checked_at_import": True,
+                "train_test_split_separated": True,
+                "question_deduplication": True,
+                "calculator_annotation_arithmetic_validation": True,
+                "normalized_question_cross_split_leakage_check": True,
+                "sha256_manifest": True,
+            },
+        }
+
+    def validate(self, approval=None, steps=1):
+        return validate_full_weight_authorization(
+            approval or self.pilot_approval(),
+            train_sha256="a" * 64,
+            validation_sha256="b" * 64,
+            tokenizer_vocab_sha256="c" * 64,
+            requested_steps=steps,
+        )
+
+    def test_valid_mit_pilot_approval_accepts_exactly_one_step(self):
+        result = self.validate()
+        self.assertEqual(result["reviewer_count"], 0)
+        self.assertEqual(result["approved_maximum_optimizer_steps"], 1)
+        self.assertEqual(
+            result["approval_scope"],
+            "internal_research_full_base_weight_one_step_pilot",
+        )
+
+    def test_pilot_rejects_more_than_one_step(self):
+        with self.assertRaisesRegex(PermissionError, "exactly one optimizer step"):
+            self.validate(steps=2)
+
+    def test_pilot_rejects_fabricated_human_reviewers(self):
+        approval = self.pilot_approval()
+        approval["independent_reviewers"] = [{"reviewer_id": "invented-reviewer"}]
+        with self.assertRaisesRegex(PermissionError, "must not invent"):
+            self.validate(approval=approval)
+
+    def test_pilot_rejects_wrong_dataset_revision_or_license(self):
+        for field, value in (
+            ("revision", "main"),
+            ("license", "unknown"),
+        ):
+            approval = self.pilot_approval()
+            approval["dataset_source"][field] = value
+            with self.assertRaises(PermissionError):
+                self.validate(approval=approval)
+
+    def test_pilot_requires_every_automated_provenance_check(self):
+        approval = self.pilot_approval()
+        approval["automated_checks"]["sha256_manifest"] = False
+        with self.assertRaisesRegex(PermissionError, "automated provenance"):
+            self.validate(approval=approval)
+
+    def test_pilot_rejects_commercial_or_public_redistribution(self):
+        approval = self.pilot_approval()
+        approval["commercial_training_allowed"] = True
+        with self.assertRaisesRegex(PermissionError, "commercial training"):
+            self.validate(approval=approval)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
