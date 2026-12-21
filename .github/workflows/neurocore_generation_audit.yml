@@ -1,0 +1,50 @@
+name: NeuroCore generation report audit (no model inference)
+run-name: Audit existing Run #5 generation outputs
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/analyze_generation_outputs.py"
+      - "models/neurocore_edge/test_analyze_generation_outputs.py"
+      - ".github/workflows/neurocore_generation_audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit_existing_generation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test answer extraction and false-positive guards
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_analyze_generation_outputs.py
+      - name: Download already-generated Run #5 report
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-generation-base-vs-pilot-readonly
+          path: artifacts/run5
+          repository: ${{ github.repository }}
+          run-id: 50720707564
+          github-token: ${{ github.token }}
+      - name: Run secondary format-tolerant audit without inference
+        run: |
+          python models/neurocore_edge/analyze_generation_outputs.py             --base-report artifacts/run5/base_report.json             --pilot-report artifacts/run5/pilot_report.json             --output artifacts/run5/format_tolerant_reanalysis.json
+      - name: Preserve secondary report and paired example table
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-run5-format-tolerant-audit
+          path: artifacts/run5/format_tolerant_reanalysis.json
+          if-no-files-found: error
+          retention-days: 30
