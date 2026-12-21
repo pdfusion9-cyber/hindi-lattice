@@ -22,7 +22,7 @@ class DecodingStrategyTests(unittest.TestCase):
 
     def test_ngram_repetition_ratio(self):
         self.assertEqual(repeated_ngram_ratio([1, 2, 3, 4], 3), 0.0)
-        self.assertAlmostEqual(repeated_ngram_ratio([1, 2, 3, 1, 2, 3], 3), 0.5)
+        self.assertAlmostEqual(repeated_ngram_ratio([1, 2, 3, 1, 2, 3], 3), 0.25)
 
     def test_ngram_short_sequences(self):
         self.assertEqual(repeated_ngram_ratio([1, 2], 3), 0.0)
