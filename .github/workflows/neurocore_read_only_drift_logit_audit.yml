@@ -1,0 +1,100 @@
+name: NeuroCore · Read-only weight drift and paired logit audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      checkpoint_run_id:
+        description: "Approved one-step checkpoint run ID"
+        required: true
+        default: "50629851571"
+      max_examples:
+        description: "Held-out prompts for next-token audit (1–32)"
+        required: true
+        default: "16"
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/audit_weight_drift.py"
+      - "models/neurocore_edge/test_audit_weight_drift.py"
+      - "models/neurocore_edge/paired_logit_distribution_audit.py"
+      - "models/neurocore_edge/test_paired_logit_distribution_audit.py"
+      - ".github/workflows/neurocore_read_only_drift_logit_audit.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --upgrade pip torch safetensors
+      - run: python -m py_compile models/neurocore_edge/audit_weight_drift.py models/neurocore_edge/test_audit_weight_drift.py models/neurocore_edge/paired_logit_distribution_audit.py models/neurocore_edge/test_paired_logit_distribution_audit.py
+      - run: python -m unittest discover -s models/neurocore_edge -p 'test_audit_weight_drift.py' -v
+      - run: python -m unittest discover -s models/neurocore_edge -p 'test_paired_logit_distribution_audit.py' -v
+
+  audit:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      HF_HOME: ${{ runner.temp }}/hf
+      TOKENIZERS_PARALLELISM: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-full-weight-checkpoint
+          run-id: ${{ inputs.checkpoint_run_id || '50629851571' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifacts/pilot-checkpoint
+      - run: python -m pip install --upgrade pip torch transformers safetensors huggingface_hub sentencepiece
+      - name: Download pinned Dhīr Base weights
+        run: |
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download(
+              repo_id="zenteiq-ai/Dhir-2B",
+              revision="7cbe444cd1e45e25197cfa0f683b2cb575858169",
+              local_dir="artifacts/dhir-base",
+              allow_patterns=["*.safetensors", "*.json", "*.model", "*.txt", "*.py"],
+          )
+          PY
+      - name: Find pilot model directory and run read-only tensor drift
+        run: |
+          find artifacts/pilot-checkpoint -maxdepth 4 -type f | head -60
+          python models/neurocore_edge/audit_weight_drift.py \
+            --base-dir artifacts/dhir-base \
+            --pilot-dir artifacts/pilot-checkpoint \
+            --output artifacts/weight-drift-report.json
+      - name: Prepare pinned GSM8K validation files
+        run: |
+          python models/neurocore_edge/prepare_gsm8k_dataset.py \
+            --output-dir artifacts/gsm8k_openai_mit
+      - name: Run paired next-token distribution audit
+        run: |
+          python models/neurocore_edge/paired_logit_distribution_audit.py \
+            --validation-jsonl artifacts/gsm8k_openai_mit/validation.jsonl \
+            --dataset-manifest artifacts/gsm8k_openai_mit/manifest.json \
+            --checkpoint-dir artifacts/pilot-checkpoint \
+            --max-examples "${{ inputs.max_examples || '16' }}" \
+            --threads 4 \
+            --max-sequence-length 512 \
+            --output artifacts/paired-logit-report.json
+      - name: Upload reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-read-only-drift-logit-audit
+          path: artifacts/*report.json
+          if-no-files-found: error
+          retention-days: 30
