@@ -1,0 +1,17 @@
+name: NeuroCore Actions smoke test
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - ".github/workflows/neurocore_audit_smoke.yml"
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm Actions job creation
+        run: |
+          echo "NeuroCore Actions smoke test passed"
+          python --version
