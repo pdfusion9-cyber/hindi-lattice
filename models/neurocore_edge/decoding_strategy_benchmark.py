@@ -28,8 +28,10 @@ from benchmark_generation_base_vs_pilot import (
     sha256_ids,
 )
 
-STRATEGIES: dict[str, dict[str, Any]] = {
-    "from decoding_strategy_utils import STRATEGIES, stable_seed, repeated_ngram_ratioParser()
+from decoding_strategy_utils import STRATEGIES, stable_seed, repeated_ngram_ratio
+
+
+def main() -> None:
     ap.add_argument("--which", choices=("base", "pilot"), required=True)
     ap.add_argument("--validation-jsonl", required=True)
     ap.add_argument("--dataset-manifest", required=True)
