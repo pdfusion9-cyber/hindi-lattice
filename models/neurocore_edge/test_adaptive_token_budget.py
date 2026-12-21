@@ -10,6 +10,14 @@ class AdaptiveTokenBudgetTests(unittest.TestCase):
         )
         self.assertEqual(result.effective_tokens, 1024)
 
+    def test_simple_math_reasoning_can_use_minimum_budget(self):
+        result = choose_adaptive_budget(
+            "What is 1 + 1?",
+            task="math_reasoning",
+            prompt_tokens=16,
+        )
+        self.assertEqual(result.effective_tokens, 1024)
+
     def test_multi_step_math_gets_larger_budget(self):
         result = choose_adaptive_budget(
             "कदम दर कदम गणना और अंतिम उत्तर सत्यापित करें: 20 - 5 + 8 = ?",
