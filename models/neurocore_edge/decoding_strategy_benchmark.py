@@ -32,6 +32,7 @@ from decoding_strategy_utils import STRATEGIES, stable_seed, repeated_ngram_rati
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
     ap.add_argument("--which", choices=("base", "pilot"), required=True)
     ap.add_argument("--validation-jsonl", required=True)
     ap.add_argument("--dataset-manifest", required=True)
