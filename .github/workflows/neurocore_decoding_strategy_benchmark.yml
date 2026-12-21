@@ -1,0 +1,131 @@
+name: NeuroCore paired decoding strategy benchmark (read-only)
+run-name: Base vs Pilot · 4 decoding strategies · 16 paired prompts
+
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/decoding_strategy_benchmark.py"
+      - "models/neurocore_edge/test_decoding_strategy_benchmark.py"
+      - ".github/workflows/neurocore_decoding_strategy_benchmark.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-decoding-strategy-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  paired_decoding:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONPATH: models/neurocore_edge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate decoding strategies and repetition diagnostics
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile decoding_strategy_benchmark.py analyze_generation_outputs.py
+          python -m unittest -v test_decoding_strategy_benchmark.py test_analyze_generation_outputs.py
+      - name: Install pinned CPU inference requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "transformers==4.57.3" "safetensors>=0.4.5" "accelerate>=0.26"
+      - name: Prepare the pinned held-out dataset
+        run: |
+          python models/neurocore_edge/prepare_gsm8k_dataset.py --output-dir models/neurocore_edge/gsm8k_openai_mit
+      - name: Download the already-authorized one-step dense pilot checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-full-dense-checkpoint
+          path: artifacts/neurocore-full-weight
+          repository: ${{ github.repository }}
+          run-id: 50629851571
+          github-token: ${{ github.token }}
+      - name: Verify the checkpoint is exactly the existing one-step pilot
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          m = json.loads(Path("artifacts/neurocore-full-weight/full_weight_checkpoint/training_manifest.json").read_text())
+          assert m["checkpoint_kind"] == "full_dense_dhir_neurocore"
+          assert m["base_weights_updated"] is True and m["steps_completed"] == 1
+          assert m["experts"] is False and m["lora"] is False and m["adapters"] is False
+          print("PASS: read-only audit bound to the unchanged one-step dense pilot.")
+          PY
+      - name: Run four paired strategies on the pinned Dhīr-2B Base
+        run: |
+          python models/neurocore_edge/decoding_strategy_benchmark.py             --which base             --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl             --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json             --threads 4 --max-sequence-length 512 --max-examples 16             --sample-seed 20261221             --output artifacts/neurocore-decoding/base_strategies.json
+      - name: Run the identical four paired strategies on NeuroCore Pilot
+        run: |
+          python models/neurocore_edge/decoding_strategy_benchmark.py             --which pilot             --validation-jsonl models/neurocore_edge/gsm8k_openai_mit/validation.jsonl             --dataset-manifest models/neurocore_edge/gsm8k_openai_mit/dataset_manifest.json             --checkpoint-dir artifacts/neurocore-full-weight/full_weight_checkpoint             --threads 4 --max-sequence-length 512 --max-examples 16             --sample-seed 20261221             --output artifacts/neurocore-decoding/pilot_strategies.json
+      - name: Verify paired prompts and produce strategy comparison
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("artifacts/neurocore-decoding")
+          base = json.loads((root / "base_strategies.json").read_text())
+          pilot = json.loads((root / "pilot_strategies.json").read_text())
+          for key in ("validation_sha256", "evaluated_ids", "prompt_sha256_by_id", "budget_by_id"):
+              assert base[key] == pilot[key], f"paired evaluation mismatch: {key}"
+          assert base["optimizer_created"] is pilot["optimizer_created"] is False
+          assert base["optimizer_steps"] == pilot["optimizer_steps"] == 0
+          assert base["backward_called"] is pilot["backward_called"] is False
+          assert base["all_parameters_frozen"] is pilot["all_parameters_frozen"] is True
+          assert set(base["strategies"]) == set(pilot["strategies"])
+          summary = {
+            "status": "PAIRED_DECODING_STRATEGY_COMPARISON_COMPLETED",
+            "examples": base["examples_evaluated"],
+            "same_validation_hash": True,
+            "same_prompt_ids_and_hashes": True,
+            "same_adaptive_budgets": True,
+            "optimizer_steps": 0,
+            "strategies": {},
+            "interpretation": "Read-only decoding diagnostic only; the 16-prompt sample is not a statistically powered quality claim."
+          }
+          for key in base["strategies"]:
+            b, p = base["strategies"][key], pilot["strategies"][key]
+            summary["strategies"][key] = {
+              "base_strict_exact": b["strict_exact_matches"],
+              "pilot_strict_exact": p["strict_exact_matches"],
+              "base_flexible_exact": b["flexible_exact_matches"],
+              "pilot_flexible_exact": p["flexible_exact_matches"],
+              "base_flexible_parseable": b["flexible_parseable"],
+              "pilot_flexible_parseable": p["flexible_parseable"],
+              "base_mean_tokens": round(b["mean_generated_tokens"], 1),
+              "pilot_mean_tokens": round(p["mean_generated_tokens"], 1),
+              "base_repeat_trigram_ratio": round(b["mean_repeated_trigram_ratio"], 4),
+              "pilot_repeat_trigram_ratio": round(p["mean_repeated_trigram_ratio"], 4),
+              "base_budget_hits": b["generation_limit_hits"],
+              "pilot_budget_hits": p["generation_limit_hits"],
+              "base_seconds": b["elapsed_seconds"],
+              "pilot_seconds": p["elapsed_seconds"]
+            }
+          (root / "strategy_comparison.json").write_text(json.dumps(summary, indent=2) + "\n")
+          print(json.dumps(summary, indent=2))
+          PY
+      - name: Preserve all strategy outputs and comparison
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-base-vs-pilot-decoding-strategies
+          path: artifacts/neurocore-decoding/
+          if-no-files-found: warn
+          retention-days: 30
