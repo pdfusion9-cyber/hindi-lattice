@@ -1,16 +1,6 @@
 name: NeuroCore read-only weight drift and paired logit audit
 
-on:
-  workflow_dispatch:
-    inputs:
-      checkpoint_run_id:
-        description: "Approved one-step checkpoint run ID"
-        required: true
-        default: "50629851571"
-      max_examples:
-        description: "Held-out prompts for next-token audit (1–32)"
-        required: true
-        default: "16"
+'on':
   push:
     branches:
       - feat/neurocore-commercial-readiness-audit-20261218
@@ -74,7 +64,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: neurocore-full-dense-checkpoint
-          run-id: ${{ inputs.checkpoint_run_id || '50629851571' }}
+          run-id: 50629851571
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
           path: artifacts/pilot-checkpoint
@@ -126,7 +116,7 @@ jobs:
             --validation-jsonl artifacts/gsm8k_openai_mit/validation.jsonl \
             --dataset-manifest artifacts/gsm8k_openai_mit/dataset_manifest.json \
             --checkpoint-dir artifacts/pilot-checkpoint/full_weight_checkpoint \
-            --max-examples "${{ inputs.max_examples || '16' }}" \
+            --max-examples 16 \
             --threads 4 \
             --max-sequence-length 512 \
             --output artifacts/paired-logit-report.json
