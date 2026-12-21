@@ -271,7 +271,7 @@ def main() -> None:
                 "exact_match": exact,
                 "parse_failure": parse_failure,
                 "generated_tokens": generated_token_count,
-                "hit_generation_token_limit": generated_token_count >= args.max_new_tokens,
+                "hit_generation_token_limit": generated_token_count >= budget.effective_tokens,
                 "generated_text": generated_text[:3000],
             })
 
