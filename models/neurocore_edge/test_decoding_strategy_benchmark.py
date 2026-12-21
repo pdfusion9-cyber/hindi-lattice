@@ -1,6 +1,6 @@
 import unittest
 
-from decoding_strategy_benchmark import repeated_ngram_ratio, stable_seed, STRATEGIES
+from decoding_strategy_utils import repeated_ngram_ratio, stable_seed, STRATEGIES
 
 
 class DecodingStrategyTests(unittest.TestCase):
