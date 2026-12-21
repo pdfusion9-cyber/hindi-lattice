@@ -58,7 +58,9 @@ def _complexity(prompt: str, task: str) -> tuple[int, list[str]]:
     reasons: list[str] = []
 
     if any(marker in task_text for marker in _REASONING_TASK_MARKERS):
-        score += 2
+        # A reasoning task label is only a light prior. It must not make the
+        # 1,024-token tier unreachable for a genuinely simple prompt.
+        score += 1
         reasons.append("reasoning_task")
 
     reasoning_markers = [m for m in _HIGH_COMPLEXITY_MARKERS if m in text]
@@ -147,7 +149,7 @@ def choose_adaptive_budget(
         raise ValueError("invalid context limit or reserve")
 
     score, reasons = _complexity(prompt, task)
-    if score <= 0:
+    if score <= 1:
         requested = 1024
     elif score <= 2:
         requested = 1536
