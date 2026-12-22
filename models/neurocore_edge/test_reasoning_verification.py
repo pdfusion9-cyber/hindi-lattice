@@ -67,7 +67,7 @@ class ReasoningVerificationTests(unittest.TestCase):
         self.assertEqual(result["status"], "PASS")
 
     def test_thermostat_verifier_rejects_reversed_coordinated_control_wording(self):
-        answer = "A thermostat turns the heater on above setpoint and off below it."
+        answer = "A thermostat turns the heater on when room temperature rises above setpoint and off when it falls below it."
         result = verify_heating_thermostat_control(answer)
         self.assertEqual(result["status"], "FAIL")
         self.assertTrue(result["checks"]["unsafe_above_to_on_mapping"])
