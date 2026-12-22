@@ -67,3 +67,5 @@ class PromotionGateTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+# Trigger the fail-closed promotion gate after the paired audit reports were committed.
