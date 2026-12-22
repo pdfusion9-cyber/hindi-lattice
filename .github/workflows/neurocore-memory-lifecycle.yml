@@ -18,6 +18,8 @@ on:
       - models/neurocore_edge/test_prompt_aware_inference.py
       - models/neurocore_edge/reasoning_verification.py
       - models/neurocore_edge/test_reasoning_verification.py
+      - models/neurocore_edge/vocabulary_computation_bank.py
+      - models/neurocore_edge/test_vocabulary_computation_bank.py
       - .github/workflows/neurocore-memory-lifecycle.yml
   workflow_dispatch:
 
@@ -45,5 +47,5 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python -m py_compile knowledge_awareness.py test_knowledge_awareness.py closed_learning_loop.py test_closed_learning_loop.py memory_consolidation.py relational_intelligence.py live_learning.py prompt_aware_inference.py dhir2b_neurocore.py reasoning_verification.py test_memory_consolidation.py test_prompt_aware_inference.py test_dhir2b_neurocore.py test_reasoning_verification.py
+          python -m py_compile knowledge_awareness.py test_knowledge_awareness.py closed_learning_loop.py test_closed_learning_loop.py memory_consolidation.py relational_intelligence.py live_learning.py prompt_aware_inference.py dhir2b_neurocore.py reasoning_verification.py vocabulary_computation_bank.py test_vocabulary_computation_bank.py test_memory_consolidation.py test_prompt_aware_inference.py test_dhir2b_neurocore.py test_reasoning_verification.py test_vocabulary_computation_bank.py
           python -m unittest -v test_knowledge_awareness.py test_closed_learning_loop.py test_memory_consolidation.py test_relational_intelligence.py test_prompt_aware_inference.py test_dhir2b_neurocore.py test_reasoning_verification.py

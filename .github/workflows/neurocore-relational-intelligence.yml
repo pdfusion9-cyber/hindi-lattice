@@ -12,6 +12,8 @@ on:
       - models/neurocore_edge/reasoning_verification.py
       - models/neurocore_edge/test_reasoning_verification.py
       - models/neurocore_edge/test_relational_intelligence.py
+      - models/neurocore_edge/vocabulary_computation_bank.py
+      - models/neurocore_edge/test_vocabulary_computation_bank.py
       - models/neurocore_edge/benchmarks/neurocore_relational_reasoning_12.json
       - models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
       - .github/workflows/neurocore-relational-intelligence.yml
@@ -41,9 +43,9 @@ jobs:
           python -m pip install "transformers==4.49.0" "safetensors==0.5.3" "accelerate==1.4.0" "sentencepiece==0.2.0" "huggingface_hub==0.29.3"
       - name: Compile and run relational unit tests
         run: |
-          python -m py_compile models/neurocore_edge/relational_intelligence.py models/neurocore_edge/prompt_intelligence.py models/neurocore_edge/live_learning.py models/neurocore_edge/prompt_aware_inference.py models/neurocore_edge/reasoning_verification.py models/neurocore_edge/test_reasoning_verification.py models/neurocore_edge/test_relational_intelligence.py models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
+          python -m py_compile models/neurocore_edge/relational_intelligence.py models/neurocore_edge/prompt_intelligence.py models/neurocore_edge/live_learning.py models/neurocore_edge/prompt_aware_inference.py models/neurocore_edge/reasoning_verification.py models/neurocore_edge/test_reasoning_verification.py models/neurocore_edge/test_relational_intelligence.py models/neurocore_edge/vocabulary_computation_bank.py models/neurocore_edge/test_vocabulary_computation_bank.py models/neurocore_edge/benchmarks/run_relational_reasoning_benchmark.py
           cd models/neurocore_edge
-          python -m unittest -v test_reasoning_verification test_relational_intelligence
+          python -m unittest -v test_reasoning_verification test_relational_intelligence test_vocabulary_computation_bank
       - name: Validate paired benchmark cases
         run: |
           python - <<'PY'

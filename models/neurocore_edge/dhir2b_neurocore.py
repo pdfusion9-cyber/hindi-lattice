@@ -128,6 +128,7 @@ class Dhir2BNeuroCore(nn.Module):
         # Optional external memory coordinator; not a trainable module and not part
         # of the pretrained checkpoint state_dict.
         self._memory_system = None
+        self._vocabulary_bank = None
         # This is a ready-to-infer imported model; no adapter/Expert training is required.
         for parameter in self.backbone.parameters():
             parameter.requires_grad_(False)
@@ -175,6 +176,27 @@ class Dhir2BNeuroCore(nn.Module):
             "trainable_parameters_added": 0,
         }
 
+    def attach_vocabulary_bank(self, vocabulary_bank, tokenizer):
+        """Attach a precomputed vocabulary bank matching this frozen checkpoint."""
+        validate = getattr(vocabulary_bank, "validate_embedding", None)
+        if not callable(validate):
+            raise TypeError("vocabulary_bank must expose validate_embedding()")
+        if getattr(vocabulary_bank, "model_id", None) != self.base_model_id:
+            raise ValueError("vocabulary bank model ID differs from this checkpoint")
+        if getattr(vocabulary_bank, "model_revision", None) != self.base_revision:
+            raise ValueError("vocabulary bank revision differs from this checkpoint")
+        from neurocore_tokenizer import tokenizer_vocab_sha256
+        if getattr(vocabulary_bank, "tokenizer_vocab_sha256", None) != tokenizer_vocab_sha256(tokenizer):
+            raise ValueError("vocabulary bank tokenizer differs from this model")
+        validate(self.backbone.get_input_embeddings())
+        self._vocabulary_bank = vocabulary_bank
+        return {
+            "status": "VOCABULARY_COMPUTATION_BANK_ATTACHED",
+            "vocab_size": vocabulary_bank.vocab_size,
+            "precomputed_token_count": int(vocabulary_bank.manifest["precomputed_token_count"]),
+            "weights_modified": False,
+        }
+
     def detach_memory_system(self):
         """Detach external memory without touching model weights."""
         was_attached = self._memory_system is not None
@@ -193,18 +215,19 @@ class Dhir2BNeuroCore(nn.Module):
         remains the only generation path.
         """
         memory_system = kwargs.pop("memory_system", self._memory_system)
+        vocabulary_bank = kwargs.pop("vocabulary_bank", self._vocabulary_bank)
         if kwargs.get("activation_controller") is not None:
             raise ValueError(
                 "native Dhīr NeuroCore forbids LoRA/adapter activation; use the direct base backbone"
             )
         knowledge_awareness = kwargs.get("knowledge_awareness")
         learning_loop = kwargs.get("learning_loop")
-        if memory_system is None and knowledge_awareness is None and learning_loop is None:
+        if memory_system is None and knowledge_awareness is None and learning_loop is None and vocabulary_bank is None:
             from adaptive_generation import generate_adaptive
             return generate_adaptive(self, tokenizer, prompt, **kwargs)
         from prompt_aware_inference import generate_prompt_aware
         return generate_prompt_aware(
-            self, tokenizer, prompt, memory_system=memory_system, **kwargs
+            self, tokenizer, prompt, memory_system=memory_system, vocabulary_bank=vocabulary_bank, **kwargs
         )
 
     def train(self, mode: bool = True):
