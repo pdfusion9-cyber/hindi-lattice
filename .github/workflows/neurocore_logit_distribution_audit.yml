@@ -1,18 +1,116 @@
-name: NeuroCore read-only paired logit audit
+name: NeuroCore read-only paired next-token logit audit
 
 'on':
   push:
     branches:
       - feat/neurocore-commercial-readiness-audit-20261218
     paths:
+      - "models/neurocore_edge/paired_logit_distribution_audit.py"
+      - "models/neurocore_edge/test_paired_logit_distribution_audit.py"
       - ".github/workflows/neurocore_logit_distribution_audit.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-logit-audit-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   logit-audit:
-    runs-on: ubuntu-latest
+    name: Compare Base and one-step Pilot next-token distributions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONPATH: models/neurocore_edge
     steps:
-      - name: Confirm paired-logit workflow starts
-        run: echo "Paired-logit audit job created"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU inference requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "transformers==4.57.3" "safetensors==0.5.3" "accelerate>=0.26" "sentencepiece" "huggingface_hub"
+      - name: Compile and test paired logit diagnostics
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile paired_logit_distribution_audit.py benchmark_generation_base_vs_pilot.py full_weight_training.py
+          python -m unittest -v test_paired_logit_distribution_audit.py
+      - name: Prepare pinned GSM8K held-out validation set
+        run: |
+          python models/neurocore_edge/prepare_gsm8k_dataset.py --output-dir artifacts/gsm8k_openai_mit
+          test -s artifacts/gsm8k_openai_mit/validation.jsonl
+          test -s artifacts/gsm8k_openai_mit/dataset_manifest.json
+      - name: Download approved Run 19 dense Pilot checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-full-dense-checkpoint
+          run-id: 50629851571
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifacts/pilot
+      - name: Verify checkpoint identity, step count and no-adapter architecture
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("artifacts/pilot/full_weight_checkpoint")
+          m = json.loads((root / "training_manifest.json").read_text(encoding="utf-8"))
+          assert m["checkpoint_kind"] == "full_dense_dhir_neurocore"
+          assert m["base_model_id"] == "zenteiq-ai/Dhir-2B"
+          assert m["base_model_revision"] == "7cbe444cd1e45e25197cfa0f683b2cb575858169"
+          assert m["steps_completed"] == 1 and m["base_weights_updated"] is True
+          assert m["experts"] is False and m["lora"] is False and m["adapters"] is False
+          assert (root / "backbone").is_dir()
+          assert (root / "tokenizer").is_dir()
+          assert (root / "optimizer_state.pt").is_file()
+          print("PASS: exact one-step full-dense Dhīr Pilot checkpoint.")
+          PY
+      - name: Compare paired first-token distributions on 16 held-out prompts
+        run: |
+          python models/neurocore_edge/paired_logit_distribution_audit.py \
+            --validation-jsonl artifacts/gsm8k_openai_mit/validation.jsonl \
+            --dataset-manifest artifacts/gsm8k_openai_mit/dataset_manifest.json \
+            --checkpoint-dir artifacts/pilot/full_weight_checkpoint \
+            --max-examples 16 \
+            --sample-seed 20261221 \
+            --threads 4 \
+            --max-sequence-length 512 \
+            --output artifacts/paired-logit-report.json
+      - name: Verify report is paired, finite and inference-only
+        run: |
+          python - <<'PY'
+          import json, math
+          from pathlib import Path
+          r=json.loads(Path("artifacts/paired-logit-report.json").read_text(encoding="utf-8"))
+          assert r["status"] == "READ_ONLY_PAIRED_FIRST_TOKEN_LOGIT_AUDIT_COMPLETED"
+          assert r["examples_evaluated"] == 16
+          assert r["same_prompt_ids_and_hashes"] is True
+          assert r["optimizer_created"] is False
+          assert r["optimizer_steps"] == 0
+          assert r["backward_called"] is False
+          assert r["base"]["all_parameters_frozen"] is True
+          assert r["pilot"]["all_parameters_frozen"] is True
+          for key in ("mean_jensen_shannon_nats","median_jensen_shannon_nats","maximum_jensen_shannon_nats","mean_top10_overlap_fraction","top1_token_agreement_fraction"):
+              assert math.isfinite(float(r[key])), key
+          print(json.dumps({k:r[k] for k in ("status","examples_evaluated","top1_token_agreement_count","top1_token_agreement_fraction","mean_top10_overlap_fraction","mean_jensen_shannon_nats","median_jensen_shannon_nats","maximum_jensen_shannon_nats","mean_base_entropy_nats","mean_pilot_entropy_nats","optimizer_steps")},indent=2))
+          PY
+      - name: Upload paired logit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-paired-logit-report
+          path: artifacts/paired-logit-report.json
+          if-no-files-found: warn
+          retention-days: 30
