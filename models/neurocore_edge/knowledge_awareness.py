@@ -357,6 +357,29 @@ class KnowledgeAwarenessEngine:
             "next_review_at": row["due_at"],
         }
 
+    def due_for_review(
+        self, *, tenant_id: str | None = None, now: float | None = None,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """Return due concepts without changing attempts, mastery, or deadlines."""
+        tenant = self._tenant(tenant_id)
+        if not 1 <= int(limit) <= 100:
+            raise ValueError("limit must be between 1 and 100")
+        clock = time.time() if now is None else float(now)
+        if not math.isfinite(clock) or clock <= 0:
+            raise ValueError("now must be a positive finite timestamp")
+        with self._lock, self._connect() as db:
+            rows = db.execute(
+                """SELECT label FROM concepts
+                   WHERE tenant=? AND due_at IS NOT NULL AND due_at<=?
+                   ORDER BY due_at ASC, key ASC LIMIT ?""",
+                (tenant, clock, int(limit)),
+            ).fetchall()
+        return [
+            self.knowledge_state(row["label"], tenant_id=tenant, now=clock)
+            for row in rows
+        ]
+
     def analyze_learning_need(
         self, material: str, *, concepts: Iterable[str] = (),
         top_k: int = 5, tenant_id: str | None = None,

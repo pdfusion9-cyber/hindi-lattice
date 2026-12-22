@@ -227,6 +227,48 @@ class DirectNoExpertsTests(unittest.TestCase):
         self.assertIs(called.call_args.kwargs["knowledge_awareness"], awareness)
         self.assertIsNone(called.call_args.kwargs["memory_system"])
 
+    def test_generate_response_routes_closed_learning_loop_without_other_memory(self):
+        class AwarenessStub:
+            tenant_id = "tenant-loop"
+
+            def analyze_learning_need(self, *args, **kwargs):
+                return {"reference_status": "NO_PRIOR_REFERENCE_NEW_MATERIAL_TO_LEARN"}
+
+            def due_for_review(self, *args, **kwargs):
+                return []
+
+        class LoopStub:
+            tenant_id = "tenant-loop"
+            memory_system = None
+
+            def __init__(self):
+                self.knowledge_awareness = AwarenessStub()
+
+            def prepare_cycle(self, *args, **kwargs):
+                return {"knowledge_awareness": {
+                    "reference_status": "NO_PRIOR_REFERENCE_NEW_MATERIAL_TO_LEARN",
+                    "reference_matches": [],
+                    "known_concepts_to_build_on": [],
+                    "concepts_to_learn_or_revisit": [],
+                    "unseen_word_units": [],
+                    "due_for_spaced_recall": [],
+                }}
+
+        model = self.make()
+        loop = LoopStub()
+        with patch(
+            "prompt_aware_inference.generate_prompt_aware",
+            return_value={"status": "CLOSED_LOOP_NATIVE_PATH"},
+        ) as called:
+            result = model.generate_response(
+                object(), "नई अवधारणा समझाइए",
+                learning_loop=loop,
+                knowledge_concepts=["नई अवधारणा"],
+            )
+        self.assertEqual(result["status"], "CLOSED_LOOP_NATIVE_PATH")
+        self.assertIs(called.call_args.kwargs["learning_loop"], loop)
+        self.assertIsNone(called.call_args.kwargs["memory_system"])
+
     def test_native_dhir_response_rejects_lora_adapter_controller(self):
         class AdaptiveTok:
             def encode_with_metadata(self, prompt, **kwargs):
