@@ -138,6 +138,22 @@ class ReasoningVerificationTests(unittest.TestCase):
         answer = "x^2 + 1/x^2 = 7."
         self.assertEqual(verify_benchmark_answer("R10", answer)["status"], "INCOMPLETE")
 
+    def test_algebra_verifier_accepts_latex_fraction_and_nonzero_domain(self):
+        answer = (
+            r"\(x + \frac{1}{x} = 3\). "
+            r"\(x^2 + \frac{1}{x^2} = 7\). "
+            r"Domain restriction: \(x \neq 0\)."
+        )
+        self.assertEqual(verify_benchmark_answer("R10", answer)["status"], "PASS")
+
+    def test_algebra_verifier_does_not_treat_intermediate_square_as_final_result(self):
+        answer = (
+            r"\(\left(x + \frac{1}{x}\right)^2 = 9\). "
+            r"\(x^2 + \frac{1}{x^2} = 7\). "
+            r"Domain restriction: \(x \neq 0\)."
+        )
+        self.assertEqual(verify_benchmark_answer("R10", answer)["status"], "PASS")
+
     def test_unknown_case_is_not_scored_as_independent(self):
         result = verify_benchmark_answer("R99", "text")
         self.assertEqual(result["status"], "NOT_SCOPED")

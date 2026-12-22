@@ -332,11 +332,17 @@ def verify_benchmark_answer(case_id: str, answer: str) -> dict[str, Any]:
         )
 
     if case_id == "R10":
+        algebra_text = re.sub(
+            r"\\frac\s*\{\s*1\s*\}\s*\{\s*(x\s*(?:\^\s*)?2)\s*\}",
+            r"1/\1",
+            text,
+        )
         result_values = [
             float(v) for v in re.findall(
-                r"x\s*(?:\^\s*|\*\*\s*)?2\s*\+\s*1\s*/\s*x\s*(?:\^\s*|\*\*\s*)?2\s*=\s*"
-                r"([0-9]+(?:\.[0-9]+)?)",
-                text,
+                r"x\s*(?:\^\s*)?2\s*\+\s*"
+                r"(?:1\s*/\s*x\s*(?:\^\s*)?2|\(\s*1\s*/\s*x\s*\)\s*(?:\^\s*)?2)"
+                r"\s*=\s*([+-]?[0-9]+(?:\.[0-9]+)?)",
+                algebra_text,
             )
         ]
         result_present = bool(result_values) and any(math.isclose(v, 7.0, abs_tol=1e-8) for v in result_values)
@@ -347,7 +353,7 @@ def verify_benchmark_answer(case_id: str, answer: str) -> dict[str, Any]:
             text,
         ))
         domain_restriction = bool(re.search(
-            r"x\s*(?:!=|≠|cannot be|must not be|is not)\s*0|"
+            r"x\s*(?:!=|≠|\\neq|cannot be|must not be|is not)\s*0|"
             r"non[- ]?zero|division by zero|शून्य नहीं",
             text,
         ))

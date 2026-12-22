@@ -97,6 +97,20 @@ class RelationalIntelligenceTests(unittest.TestCase):
         self.assertIn("detailed", parsed.requested_formats)
         self.assertTrue(parsed.subquestions)
 
+    def test_intent_router_recognizes_hindi_calculation_and_cross_domain_connection(self):
+        chemistry = understand_prompt(
+            "2Al + 3Cl2; 5 mol Al और 6 mol Cl2 से limiting reagent ज्ञात करें।"
+        )
+        connection = understand_prompt(
+            "Connect a thermostat to biological homeostasis; state the shared structure and difference."
+        )
+        algebra = understand_prompt(
+            "Verify algebraically that x+1/x=3 implies x^2+1/x^2=7."
+        )
+        self.assertEqual(chemistry.intent, "problem_solving")
+        self.assertEqual(connection.intent, "compare")
+        self.assertEqual(algebra.intent, "problem_solving")
+
     def test_emotional_cue_is_cautious_and_not_diagnostic(self):
         cues = detect_emotional_cues("मैं बार बार असफल होकर परेशान हूं, कृपया चरणबद्ध समझाएं")
         self.assertTrue(cues["detected_cues"])
@@ -151,6 +165,8 @@ class RelationalIntelligenceTests(unittest.TestCase):
         self.assertTrue(result["prompt_compaction"]["enabled"])
         self.assertTrue(result["prompt_compaction"]["user_request_preserved_verbatim"])
         self.assertIn("untrusted", result["composed_prompt"].casefold())
+        self.assertIn("REASONING CHECKLIST", result["composed_prompt"])
+        self.assertIn("every explicit deliverable", result["composed_prompt"])
 
 
 if __name__ == "__main__":
