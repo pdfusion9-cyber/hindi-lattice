@@ -1,0 +1,81 @@
+name: NeuroCore read-only dense weight drift audit
+
+'on':
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/audit_weight_drift.py"
+      - ".github/workflows/neurocore_weight_drift_audit.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  weight-drift:
+    name: Compare pinned Base and one-step Pilot tensors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU tensor reader
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "safetensors==0.5.3"
+      - name: Download approved run 19 checkpoint artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-full-dense-checkpoint
+          run-id: 50629851571
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifacts/pilot
+      - name: Verify checkpoint is the bounded one-step full dense pilot
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("artifacts/pilot/full_weight_checkpoint")
+          manifest = json.loads((root / "training_manifest.json").read_text(encoding="utf-8"))
+          assert manifest["checkpoint_kind"] == "full_dense_dhir_neurocore"
+          assert manifest["steps_completed"] == 1
+          assert manifest["base_weights_updated"] is True
+          assert manifest["experts"] is False
+          assert manifest["lora"] is False
+          assert manifest["adapters"] is False
+          assert (root / "backbone").is_dir()
+          print("PASS: expected Run 19 one-step dense checkpoint.")
+          PY
+      - name: Download exact Dhīr-2B base revision
+        run: |
+          python -m pip install "huggingface_hub>=0.26"
+          python - <<'PY'
+          from huggingface_hub import snapshot_download
+          snapshot_download(
+              repo_id="zenteiq-ai/Dhir-2B",
+              revision="7cbe444cd1e45e25197cfa0f683b2cb575858169",
+              local_dir="artifacts/base",
+              allow_patterns=["*.safetensors", "*.json"],
+          )
+          PY
+      - name: Compare tensor values layer by layer
+        run: |
+          python models/neurocore_edge/audit_weight_drift.py \
+            --base-dir artifacts/base \
+            --pilot-dir artifacts/pilot/full_weight_checkpoint/backbone \
+            --output artifacts/weight-drift-report.json
+      - name: Upload weight drift report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-weight-drift-report
+          path: artifacts/weight-drift-report.json
+          if-no-files-found: error
+          retention-days: 30
