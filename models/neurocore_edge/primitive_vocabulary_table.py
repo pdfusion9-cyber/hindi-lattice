@@ -9,10 +9,16 @@ import torch
 import torch.nn.functional as F
 from safetensors.torch import load_file, save_file
 from neurocore_tokenizer import tokenizer_vocab_sha256
+from primitive_arithmetic import (
+    PrimitiveArithmeticTable,
+    calculate_prompt_expressions,
+    grapheme_like_clusters,
+    normalize_decimal_digits,
+    write_numeric_primitive_payload,
+)
 
-SCHEMA_VERSION=1
+SCHEMA_VERSION=2
 OPERATORS={"+":"addition","＋":"addition","-":"subtraction","−":"subtraction","×":"multiplication","*":"multiplication","÷":"division","/":"division","=":"equality","≠":"inequality","<":"less_than",">":"greater_than","≤":"less_or_equal","≥":"greater_or_equal","^":"power","√":"square_root","%":"percent","(": "open_parenthesis",")":"close_parenthesis","[":"open_bracket","]":"close_bracket","{":"open_brace","}":"close_brace","∑":"summation","∏":"product","∫":"integral","∂":"partial_derivative","∞":"infinity","π":"pi","∆":"delta","Δ":"delta","±":"plus_minus","∓":"minus_plus","°":"degree",",":"comma",".":"period_or_decimal_point"}
-DIGIT_TRANSLATION={ord(chr(i)):str(unicodedata.decimal(chr(i))) for i in range(0x110000) if unicodedata.category(chr(i))=="Nd"}
 NUMBER_RE=re.compile(r"(?<![\w.])[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?![\w.])")
 
 def _weight(embedding):
@@ -52,7 +58,7 @@ def _char(ch):
     kind=("operator" if ch in OPERATORS else "decimal_digit" if cat=="Nd" else "letter" if cat.startswith("L") else "combining_mark" if cat.startswith("M") else "punctuation" if cat.startswith("P") else "symbol" if cat.startswith("S") else "whitespace" if ch.isspace() else "control_or_format" if cat.startswith("C") else "other")
     return {"character":ch,"codepoint":"U+%04X"%ord(ch),"unicode_name":name,"general_category":cat,"script":_script(name),"kind":kind,"decimal_value":dec,"digit_value":digit,"numeric_value":num,"operator":OPERATORS.get(ch)}
 def _numeric(token):
-    s=token.strip().translate(DIGIT_TRANSLATION)
+    s=normalize_decimal_digits(token.strip())
     if not s:return None
     if len(s)==1 and s not in "0123456789":
         try:return str(Decimal(str(unicodedata.numeric(s))))
@@ -66,7 +72,7 @@ def _token(i,t):
     for c in chars:counts[c["general_category"]]=counts.get(c["general_category"],0)+1
     op=OPERATORS.get(t.strip()) if len(t.strip())==1 else None; num=_numeric(t)
     kind="operator" if op else "numeric_literal" if num is not None else "whitespace" if t and all(c.isspace() for c in t) else "letter_sequence" if t and all(unicodedata.category(c).startswith("L") for c in t) else "punctuation" if t and all(unicodedata.category(c).startswith("P") for c in t) else "symbol" if t and all(unicodedata.category(c).startswith("S") for c in t) else "mixed_or_subword"
-    return {"token_id":i,"token":t,"utf8_hex":t.encode().hex(),"character_count":len(t),"codepoints":["U+%04X"%ord(c) for c in t],"character_kinds":[x["kind"] for x in chars],"category_counts":counts,"kind":kind,"numeric_value":num,"operator":op,"embedding_row":i}
+    return {"token_id":i,"token":t,"utf8_hex":t.encode().hex(),"character_count":len(t),"codepoints":["U+%04X"%ord(c) for c in t],"grapheme_like_clusters":grapheme_like_clusters(t),"character_kinds":[x["kind"] for x in chars],"category_counts":counts,"kind":kind,"numeric_value":num,"operator":op,"embedding_row":i}
 def _hash(w,chunk=1024):
     h=hashlib.sha256()
     for s in range(0,w.shape[0],chunk):h.update(w.detach()[s:s+chunk].contiguous().cpu().view(torch.uint8).numpy().tobytes())
@@ -91,6 +97,7 @@ class PrimitiveVocabularyTable:
                 x=json.loads(line);self.character_records[x["character"]]=x
         self.embedding_stats=load_file(str(self.root/"embedding_statistics.safetensors"),device="cpu")
         if any(self.embedding_stats[k].numel()!=self.vocab_size for k in ("l2_norm","squared_l2_norm","mean","max_abs")):raise ValueError("embedding stats mismatch")
+        self.arithmetic_table=PrimitiveArithmeticTable(self.root)
         self.composition_cache,self.tokenization_cache=OrderedDict(),OrderedDict()
         self.composition_limit,self.tokenization_limit=int(composition_cache_entries),int(token_cache_entries)
         if min(self.composition_limit,self.tokenization_limit)<1:raise ValueError("cache limit must be positive")
@@ -109,9 +116,10 @@ class PrimitiveVocabularyTable:
             mp=root/"manifest.json"
             if mp.is_file():
                 old=json.loads(mp.read_text())
-                if old.get("model_id")==model_id and old.get("model_revision")==model_revision and old.get("tokenizer_vocab_sha256")==tokenizer_vocab_sha256(tokenizer) and old.get("embedding_sha256")==_hash(w,chunk_size):return {"status":"ALREADY_PRECOMPUTED_MATCHING_IDENTITY",**old}
+                if old.get("schema_version")==SCHEMA_VERSION and (root/"numeric_primitives.json").is_file() and old.get("model_id")==model_id and old.get("model_revision")==model_revision and old.get("tokenizer_vocab_sha256")==tokenizer_vocab_sha256(tokenizer) and old.get("embedding_sha256")==_hash(w,chunk_size):return {"status":"ALREADY_PRECOMPUTED_MATCHING_IDENTITY",**old}
             raise FileExistsError("non-empty output directory with different identity")
         root.mkdir(parents=True,exist_ok=True);torch.set_num_threads(threads)
+        numeric_payload=write_numeric_primitive_payload(root)
         char_tokens=defaultdict(list);unique=set()
         with (root/"token_primitives.jsonl").open("w",encoding="utf-8") as f:
             for i,t in enumerate(tokens):
@@ -127,7 +135,7 @@ class PrimitiveVocabularyTable:
             rows=w.detach()[s:s+chunk_size].contiguous();digest.update(rows.cpu().view(torch.uint8).numpy().tobytes());v=rows.float();n=len(rows)
             norms[s:s+n]=torch.linalg.vector_norm(v,dim=1).cpu();sq[s:s+n]=(v*v).sum(1).cpu();means[s:s+n]=v.mean(1).cpu();maxabs[s:s+n]=v.abs().amax(1).cpu()
         save_file({"l2_norm":norms,"squared_l2_norm":sq,"mean":means,"max_abs":maxabs},str(root/"embedding_statistics.safetensors"))
-        manifest={"schema_version":1,"status":"FULL_PRIMITIVE_VOCABULARY_PRECOMPUTED","model_id":model_id,"model_revision":model_revision,"tokenizer_vocab_sha256":tokenizer_vocab_sha256(tokenizer),"embedding_sha256":digest.hexdigest(),"vocab_size":vocab,"hidden_size":hidden,"token_primitive_count":vocab,"distinct_character_count":len(unique),"precomputed_properties":["token ID/text/UTF-8","Unicode codepoints/name/category/script/kind","digit/numeric values","operator and punctuation role","unambiguous numeric literal","embedding row L2/squared norm/mean/max_abs"],"native_embedding_table_is_source_of_truth":True,"context_dependent_hidden_states_precomputed":False,"all_combinations_precomputed":False,"reuse_policy":"token IDs reusable; exact sequence composition lazy and memoized","training_policy":{"unicode and token IDs reusable":True,"trainable embeddings recompute with autograd":True,"frozen stats tied to exact embedding SHA256":True}}
+        manifest={"schema_version":SCHEMA_VERSION,"status":"FULL_PRIMITIVE_VOCABULARY_PRECOMPUTED","model_id":model_id,"model_revision":model_revision,"tokenizer_vocab_sha256":tokenizer_vocab_sha256(tokenizer),"embedding_sha256":digest.hexdigest(),"vocab_size":vocab,"hidden_size":hidden,"token_primitive_count":vocab,"distinct_character_count":len(unique),"precomputed_properties":["token ID/text/UTF-8","Unicode codepoints/name/category/script/kind","approximate grapheme-like akshara clusters","digit/numeric values","operator and punctuation role","unambiguous numeric literal","10 unary digit fact groups","100 exact digit-pair arithmetic cells","embedding row L2/squared norm/mean/max_abs"],"numeric_primitive_pair_count":numeric_payload["pair_count"],"grapheme_segmentation":"combining marks and common Indic viramas/joiners; approximate, not full UAX #29","native_embedding_table_is_source_of_truth":True,"context_dependent_hidden_states_precomputed":False,"all_combinations_precomputed":False,"reuse_policy":"token IDs reusable; exact sequence composition lazy and memoized","training_policy":{"unicode and token IDs reusable":True,"trainable embeddings recompute with autograd":True,"frozen stats tied to exact embedding SHA256":True}}
         (root/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
         return {"status":manifest["status"],**manifest}
     def validate_embedding(self,embedding):
@@ -154,14 +162,15 @@ class PrimitiveVocabularyTable:
             out.append(self.token_records[i])
         self.counters["primitive_lookup_hits"]+=len(out);return out
     def analyze_text(self,text,tokenizer,*,max_token_records=64):
-        ids=self.encode_text(text,tokenizer,add_special_tokens=False);normalized=text.translate(DIGIT_TRANSLATION)
+        ids=self.encode_text(text,tokenizer,add_special_tokens=False);normalized=normalize_decimal_digits(text)
         numbers=[{"text":m.group(0),"decimal_value":str(Decimal(m.group(0))),"start":m.start(),"end":m.end()} for m in NUMBER_RE.finditer(normalized)]
         ops=[{"symbol":c,"operation":OPERATORS[c],"position":i} for i,c in enumerate(text) if c in OPERATORS]
         chars=[];seen=set()
         for c in text:
             if c not in seen:seen.add(c);chars.append(self.character_records.get(c,_char(c)))
         rows=self.lookup_token_ids(ids[:max_token_records])
-        return {"token_ids":ids,"token_count":len(ids),"distinct_character_count":len(seen),"characters":chars,"numeric_literals":numbers,"operators":ops,"token_primitives":[{k:x[k] for k in ("token_id","token","kind","numeric_value","operator","codepoints")} for x in rows]}
+        arithmetic_operations=calculate_prompt_expressions(text,self.arithmetic_table)
+        return {"token_ids":ids,"token_count":len(ids),"distinct_character_count":len(seen),"grapheme_like_clusters":grapheme_like_clusters(text),"characters":chars,"numeric_literals":numbers,"operators":ops,"primitive_arithmetic_operations":arithmetic_operations,"token_primitives":[{k:x[k] for k in ("token_id","token","kind","numeric_value","operator","codepoints","grapheme_like_clusters")} for x in rows]}
     def embedding_vector(self,token_id,embedding):
         w=self.validate_embedding(embedding)
         if not 0<=int(token_id)<self.vocab_size:raise ValueError("token ID out of range")

@@ -128,8 +128,8 @@ class Dhir2BNeuroCore(nn.Module):
         # Optional external memory coordinator; not a trainable module and not part
         # of the pretrained checkpoint state_dict.
         self._memory_system = None
-        self._vocabulary_bank = None
-        self._primitive_arithmetic_table = None
+        from primitive_arithmetic import get_default_primitive_arithmetic_table
+        self._primitive_arithmetic_table = get_default_primitive_arithmetic_table()
         # This is a ready-to-infer imported model; no adapter/Expert training is required.
         for parameter in self.backbone.parameters():
             parameter.requires_grad_(False)
@@ -214,7 +214,9 @@ class Dhir2BNeuroCore(nn.Module):
         remains the only generation path.
         """
         memory_system = kwargs.pop("memory_system", self._memory_system)
-        vocabulary_bank = kwargs.pop("vocabulary_bank", self._vocabulary_bank)
+        legacy_vocabulary_bank = kwargs.pop("vocabulary_bank", None)
+        if legacy_vocabulary_bank is not None:
+            raise ValueError("approximate vocabulary-neighbour bank is retired; NeuroCore uses exact primitive tables")
         primitive_arithmetic_table = kwargs.pop("primitive_arithmetic_table", self._primitive_arithmetic_table)
         if kwargs.get("activation_controller") is not None:
             raise ValueError(
@@ -222,12 +224,15 @@ class Dhir2BNeuroCore(nn.Module):
             )
         knowledge_awareness = kwargs.get("knowledge_awareness")
         learning_loop = kwargs.get("learning_loop")
-        if memory_system is None and knowledge_awareness is None and learning_loop is None and vocabulary_bank is None and primitive_arithmetic_table is None:
+        if memory_system is None and knowledge_awareness is None and learning_loop is None and primitive_arithmetic_table is None:
             from adaptive_generation import generate_adaptive
             return generate_adaptive(self, tokenizer, prompt, **kwargs)
         from prompt_aware_inference import generate_prompt_aware
         return generate_prompt_aware(
-            self, tokenizer, prompt, memory_system=memory_system, vocabulary_bank=vocabulary_bank,\n            primitive_arithmetic_table=primitive_arithmetic_table, **kwargs
+            self, tokenizer, prompt,
+            memory_system=memory_system,
+            primitive_arithmetic_table=primitive_arithmetic_table,
+            **kwargs,
         )
 
     def train(self, mode: bool = True):

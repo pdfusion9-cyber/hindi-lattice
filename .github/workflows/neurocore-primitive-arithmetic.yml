@@ -1,20 +1,27 @@
-name: NeuroCore exact primitive arithmetic and Unicode table
+name: NeuroCore exact primitive vocabulary and arithmetic
 on:
   push:
     branches:
       - feat/neurocore-commercial-readiness-audit-20261218
     paths:
       - models/neurocore_edge/primitive_arithmetic.py
+      - models/neurocore_edge/primitive_vocabulary_table.py
+      - models/neurocore_edge/prompt_aware_inference.py
+      - models/neurocore_edge/dhir2b_neurocore.py
+      - models/neurocore_edge/full_weight_training.py
       - models/neurocore_edge/test_primitive_arithmetic.py
+      - models/neurocore_edge/test_primitive_pipeline.py
+      - models/neurocore_edge/test_primitive_vocabulary_table.py
       - models/neurocore_edge/precompute_primitive_arithmetic.py
+      - models/neurocore_edge/primitive_artifacts/**
       - .github/workflows/neurocore-primitive-arithmetic.yml
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  test-and-precompute:
+  exact-primitives:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,16 +29,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Unit tests
+      - name: Install CPU test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r models/neurocore_edge/requirements-cpu.txt safetensors
+      - name: Compile affected runtime and training modules
         working-directory: models/neurocore_edge
-        run: python -m unittest -v test_primitive_arithmetic.py
-      - name: Precompute reusable numeric primitives
+        run: |
+          python -m py_compile primitive_arithmetic.py primitive_vocabulary_table.py prompt_aware_inference.py dhir2b_neurocore.py full_weight_training.py
+      - name: Unit and pipeline regression tests
         working-directory: models/neurocore_edge
-        run: python -c "from primitive_arithmetic import write_numeric_primitive_payload; p=write_numeric_primitive_payload('primitive_artifact'); print('digit_pair_count=',p['pair_count'],'unary_digit_count=',len(p['digits']))"
-      - name: Upload generated table artifact
+        run: |
+          python -m unittest -v test_primitive_arithmetic.py test_primitive_pipeline.py test_primitive_vocabulary_table.py
+      - name: Rebuild numeric and Unicode primitive artifact
+        working-directory: models/neurocore_edge
+        run: |
+          python precompute_primitive_arithmetic.py --output-dir primitive_artifact
+          python -c "import json; a=json.load(open('primitive_artifact/numeric_primitives.json', encoding='utf-8')); b=json.load(open('primitive_artifacts/numeric_primitives.json', encoding='utf-8')); assert a == b; print('verified_digit_pairs=', a['pair_count'], 'characters=', len(json.load(open('primitive_artifact/character_primitives.json', encoding='utf-8'))))"
+      - name: Upload exact primitive artifact
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-exact-primitive-arithmetic
-          path: models/neurocore_edge/primitive_artifact/numeric_primitives.json
+          name: neurocore-exact-primitive-vocabulary-and-arithmetic
+          path: |
+            models/neurocore_edge/primitive_artifact/numeric_primitives.json
+            models/neurocore_edge/primitive_artifact/character_primitives.json
           if-no-files-found: error
           retention-days: 30
+          compression-level: 6

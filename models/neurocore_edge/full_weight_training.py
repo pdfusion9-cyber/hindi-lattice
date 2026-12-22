@@ -30,7 +30,10 @@ from neurocore_tokenizer import NeuroCoreTokenizer
 from primitive_arithmetic import ChatTokenizationCache
 
 # Process-local immutable token-ID cache; never caches trainable tensors.
-_TRAINING_CHAT_TOKEN_CACHE = ChatTokenizationCache(max_entries=4096)
+_TRAINING_CHAT_TOKEN_CACHE = ChatTokenizationCache(
+    max_entries=4096,
+    max_cached_token_ids=250_000,
+)
 
 BASE_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
 DATASET_ID = "openai_gsm8k_mit_full_weight_v1"
