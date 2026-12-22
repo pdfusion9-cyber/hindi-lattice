@@ -16,6 +16,7 @@ from adaptive_generation import generate_adaptive
 from disk_kv_cache import DiskKVCache, generate_with_disk_kv_cache
 from live_learning import LocalDocumentIndex, SnapshotRegistry
 from prompt_intelligence import PromptIntelligence
+from primitive_arithmetic import PrimitiveArithmeticTable, normalize_decimal_digits
 
 
 def _format_memory_context(memory_result: Mapping[str, Any], *, max_chars: int) -> str:
@@ -267,6 +268,7 @@ def generate_prompt_aware(
     live_document_index: LocalDocumentIndex | None = None,
     relational_intelligence: PromptIntelligence | None = None,
     vocabulary_bank: Any | None = None,
+    primitive_arithmetic_table: PrimitiveArithmeticTable | None = None,
     vocabulary_top_k: int = 8,
     snapshot_registry: SnapshotRegistry | None = None,
     memory_system: Any | None = None,
@@ -366,6 +368,17 @@ def generate_prompt_aware(
         pinned_identity = dict(cache_identity) if cache_identity is not None else None
 
     references = live_document_index.search(prompt, top_k=retrieval_top_k) if live_document_index else []
+    primitive_result = {"enabled": primitive_arithmetic_table is not None, "operations": [], "status": "NOT_CONFIGURED"}
+    if primitive_arithmetic_table is not None:
+        normalized_prompt = normalize_decimal_digits(prompt)
+        import re as _primitive_re
+        for match in _primitive_re.finditer(r"(?<![\w.])(\d{1,100})\s*([+\-−*×])\s*(\d{1,100})(?![\w.])", normalized_prompt):
+            left, operator, right = match.groups()
+            primitive_result["operations"].append({
+                "expression": match.group(0),
+                **primitive_arithmetic_table.calculate(left, operator, right),
+            })
+        primitive_result["status"] = "EXACT_DIGIT_LOOKUP_CALCULATED" if primitive_result["operations"] else "NO_SUPPORTED_INTEGER_EXPRESSION"
     vocabulary_result = {"enabled": False, "status": "NOT_CONFIGURED", "matches": []}
     vocabulary_context = ""
     if vocabulary_bank is not None:
@@ -448,7 +461,7 @@ def generate_prompt_aware(
         if memory_recall is not None else ""
     )
     context = "\n\n".join(
-        part for part in (vocabulary_context, document_context, memory_context, awareness_context) if part
+        part for part in (document_context, memory_context, awareness_context) if part
     )
     if len(context) > int(retrieval_context_max_chars):
         raise AssertionError("combined retrieval context exceeded its character budget")
@@ -642,6 +655,13 @@ def generate_prompt_aware(
         ) if closed_learning_cycle is not None else 0,
         "independent_validator_required": True if closed_learning_cycle is not None else None,
         "model_self_report_counts_as_evidence": False if closed_learning_cycle is not None else None,
+        "model_weights_modified": False,
+        "training_performed": False,
+    }
+
+    result["primitive_arithmetic"] = {
+        **primitive_result,
+        "deterministic_calculator_results": True,
         "model_weights_modified": False,
         "training_performed": False,
     }
