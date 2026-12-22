@@ -258,3 +258,109 @@ class PrimitiveArithmeticTable:
             "expression_cache_hits": self.cache_hits,
             "expression_cache_misses": self.cache_misses,
         }
+
+
+class ChatTokenizationCache:
+    """Bounded cache for immutable tokenizer IDs; never stores tensors or model states."""
+    def __init__(self, max_entries: int = 4096):
+        if max_entries < 1:
+            raise ValueError("max_entries must be positive")
+        self.max_entries = int(max_entries)
+        self._entries: OrderedDict[str, tuple[list[int], list[int]]] = OrderedDict()
+        self._tokenizer_identity_cache: dict[int, tuple[Any, str]] = {}
+        self.hits = 0
+        self.misses = 0
+
+    @staticmethod
+    def _flat_ids(value: Any) -> list[int]:
+        if isinstance(value, dict):
+            value = value.get("input_ids")
+        if hasattr(value, "detach") and hasattr(value, "tolist"):
+            value = value.detach().cpu().tolist()
+        if value and isinstance(value[0], (list, tuple)):
+            if len(value) != 1:
+                raise ValueError("chat tokenization cache supports one sequence")
+            value = value[0]
+        if value is None:
+            raise ValueError("chat template returned no input IDs")
+        return [int(item) for item in value]
+
+    def _identity(self, tokenizer: Any) -> str:
+        object_id = id(tokenizer)
+        cached = self._tokenizer_identity_cache.get(object_id)
+        if cached is not None and cached[0] is tokenizer:
+            return cached[1]
+        vocab = tokenizer.get_vocab()
+        pairs = sorted(
+            ((str(token), int(token_id)) for token, token_id in vocab.items()),
+            key=lambda item: (item[1], item[0]),
+        )
+        canonical = json.dumps(pairs, ensure_ascii=False, separators=(",", ":"))
+        template = getattr(tokenizer, "chat_template", None)
+        identity = hashlib.sha256(
+            (hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+             + hashlib.sha256(str(template).encode("utf-8")).hexdigest()).encode("ascii")
+        ).hexdigest()
+        self._tokenizer_identity_cache[object_id] = (tokenizer, identity)
+        if len(self._tokenizer_identity_cache) > 8:
+            self._tokenizer_identity_cache.pop(next(iter(self._tokenizer_identity_cache)))
+        return identity
+
+    def get_or_encode(
+        self, tokenizer: Any, prompt: str, response: str, *, max_sequence_length: int
+    ) -> tuple[list[int], list[int]]:
+        if not isinstance(prompt, str) or not isinstance(response, str):
+            raise TypeError("prompt and response must be strings")
+        identity = self._identity(tokenizer)
+        key_payload = {
+            "tokenizer_identity": identity,
+            "prompt": prompt,
+            "response": response,
+            "max_sequence_length": int(max_sequence_length),
+        }
+        key = hashlib.sha256(
+            json.dumps(key_payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+        cached = self._entries.get(key)
+        if cached is not None:
+            self.hits += 1
+            self._entries.move_to_end(key)
+            return list(cached[0]), list(cached[1])
+
+        if not getattr(tokenizer, "chat_template", None):
+            raise ValueError("chat tokenization cache requires the pinned chat template")
+        prefix = tokenizer.apply_chat_template(
+            [{"role": "user", "content": prompt}],
+            tokenize=True,
+            add_generation_prompt=True,
+        )
+        full = tokenizer.apply_chat_template(
+            [
+                {"role": "user", "content": prompt},
+                {"role": "assistant", "content": response},
+            ],
+            tokenize=True,
+            add_generation_prompt=False,
+        )
+        prefix_ids = self._flat_ids(prefix)
+        input_ids = self._flat_ids(full)
+        if not prefix_ids or len(input_ids) <= len(prefix_ids):
+            raise ValueError("chat template returned an empty prefix/completion")
+        if input_ids[:len(prefix_ids)] != prefix_ids:
+            raise ValueError("chat template prefix is not stable")
+        self.misses += 1
+        self._entries[key] = (list(prefix_ids), list(input_ids))
+        self._entries.move_to_end(key)
+        while len(self._entries) > self.max_entries:
+            self._entries.popitem(last=False)
+        return prefix_ids, input_ids
+
+    def stats(self) -> dict[str, int]:
+        return {
+            "entries": len(self._entries),
+            "hits": self.hits,
+            "misses": self.misses,
+            "max_entries": self.max_entries,
+            "stores_model_activations": 0,
+            "stores_embedding_tensors": 0,
+        }
