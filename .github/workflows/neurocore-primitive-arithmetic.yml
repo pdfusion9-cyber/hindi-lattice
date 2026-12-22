@@ -1,0 +1,37 @@
+name: NeuroCore exact primitive arithmetic and Unicode table
+on:
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - models/neurocore_edge/primitive_arithmetic.py
+      - models/neurocore_edge/test_primitive_arithmetic.py
+      - models/neurocore_edge/precompute_primitive_arithmetic.py
+      - .github/workflows/neurocore-primitive-arithmetic.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-and-precompute:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Unit tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_primitive_arithmetic.py
+      - name: Precompute reusable numeric primitives
+        working-directory: models/neurocore_edge
+        run: python -c "from primitive_arithmetic import write_numeric_primitive_payload; p=write_numeric_primitive_payload('primitive_artifact'); print('digit_pair_count=',p['pair_count'],'unary_digit_count=',len(p['digits']))"
+      - name: Upload generated table artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-exact-primitive-arithmetic
+          path: models/neurocore_edge/primitive_artifact/numeric_primitives.json
+          if-no-files-found: error
+          retention-days: 30
