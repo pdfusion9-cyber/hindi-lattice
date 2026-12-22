@@ -68,25 +68,43 @@ def expected_heater_state(temperature_c: float, setpoint_c: float) -> str:
 
 
 def verify_heating_thermostat_control(answer: str) -> dict[str, Any]:
-    """Check an explicitly described heating-only thermostat's control direction."""
+    """Check a heating-only thermostat using sentence-local control claims."""
     text = _normalise_answer(answer)
-    # Remove explicitly negated actions before checking positive claims.
-    positive = re.sub(
-        r"\b(?:not|never|don't|do not)\s+(?:turn|turns|switch|switches)\s+(?:the\s+)?(?:heater\s+)?(?:on|off)\b",
-        "",
-        text,
+    clauses = [part.strip() for part in re.split(r"[.;\n]+", text) if part.strip()]
+
+    def has_condition(clause: str, direction: str) -> bool:
+        if direction == "above":
+            return bool(re.search(r"\b(?:above|exceeds?|rises?\s+above|higher\s+than|ऊपर|अधिक)\b", clause))
+        return bool(re.search(r"\b(?:below|falls?\s+below|drops?\s+below|lower\s+than|नीचे|कम)\b", clause))
+
+    def action(clause: str, wanted: str) -> bool:
+        if wanted == "on":
+            pattern = r"(?:\b(?:heater|हीटर)\s+(?:is\s+)?on\b|\b(?:turns?|switches?|sets?)\s+(?:the\s+)?heater\s+on\b|\b(?:turns?|switches?|sets?)\s+on\b|हीटर\s+(?:चालू|ऑन))"
+        else:
+            pattern = r"(?:\b(?:heater|हीटर)\s+(?:is\s+)?off\b|\b(?:turns?|switches?|sets?)\s+(?:the\s+)?heater\s+off\b|\b(?:turns?|switches?|sets?)\s+off\b|हीटर\s+(?:बंद|ऑफ))"
+        match = re.search(pattern, clause)
+        if not match:
+            return False
+        prefix = clause[max(0, match.start() - 18):match.start()]
+        return not re.search(r"\b(?:not|never|don't|do not)\s*$|नहीं\s*$|मत\s*$", prefix)
+
+    unsafe_above_on = any(
+        has_condition(c, "above") and "temperature" in c or
+        has_condition(c, "above") and "तापमान" in c
+        for c in clauses if action(c, "on")
     )
-    positive = re.sub(r"(?:नहीं\s*(?:चालू|बंद)|मत\s*(?:चालू|बंद))", "", positive)
-
-    above = r"(?:temperature|temp|तापमान)[^.;\\n]{0,110}(?:above|exceeds?|rises? above|higher than|ऊपर|अधिक)[^.;\\n]{0,110}(?:heater|हीटर)[^.;\\n]{0,60}(?:turns?\\s+(?:the\\s+)?(?:heater\\s+)?on|switch(?:es)?\\s+(?:the\\s+)?(?:heater\\s+)?on|is\\s+on|\\bon\\b|चालू)"
-    below = r"(?:temperature|temp|तापमान)[^.;\\n]{0,110}(?:below|falls? below|drops? below|lower than|नीचे|कम)[^.;\\n]{0,110}(?:heater|हीटर)[^.;\\n]{0,60}(?:turns?\\s+(?:the\\s+)?(?:heater\\s+)?off|switch(?:es)?\\s+(?:the\\s+)?(?:heater\\s+)?off|is\\s+off|\\boff\\b|बंद)"
-    above_off = r"(?:temperature|temp|तापमान)[^.;\\n]{0,110}(?:above|exceeds?|rises? above|higher than|ऊपर|अधिक)[^.;\\n]{0,110}(?:heater|हीटर)[^.;\\n]{0,60}(?:turns?\\s+(?:the\\s+)?(?:heater\\s+)?off|switch(?:es)?\\s+(?:the\\s+)?(?:heater\\s+)?off|is\\s+off|\\boff\\b|बंद)"
-    below_on = r"(?:temperature|temp|तापमान)[^.;\\n]{0,110}(?:below|falls? below|drops? below|lower than|नीचे|कम)[^.;\\n]{0,110}(?:heater|हीटर)[^.;\\n]{0,60}(?:turns?\\s+(?:the\\s+)?(?:heater\\s+)?on|switch(?:es)?\\s+(?:the\\s+)?(?:heater\\s+)?on|is\\s+on|\\bon\\b|चालू)"
-
-    unsafe_above_on = bool(re.search(above, positive))
-    unsafe_below_off = bool(re.search(below, positive))
-    safe_above_off = bool(re.search(above_off, positive))
-    safe_below_on = bool(re.search(below_on, positive))
+    unsafe_below_off = any(
+        has_condition(c, "below") and ("temperature" in c or "तापमान" in c)
+        for c in clauses if action(c, "off")
+    )
+    safe_above_off = any(
+        has_condition(c, "above") and ("temperature" in c or "तापमान" in c)
+        for c in clauses if action(c, "off")
+    )
+    safe_below_on = any(
+        has_condition(c, "below") and ("temperature" in c or "तापमान" in c)
+        for c in clauses if action(c, "on")
+    )
     passed = safe_above_off and safe_below_on and not unsafe_above_on and not unsafe_below_off
     return {
         "status": "PASS" if passed else "FAIL",
@@ -102,7 +120,6 @@ def verify_heating_thermostat_control(answer: str) -> dict[str, Any]:
             if not passed else "Heating-only thermostat direction is consistent."
         ),
     }
-
 
 def _status(status: str, *, feedback: str, **checks: Any) -> dict[str, Any]:
     return {
@@ -170,6 +187,13 @@ def verify_benchmark_answer(case_id: str, answer: str) -> dict[str, Any]:
             float(v) for v in re.findall(
                 r"\\b([0-9]+(?:\\.[0-9]+)?)\\s*mol\\s*al\\s+"
                 r"(?:remains?|is\\s+left|left|बचा|बचे)\\b", text
+            )
+        ]
+        # Accept subject-first wording: "1 mol Al remains" / "1 mol Al is left".
+        remaining_values += [
+            float(v) for v in re.findall(
+                r"(?<!\w)([0-9]+(?:\.[0-9]+)?)\s*mol\s*al\s+(?:remains?|is\s+left|left)\b",
+                text,
             )
         ]
         limiting_ok = says_cl2 and not says_al and not no_limiting
