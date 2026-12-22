@@ -60,7 +60,7 @@ class PromotionGateTests(unittest.TestCase):
 
     def test_prompt_or_budget_mismatch_rejected(self):
         base,pilot,teacher=make_reports()
-        pilot["budget_by_id"]["a"]=2048
+        pilot["budget_by_id"] = {**pilot["budget_by_id"], "a":2048}
         with self.assertRaisesRegex(ValueError,"pairing mismatch"):
             assess_promotion(base,pilot,teacher)
 
