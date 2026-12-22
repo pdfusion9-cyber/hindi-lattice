@@ -200,6 +200,33 @@ class DirectNoExpertsTests(unittest.TestCase):
         self.assertEqual(called.call_args.kwargs["memory_system"].tenant_id, "tenant-b")
         self.assertIsNone(model._memory_system)
 
+    def test_generate_response_routes_knowledge_awareness_without_episodic_memory(self):
+        class AwarenessStub:
+            def analyze_learning_need(self, *args, **kwargs):
+                return {
+                    "reference_status": "NO_PRIOR_REFERENCE_NEW_MATERIAL_TO_LEARN",
+                    "reference_matches": [],
+                    "known_concepts_to_build_on": [],
+                    "concepts_to_learn_or_revisit": [],
+                    "unseen_word_units": [],
+                }
+
+        model = self.make()
+        awareness = AwarenessStub()
+        with patch(
+            "prompt_aware_inference.generate_prompt_aware",
+            return_value={"status": "KNOWLEDGE_AWARENESS_NATIVE_PATH"},
+        ) as called:
+            result = model.generate_response(
+                object(), "नया विषय समझाइए",
+                knowledge_awareness=awareness,
+                knowledge_concepts=["नया विषय"],
+                task="science_reasoning",
+            )
+        self.assertEqual(result["status"], "KNOWLEDGE_AWARENESS_NATIVE_PATH")
+        self.assertIs(called.call_args.kwargs["knowledge_awareness"], awareness)
+        self.assertIsNone(called.call_args.kwargs["memory_system"])
+
     def test_native_dhir_response_rejects_lora_adapter_controller(self):
         class AdaptiveTok:
             def encode_with_metadata(self, prompt, **kwargs):

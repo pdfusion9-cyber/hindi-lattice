@@ -197,7 +197,8 @@ class Dhir2BNeuroCore(nn.Module):
             raise ValueError(
                 "native Dhīr NeuroCore forbids LoRA/adapter activation; use the direct base backbone"
             )
-        if memory_system is None:
+        knowledge_awareness = kwargs.get("knowledge_awareness")
+        if memory_system is None and knowledge_awareness is None:
             from adaptive_generation import generate_adaptive
             return generate_adaptive(self, tokenizer, prompt, **kwargs)
         from prompt_aware_inference import generate_prompt_aware
