@@ -1,0 +1,82 @@
+name: NeuroCore Base vs Pilot fail-closed promotion gate
+
+'on':
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/neurocore_promotion_gate.py"
+      - "models/neurocore_edge/test_neurocore_promotion_gate.py"
+      - ".github/workflows/neurocore_promotion_gate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-promotion-gate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  promotion-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile and unit-test fail-closed promotion gate
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile neurocore_promotion_gate.py test_neurocore_promotion_gate.py
+          python -m unittest -v test_neurocore_promotion_gate.py
+      - name: Download saved paired generation traces from Run #8
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-base-vs-pilot-decoding-strategies
+          run-id: 50739765681
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifacts/generation
+      - name: Download full-answer teacher-forced report
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-teacher-forced-sequence-logit-report
+          run-id: 51001570584
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifacts/teacher-forced
+      - name: Extract source JSON reports
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile
+          for root in (Path("artifacts/generation"), Path("artifacts/teacher-forced")):
+              for archive in root.rglob("*.zip"):
+                  with zipfile.ZipFile(archive) as z:
+                      z.extractall(root / "extracted")
+          assert list(Path("artifacts/generation").rglob("base_strategies.json"))
+          assert list(Path("artifacts/generation").rglob("pilot_strategies.json"))
+          assert list(Path("artifacts/teacher-forced").rglob("*.json"))
+          PY
+      - name: Assess Pilot promotion eligibility against Base
+        run: |
+          BASE="$(find artifacts/generation -name base_strategies.json -print -quit)"
+          PILOT="$(find artifacts/generation -name pilot_strategies.json -print -quit)"
+          TF="$(find artifacts/teacher-forced -name '*.json' -print -quit)"
+          python models/neurocore_edge/neurocore_promotion_gate.py \
+            --base "$BASE" --pilot "$PILOT" --teacher-forced "$TF" \
+            --output artifacts/neurocore-promotion-gate-report.json
+      - name: Upload promotion decision
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-promotion-gate-report
+          path: artifacts/neurocore-promotion-gate-report.json
+          if-no-files-found: warn
+          retention-days: 30
