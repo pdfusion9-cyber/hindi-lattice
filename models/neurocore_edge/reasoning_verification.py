@@ -88,23 +88,49 @@ def verify_heating_thermostat_control(answer: str) -> dict[str, Any]:
         prefix = clause[max(0, match.start() - 18):match.start()]
         return not re.search(r"\b(?:not|never|don't|do not)\s*$|नहीं\s*$|मत\s*$", prefix)
 
+    has_temp = lambda clause: "temperature" in clause or "तापमान" in clause
     unsafe_above_on = any(
-        has_condition(c, "above") and "temperature" in c or
-        has_condition(c, "above") and "तापमान" in c
+        has_temp(c) and has_condition(c, "above")
         for c in clauses if action(c, "on")
     )
     unsafe_below_off = any(
-        has_condition(c, "below") and ("temperature" in c or "तापमान" in c)
+        has_temp(c) and has_condition(c, "below")
         for c in clauses if action(c, "off")
     )
     safe_above_off = any(
-        has_condition(c, "above") and ("temperature" in c or "तापमान" in c)
+        has_temp(c) and has_condition(c, "above")
         for c in clauses if action(c, "off")
     )
     safe_below_on = any(
-        has_condition(c, "below") and ("temperature" in c or "तापमान" in c)
+        has_temp(c) and has_condition(c, "below")
         for c in clauses if action(c, "on")
     )
+
+    # Resolve coordinated ellipsis such as "heater off above setpoint and on below it".
+    for clause in clauses:
+        if not has_temp(clause):
+            continue
+        if (
+            has_condition(clause, "above") and action(clause, "off")
+            and re.search(r"\\band\\s+on\\s+below\\b", clause)
+        ):
+            safe_below_on = True
+        if (
+            has_condition(clause, "below") and action(clause, "on")
+            and re.search(r"\\band\\s+off\\s+above\\b", clause)
+        ):
+            safe_above_off = True
+        if (
+            has_condition(clause, "above") and action(clause, "on")
+            and re.search(r"\\band\\s+off\\s+below\\b", clause)
+        ):
+            unsafe_below_off = True
+        if (
+            has_condition(clause, "below") and action(clause, "off")
+            and re.search(r"\\band\\s+on\\s+above\\b", clause)
+        ):
+            unsafe_above_on = True
+
     passed = safe_above_off and safe_below_on and not unsafe_above_on and not unsafe_below_off
     return {
         "status": "PASS" if passed else "FAIL",
@@ -150,7 +176,7 @@ def verify_benchmark_answer(case_id: str, answer: str) -> dict[str, Any]:
     text = _normalise_answer(answer)
     if case_id == "R02":
         no_limiting = bool(re.search(
-            r"(?:neither|no)\s+(?:reactant\s+)?(?:is\s+)?the?\s*limiting\s+reagent|"
+            r"(?:neither|no)\s+(?:reactant\s+)?(?:is\s+)?(?:the\s+)?limiting(?:\s+reagent)?|"
             r"no limiting reagent|कोई\s+(?:भी\s+)?सीमित?\s*अभिकर्मक\s+नहीं",
             text,
         ))
