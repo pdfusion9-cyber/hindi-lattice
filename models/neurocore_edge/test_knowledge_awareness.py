@@ -41,8 +41,12 @@ class KnowledgeAwarenessTests(unittest.TestCase):
             evidence_source_id="exam-paper", observed_at=1800000000,
         )
         self.assertEqual(state["status"], "needs_relearning")
-        self.assertTrue(state["due_for_review"])
+        self.assertFalse(state["due_for_review"])
         self.assertGreater(state["next_review_at"], 1800000000)
+        due = self.engine.knowledge_state(
+            "fractions", now=1800000000 + 86401,
+        )
+        self.assertTrue(due["due_for_review"])
 
     def test_assessment_requires_provenance(self):
         with self.assertRaises(ValueError):

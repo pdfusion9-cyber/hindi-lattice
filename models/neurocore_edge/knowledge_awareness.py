@@ -269,6 +269,8 @@ class KnowledgeAwarenessEngine:
         with self._lock, self._connect() as db:
             key, row = self._ensure_concept(db, tenant, label)
             exposures, attempts = int(row["exposures"]), int(row["attempts"])
+            if outcome == "unassessed":
+                exposures += 1
             correct, partial, incorrect = int(row["correct"]), int(row["partial"]), int(row["incorrect"])
             mastery = float(row["mastery"])
             due_at = row["due_at"]
@@ -286,9 +288,9 @@ class KnowledgeAwarenessEngine:
                     interval_days = min(30, 2 ** min(correct, 5))
                 due_at = now + interval_days * 86400
             db.execute(
-                """UPDATE concepts SET attempts=?,correct=?,partial=?,incorrect=?,
+                """UPDATE concepts SET exposures=?,attempts=?,correct=?,partial=?,incorrect=?,
                    mastery=?,last_at=?,due_at=? WHERE tenant=? AND key=?""",
-                (attempts, correct, partial, incorrect, mastery,
+                (exposures, attempts, correct, partial, incorrect, mastery,
                  now if outcome != "unassessed" else row["last_at"], due_at, tenant, key),
             )
             db.execute(
@@ -356,6 +358,7 @@ class KnowledgeAwarenessEngine:
     def analyze_learning_need(
         self, material: str, *, concepts: Iterable[str] = (),
         top_k: int = 5, tenant_id: str | None = None,
+        mark_exposure: bool = True,
     ) -> dict[str, Any]:
         tenant = self._tenant(tenant_id)
         refs = self.search_references(material, top_k=top_k, tenant_id=tenant)
@@ -363,7 +366,7 @@ class KnowledgeAwarenessEngine:
         for concept in concepts:
             state = self.knowledge_state(str(concept), tenant_id=tenant)
             states.append(state)
-            if state["status"] in {"unknown_not_yet_assessed", "exposed_not_assessed"}:
+            if mark_exposure and state["status"] in {"unknown_not_yet_assessed", "exposed_not_assessed"}:
                 # Exposure is tracked separately and never increments assessed mastery.
                 with self._lock, self._connect() as db:
                     key, _ = self._ensure_concept(db, tenant, str(concept))
@@ -411,7 +414,9 @@ class KnowledgeAwarenessEngine:
             content, source_id=source_id, source_label=source_label,
             persistence_consent=persistence_consent, tenant_id=tenant_id,
         )
-        after = self.analyze_learning_need(content, concepts=concepts, tenant_id=tenant_id)
+        after = self.analyze_learning_need(
+            content, concepts=concepts, tenant_id=tenant_id, mark_exposure=False
+        )
         return {
             "status": "NEW_MATERIAL_STORED_AS_RETRIEVABLE_REFERENCE",
             "before_learning": before,
