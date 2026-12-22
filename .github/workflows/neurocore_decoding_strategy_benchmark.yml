@@ -1,5 +1,5 @@
 name: NeuroCore paired decoding strategy benchmark (read-only)
-run-name: Base vs Pilot · 4 decoding strategies · 16 paired prompts
+run-name: Base vs Pilot · 8 decoding strategies · 16 paired prompts
 
 on:
   push:

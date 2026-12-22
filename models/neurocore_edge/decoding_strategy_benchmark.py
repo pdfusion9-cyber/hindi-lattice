@@ -117,6 +117,16 @@ def main() -> None:
                     generation_args["top_p"] = config["top_p"]
                     generation_args["top_k"] = 0
 
+                no_repeat_ngram_size = config.get("no_repeat_ngram_size")
+                if no_repeat_ngram_size is not None:
+                    if (
+                        isinstance(no_repeat_ngram_size, bool)
+                        or not isinstance(no_repeat_ngram_size, int)
+                        or no_repeat_ngram_size < 2
+                    ):
+                        raise ValueError("no_repeat_ngram_size must be an integer >= 2")
+                    generation_args["no_repeat_ngram_size"] = no_repeat_ngram_size
+
                 # Same per-prompt seed is replayed for Base and Pilot.
                 with torch.random.fork_rng(devices=[]):
                     torch.manual_seed(seed)
