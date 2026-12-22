@@ -68,6 +68,8 @@ def _units(text: str) -> dict[str, set[str]]:
     for group in groups:
         for n in (2, 3, 4, 5):
             phrases.update(" ".join(group[i:i+n]) for i in range(max(0, len(group)-n+1)))
+    # Preserve whole normalized sentence phrases as phrase-level reference keys too.
+    phrases.update(sentences)
     return {
         "sentence": set(sentences),
         "phrase": phrases,
