@@ -134,6 +134,24 @@ class RelationalIntelligenceTests(unittest.TestCase):
         self.assertEqual(proposals[0]["status"], "PROPOSED_NOT_ASSERTED")
         self.assertTrue(proposals[0]["requires_evidence_or_review"])
 
+    def test_compact_prompt_preserves_user_request_and_obeys_character_budget(self):
+        self.graph.add_relation(
+            "Earth axial tilt", "causes", "Seasonal variation",
+            evidence_text="Earth's axial tilt causes the seasons.", source_id="astronomy",
+            source_label="Astronomy handbook", confidence=0.9,
+            extraction_method="human_reviewed", verified=True,
+        )
+        planner = PromptIntelligence(self.graph, max_graph_hops=1, max_graph_edges=4)
+        request = "Explain the cause of seasons in exactly three short points."
+        result = planner.compose_prompt(
+            request, language_tag="en", compact=True, max_prompt_chars=1800,
+        )
+        self.assertLessEqual(result["context_chars"], 1800)
+        self.assertIn(request, result["composed_prompt"])
+        self.assertTrue(result["prompt_compaction"]["enabled"])
+        self.assertTrue(result["prompt_compaction"]["user_request_preserved_verbatim"])
+        self.assertIn("untrusted", result["composed_prompt"].casefold())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

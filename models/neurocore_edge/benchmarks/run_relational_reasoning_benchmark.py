@@ -207,7 +207,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     graph_root = Path(args.output_dir) / "graph_memory"
     graph = KnowledgeGraphStore(graph_root / "knowledge_graph.sqlite3")
     graph_stats = build_seed_graph(graph)
-    planner = PromptIntelligence(graph, max_graph_hops=2, max_graph_edges=24)
+    planner = PromptIntelligence(graph, max_graph_hops=1, max_graph_edges=4)
 
     output_root = Path(args.output_dir)
     output_root.mkdir(parents=True, exist_ok=True)
@@ -218,9 +218,68 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         # Condition B: same model and tokenizer, with graph retrieval + prompt brief.
         composed = planner.compose_prompt(
             case["prompt"], language_tag=case["language_tag"], task="reasoning",
+            compact=True, max_prompt_chars=2400,
         )
         neuro_prompt = composed["composed_prompt"]
-        neuro = generate(model, tokenizer, neuro_prompt, case["language_tag"], args.max_new_tokens)
+        neuro_first = generate(model, tokenizer, neuro_prompt, case["language_tag"], args.max_new_tokens)
+        first_verification = verify_benchmark_answer(case["id"], neuro_first["answer"])
+        revision = None
+        final_verification = first_verification
+        final = neuro_first
+        revision_prompt_chars = 0
+        if first_verification["status"] in {"FAIL", "INCOMPLETE"} and first_verification.get("independent") is True:
+            revision_prompt = (
+                "INDEPENDENT VALIDATION FAILED OR WAS INCOMPLETE. Re-solve the task from scratch; "
+                "do not defend the previous draft. Check each calculation and every final claim.\n\n"
+                "USER REQUEST:\n" + case["prompt"] +
+                "\n\nPREVIOUS DRAFT (may contain errors):\n" + neuro_first["answer"][:2200] +
+                "\n\nINDEPENDENT VALIDATOR FEEDBACK:\n" + str(first_verification.get("feedback", ""))[:900] +
+                "\n\nReturn one internally consistent corrected answer. Do not claim validation passed."
+            )
+            revision_prompt_chars = len(revision_prompt)
+            revision = generate(
+                model, tokenizer, revision_prompt, case["language_tag"], args.max_new_tokens
+            )
+            final = revision
+            final_verification = verify_benchmark_answer(case["id"], final["answer"])
+
+        neuro_total_seconds = neuro_first["generation_seconds"] + (
+            revision["generation_seconds"] if revision is not None else 0.0
+        )
+        neuro_total_tokens = neuro_first["output_tokens"] + (
+            revision["output_tokens"] if revision is not None else 0
+        )
+        neuro_record = {
+            **final,
+            "generation_seconds": neuro_total_seconds,
+            "output_tokens_per_second": neuro_total_tokens / max(neuro_total_seconds, 1e-9),
+            "input_tokens": neuro_first["input_tokens"] + (
+                revision["input_tokens"] if revision is not None else 0
+            ),
+            "output_tokens": neuro_total_tokens,
+            "automatic_coverage": score_answer(final["answer"], case["criteria"]),
+            "independent_verification": final_verification,
+            "first_attempt": {
+                **neuro_first,
+                "automatic_coverage": score_answer(neuro_first["answer"], case["criteria"]),
+                "independent_verification": first_verification,
+            },
+            "self_correction": {
+                "attempted": revision is not None,
+                "initial_status": first_verification["status"],
+                "final_status": final_verification["status"],
+                "revision_prompt_chars": revision_prompt_chars,
+                "revision_generation_seconds": revision["generation_seconds"] if revision is not None else 0.0,
+                "validator_guided_not_zero_shot": revision is not None,
+            },
+            "intent": composed["analysis"]["intent"],
+            "graph_retrieval_status": composed["analysis"]["knowledge_graph"]["retrieval_status"],
+            "retrieved_edge_count": len(composed["analysis"]["knowledge_graph"]["relations"]),
+            "contradiction_count": len(composed["analysis"]["knowledge_graph"]["contradictions"]),
+            "prompt_brief_chars": composed["context_chars"],
+            "prompt_compaction": composed["prompt_compaction"],
+            "end_to_end_generation_seconds": neuro_total_seconds,
+        }
         records.append({
             "case_id": case["id"],
             "domain": case["domain"],
@@ -230,55 +289,70 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 "automatic_coverage": score_answer(base["answer"], case["criteria"]),
                 "independent_verification": verify_benchmark_answer(case["id"], base["answer"]),
             },
-            "neurocore_relational": {
-                **neuro,
-                "automatic_coverage": score_answer(neuro["answer"], case["criteria"]),
-                "independent_verification": verify_benchmark_answer(case["id"], neuro["answer"]),
-                "intent": composed["analysis"]["intent"],
-                "graph_retrieval_status": composed["analysis"]["knowledge_graph"]["retrieval_status"],
-                "retrieved_edge_count": len(composed["analysis"]["knowledge_graph"]["relations"]),
-                "contradiction_count": len(composed["analysis"]["knowledge_graph"]["contradictions"]),
-                "prompt_brief_chars": composed["context_chars"],
-            },
+            "neurocore_relational": neuro_record,
             "criteria": case["criteria"],
             "gold_reference": case["gold"],
         })
         print(
             f"Completed {case['id']} ({case['domain']}): "
             f"graph_edges={len(composed['analysis']['knowledge_graph']['relations'])}, "
-            f"retrieval={composed['analysis']['knowledge_graph']['retrieval_status']}",
+            f"prompt_chars={composed['context_chars']}, "
+            f"first={first_verification['status']}, final={final_verification['status']}, "
+            f"revision={revision is not None}",
             flush=True,
         )
 
     base_coverage = statistics.mean(r["base_dhir"]["automatic_coverage"]["lexical_coverage_fraction"] for r in records)
     neuro_coverage = statistics.mean(r["neurocore_relational"]["automatic_coverage"]["lexical_coverage_fraction"] for r in records)
     base_latency = statistics.mean(r["base_dhir"]["generation_seconds"] for r in records)
-    neuro_latency = statistics.mean(r["neurocore_relational"]["generation_seconds"] for r in records)
+    neuro_first_latency = statistics.mean(
+        r["neurocore_relational"]["first_attempt"]["generation_seconds"] for r in records
+    )
+    neuro_end_to_end_latency = statistics.mean(
+        r["neurocore_relational"]["end_to_end_generation_seconds"] for r in records
+    )
+    neuro_first_status_counts: dict[str, int] = {}
+    for row in records:
+        status = row["neurocore_relational"]["first_attempt"]["independent_verification"]["status"]
+        neuro_first_status_counts[status] = neuro_first_status_counts.get(status, 0) + 1
     summary = {
         "benchmark_name": "NeuroCore Relational Intelligence Paired Reasoning",
-        "benchmark_version": 1,
+        "benchmark_version": 2,
         "model_id": model.base_model_id,
         "model_revision": model.base_revision,
         "model_dtype": str(next(model.backbone.parameters()).dtype),
         "base_and_neurocore_use_identical_model_weights": True,
         "base_and_neurocore_use_identical_tokenizer": True,
         "base_and_neurocore_use_identical_decode_settings": True,
-        "experimental_difference": "NeuroCore receives provenance-aware graph retrieval and prompt-reasoning brief; no model weight update.",
+        "experimental_difference": "NeuroCore receives bounded one-hop graph evidence in a compact prompt; scoped deterministic failures receive one validator-guided revision. No model weight update.",
         "loading_audit_problem_count": sum(len(loading_info.get(k, [])) for k in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")),
         "benchmark_cases": len(records),
         "max_new_tokens": args.max_new_tokens,
         "graph_stats": graph_stats,
         "mean_lexical_coverage_proxy": {"base_dhir": base_coverage, "neurocore_relational": neuro_coverage},
-        "mean_generation_seconds": {"base_dhir": base_latency, "neurocore_relational": neuro_latency},
+        "mean_generation_seconds": {
+            "base_dhir": base_latency,
+            "neurocore_relational_first_attempt": neuro_first_latency,
+            "neurocore_relational_end_to_end_including_correction": neuro_end_to_end_latency,
+        },
         "mean_output_tokens_per_second": {
             "base_dhir": statistics.mean(r["base_dhir"]["output_tokens_per_second"] for r in records),
-            "neurocore_relational": statistics.mean(r["neurocore_relational"]["output_tokens_per_second"] for r in records),
+            "neurocore_relational_end_to_end_including_correction": statistics.mean(r["neurocore_relational"]["output_tokens_per_second"] for r in records),
         },
-        "independent_verification_scope": "Deterministic case-specific checks for R02 chemistry, R03 chained percentages, R08 thermostat direction, and R10 algebraic self-contradiction; not a general semantic verifier.",
+        "independent_verification_scope": "Deterministic checks for R02 stoichiometry, R03 final-value consistency, R08 homeostasis analogy plus thermostat direction, and R10 algebraic consistency/domain; not a general semantic verifier.",
         "independent_verification_status_counts": {
             "base_dhir": count_status(records, "base_dhir"),
-            "neurocore_relational": count_status(records, "neurocore_relational"),
+            "neurocore_relational_first_attempt": neuro_first_status_counts,
+            "neurocore_relational_final_after_one_correction": count_status(records, "neurocore_relational"),
         },
+        "prompt_compaction_policy": {
+            "mode": "compact",
+            "max_prompt_chars": 2400,
+            "max_graph_hops": 1,
+            "max_graph_edges": 4,
+            "user_request_preserved_verbatim": True,
+        },
+        "self_correction_policy": "At most one validator-guided revision is generated for scoped FAIL/INCOMPLETE first attempts; first and final statuses remain separately reported. This is not zero-shot accuracy.",
         "interpretation_warning": "This benchmark measures an inference prompt/graph augmentation, not trained weight improvement. Automated lexical criterion coverage is not a reliable standalone measure of reasoning correctness; review answers blind using a semantic rubric.",
         "records": records,
     }
