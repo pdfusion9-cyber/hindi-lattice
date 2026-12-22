@@ -1,20 +1,48 @@
-name: NeuroCore read-only drift and logit audit
+name: NeuroCore read-only weight drift and paired logit audit
 
 'on':
   push:
     branches:
       - feat/neurocore-commercial-readiness-audit-20261218
     paths:
+      - "models/neurocore_edge/audit_weight_drift.py"
+      - "models/neurocore_edge/test_audit_weight_drift.py"
+      - "models/neurocore_edge/paired_logit_distribution_audit.py"
+      - "models/neurocore_edge/test_paired_logit_distribution_audit.py"
       - ".github/workflows/neurocore_read_only_drift_logit_audit.yml"
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    name: Validate audit scripts and metric tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - name: Confirm audit workflow job can be created
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU-only audit test dependencies
         run: |
-          echo "NeuroCore audit workflow job created successfully"
-          python --version
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "transformers==4.57.3" "safetensors==0.5.3" "accelerate>=0.26" "sentencepiece"
+      - name: Compile audit scripts
+        run: |
+          python -m py_compile models/neurocore_edge/audit_weight_drift.py models/neurocore_edge/test_audit_weight_drift.py models/neurocore_edge/paired_logit_distribution_audit.py models/neurocore_edge/test_paired_logit_distribution_audit.py
+      - name: Run weight-drift unit tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_audit_weight_drift.py
+      - name: Run paired-logit metric unit tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_paired_logit_distribution_audit.py
