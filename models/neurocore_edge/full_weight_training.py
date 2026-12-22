@@ -27,6 +27,10 @@ from dhir2b_neurocore import (
     config_facts,
 )
 from neurocore_tokenizer import NeuroCoreTokenizer
+from primitive_arithmetic import ChatTokenizationCache
+
+# Process-local immutable token-ID cache; never caches trainable tensors.
+_TRAINING_CHAT_TOKEN_CACHE = ChatTokenizationCache(max_entries=4096)
 
 BASE_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
 DATASET_ID = "openai_gsm8k_mit_full_weight_v1"
@@ -264,23 +268,11 @@ def encode_prompt_response(
     raw = getattr(tokenizer, "_tokenizer", None)
     if raw is None or not getattr(raw, "chat_template", None):
         raise ValueError("full-weight SFT requires the pinned Dhīr chat template")
-    prefix = raw.apply_chat_template(
-        [{"role": "user", "content": prompt}],
-        tokenize=True,
-        add_generation_prompt=True,
-        return_tensors="pt",
+    prefix_ids_list, input_ids_list = _TRAINING_CHAT_TOKEN_CACHE.get_or_encode(
+        raw, prompt, response, max_sequence_length=max_sequence_length,
     )
-    full = raw.apply_chat_template(
-        [
-            {"role": "user", "content": prompt},
-            {"role": "assistant", "content": response},
-        ],
-        tokenize=True,
-        add_generation_prompt=False,
-        return_tensors="pt",
-    )
-    prefix_ids = _as_input_ids(prefix)
-    input_ids = _as_input_ids(full)
+    prefix_ids = torch.tensor([prefix_ids_list], dtype=torch.long)
+    input_ids = torch.tensor([input_ids_list], dtype=torch.long)
     prefix_length = int(prefix_ids.shape[1])
     if input_ids.shape[1] > max_sequence_length:
         raise SequenceLengthError(int(input_ids.shape[1]), max_sequence_length)
