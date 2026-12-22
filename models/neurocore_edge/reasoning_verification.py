@@ -112,22 +112,22 @@ def verify_heating_thermostat_control(answer: str) -> dict[str, Any]:
             continue
         if (
             has_condition(clause, "above") and action(clause, "off")
-            and re.search(r"\\band\\s+on\\s+below\\b", clause)
+            and re.search(r"\band\s+on\s+below\b", clause)
         ):
             safe_below_on = True
         if (
             has_condition(clause, "below") and action(clause, "on")
-            and re.search(r"\\band\\s+off\\s+above\\b", clause)
+            and re.search(r"\band\s+off\s+above\b", clause)
         ):
             safe_above_off = True
         if (
             has_condition(clause, "above") and action(clause, "on")
-            and re.search(r"\\band\\s+off\\s+below\\b", clause)
+            and re.search(r"\band\s+off\s+below\b", clause)
         ):
             unsafe_below_off = True
         if (
             has_condition(clause, "below") and action(clause, "off")
-            and re.search(r"\\band\\s+on\\s+above\\b", clause)
+            and re.search(r"\band\s+on\s+above\b", clause)
         ):
             unsafe_above_on = True
 
