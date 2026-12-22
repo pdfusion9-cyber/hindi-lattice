@@ -26,7 +26,7 @@ CORRECTION_MARKERS = (
     re.compile(r"\bon second thought\b", re.I),
     re.compile(r"\bmy earlier calculation\b", re.I),
 )
-STEP_LINE = re.compile(r"^\s*(?:step\s+\d+|\d+[.)]|(?:first|second|third|fourth|finally)[,:.]?)\s+", re.I)
+STEP_LINE = re.compile(r"^\s*(?:step\s+\d+[:.)]?|\d+[.)]|(?:first|second|third|fourth|finally)[,:.]?)\s+", re.I)
 MATH_LINE = re.compile(r"(?:\d\s*(?:\+|-|\*|/|÷|=)\s*\d|\b(?:therefore|thus|in total)\b)", re.I)
 TRANSITION = re.compile(r"\b(?:first|second|next|then|therefore|thus|hence|finally|in total|so)\b", re.I)
 
