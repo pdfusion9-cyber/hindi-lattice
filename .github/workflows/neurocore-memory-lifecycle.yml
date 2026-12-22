@@ -6,6 +6,8 @@ on:
       - feat/neurocore-commercial-readiness-audit-20261218
     paths:
       - models/neurocore_edge/memory_consolidation.py
+      - models/neurocore_edge/knowledge_awareness.py
+      - models/neurocore_edge/test_knowledge_awareness.py
       - models/neurocore_edge/test_memory_consolidation.py
       - models/neurocore_edge/relational_intelligence.py
       - models/neurocore_edge/dhir2b_neurocore.py
@@ -41,5 +43,5 @@ jobs:
         env:
           PYTHONPATH: .
         run: |
-          python -m py_compile memory_consolidation.py relational_intelligence.py live_learning.py prompt_aware_inference.py dhir2b_neurocore.py reasoning_verification.py test_memory_consolidation.py test_prompt_aware_inference.py test_dhir2b_neurocore.py test_reasoning_verification.py
-          python -m unittest -v test_memory_consolidation.py test_relational_intelligence.py test_prompt_aware_inference.py test_dhir2b_neurocore.py test_reasoning_verification.py
+          python -m py_compile knowledge_awareness.py test_knowledge_awareness.py memory_consolidation.py relational_intelligence.py live_learning.py prompt_aware_inference.py dhir2b_neurocore.py reasoning_verification.py test_memory_consolidation.py test_prompt_aware_inference.py test_dhir2b_neurocore.py test_reasoning_verification.py
+          python -m unittest -v test_knowledge_awareness.py test_memory_consolidation.py test_relational_intelligence.py test_prompt_aware_inference.py test_dhir2b_neurocore.py test_reasoning_verification.py

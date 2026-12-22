@@ -9,6 +9,7 @@ import torch
 from torch import nn
 
 from memory_consolidation import NeuroCoreMemorySystem
+from knowledge_awareness import KnowledgeAwarenessEngine
 from prompt_aware_inference import generate_prompt_aware
 from relational_intelligence import KnowledgeGraphStore
 
@@ -94,6 +95,30 @@ class PromptAwareMemoryIntegrationTests(unittest.TestCase):
         self.assertTrue(result["memory"]["memory_context_injected"])
         self.assertFalse(result["memory"]["model_weights_modified"])
         self.assertFalse(result["memory"]["training_performed"])
+
+    def test_knowledge_awareness_references_reach_generation_prompt(self):
+        awareness = KnowledgeAwarenessEngine(
+            self.root / "awareness.sqlite3", tenant_id="tenant-a",
+        )
+        awareness.ingest_reference(
+            "प्रकाश संश्लेषण में पौधे क्लोरोफिल से प्रकाश ऊर्जा ग्रहण करते हैं।",
+            source_id="biology-source", source_label="Reviewed biology textbook",
+            persistence_consent=True,
+        )
+        result = generate_prompt_aware(
+            self.model, self.tokenizer,
+            "प्रकाश संश्लेषण में क्लोरोफिल की भूमिका क्या है?",
+            knowledge_awareness=awareness,
+            knowledge_concepts=["प्रकाश संश्लेषण", "क्लोरोफिल"],
+            task="science_reasoning", language_tag="hi",
+        )
+        self.assertIn("NEUROCORE KNOWLEDGE AWARENESS", self.tokenizer.last_prompt)
+        self.assertIn("Reviewed biology textbook", self.tokenizer.last_prompt)
+        self.assertTrue(result["knowledge_awareness"]["enabled"])
+        self.assertGreaterEqual(result["knowledge_awareness"]["prior_reference_matches"], 1)
+        self.assertTrue(result["knowledge_awareness"]["context_injected"])
+        self.assertFalse(result["knowledge_awareness"]["automatic_mastery_promotion"])
+        self.assertFalse(result["knowledge_awareness"]["model_weights_modified"])
 
     def test_memory_is_not_persisted_without_explicit_consent(self):
         result = generate_prompt_aware(
