@@ -66,6 +66,13 @@ class ReasoningVerificationTests(unittest.TestCase):
         result = verify_heating_thermostat_control(answer)
         self.assertEqual(result["status"], "PASS")
 
+    def test_thermostat_verifier_rejects_reversed_coordinated_control_wording(self):
+        answer = "A thermostat turns the heater on above setpoint and off below it."
+        result = verify_heating_thermostat_control(answer)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertTrue(result["checks"]["unsafe_above_to_on_mapping"])
+        self.assertTrue(result["checks"]["unsafe_below_to_off_mapping"])
+
     def test_chemistry_verifier_rejects_conflicting_limiting_reagent_claims(self):
         answer = (
             "Cl2 is the limiting reagent, but later I conclude neither reactant is limiting. "

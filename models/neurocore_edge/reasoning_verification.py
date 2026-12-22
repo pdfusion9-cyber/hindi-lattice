@@ -68,7 +68,7 @@ def expected_heater_state(temperature_c: float, setpoint_c: float) -> str:
 
 
 def verify_heating_thermostat_control(answer: str) -> dict[str, Any]:
-    """Check a heating-only thermostat using sentence-local control claims."""
+    """Check a heating-only thermostat using condition/action-local claims."""
     text = _normalise_answer(answer)
     clauses = [part.strip() for part in re.split(r"[.;\n]+", text) if part.strip()]
 
@@ -89,47 +89,61 @@ def verify_heating_thermostat_control(answer: str) -> dict[str, Any]:
         return not re.search(r"\b(?:not|never|don't|do not)\s*$|नहीं\s*$|मत\s*$", prefix)
 
     has_temp = lambda clause: "temperature" in clause or "तापमान" in clause
-    unsafe_above_on = any(
-        has_temp(c) and has_condition(c, "above")
-        for c in clauses if action(c, "on")
-    )
-    unsafe_below_off = any(
-        has_temp(c) and has_condition(c, "below")
-        for c in clauses if action(c, "off")
-    )
-    safe_above_off = any(
-        has_temp(c) and has_condition(c, "above")
-        for c in clauses if action(c, "off")
-    )
-    safe_below_on = any(
-        has_temp(c) and has_condition(c, "below")
-        for c in clauses if action(c, "on")
-    )
 
-    # Resolve coordinated ellipsis such as "heater off above setpoint and on below it".
-    for clause in clauses:
+    # Coordinated ellipsis shares the subject/verb: "heater off above ... and on below ...".
+    # Treat that as two local control mappings, not as both actions applying to both conditions.
+    coordinated_safe: set[int] = set()
+    unsafe_above_on = False
+    unsafe_below_off = False
+    safe_above_off = False
+    safe_below_on = False
+
+    for index, clause in enumerate(clauses):
         if not has_temp(clause):
             continue
         if (
             has_condition(clause, "above") and action(clause, "off")
             and re.search(r"\band\s+on\s+below\b", clause)
         ):
+            safe_above_off = True
             safe_below_on = True
+            coordinated_safe.add(index)
         if (
             has_condition(clause, "below") and action(clause, "on")
             and re.search(r"\band\s+off\s+above\b", clause)
         ):
+            safe_below_on = True
             safe_above_off = True
+            coordinated_safe.add(index)
+
+        # Explicitly reject coordinated reversed mappings in either order.
         if (
             has_condition(clause, "above") and action(clause, "on")
             and re.search(r"\band\s+off\s+below\b", clause)
         ):
+            unsafe_above_on = True
             unsafe_below_off = True
         if (
             has_condition(clause, "below") and action(clause, "off")
             and re.search(r"\band\s+on\s+above\b", clause)
         ):
             unsafe_above_on = True
+            unsafe_below_off = True
+
+    for index, clause in enumerate(clauses):
+        if not has_temp(clause):
+            continue
+        # A correctly parsed coordinated clause is exempt from broad co-occurrence
+        # checks; otherwise "off above ... and on below ..." falsely marks "off below".
+        if index not in coordinated_safe:
+            if action(clause, "on") and has_condition(clause, "above"):
+                unsafe_above_on = True
+            if action(clause, "off") and has_condition(clause, "below"):
+                unsafe_below_off = True
+        if action(clause, "off") and has_condition(clause, "above"):
+            safe_above_off = True
+        if action(clause, "on") and has_condition(clause, "below"):
+            safe_below_on = True
 
     passed = safe_above_off and safe_below_on and not unsafe_above_on and not unsafe_below_off
     return {
