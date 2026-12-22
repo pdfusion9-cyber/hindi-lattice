@@ -52,6 +52,20 @@ class ReasoningVerificationTests(unittest.TestCase):
         self.assertEqual(checked["status"], "PASS")
         self.assertTrue(checked["independent"])
 
+    def test_chemistry_verifier_accepts_subject_first_remaining_reactant_wording(self):
+        answer = "Cl2 is the limiting reagent. 4 mol AlCl3 are formed and 1 mol Al remains."
+        result = verify_benchmark_answer("R02", answer)
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["checks"]["observed_remaining_moles"], [1.0])
+
+    def test_thermostat_verifier_accepts_adjective_only_on_off_wording(self):
+        answer = (
+            "When temperature is above the setpoint, the heater is off; "
+            "when temperature is below the setpoint, the heater is on."
+        )
+        result = verify_heating_thermostat_control(answer)
+        self.assertEqual(result["status"], "PASS")
+
     def test_chemistry_verifier_rejects_conflicting_limiting_reagent_claims(self):
         answer = (
             "Cl2 is the limiting reagent, but later I conclude neither reactant is limiting. "

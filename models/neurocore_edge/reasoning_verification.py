@@ -78,10 +78,10 @@ def verify_heating_thermostat_control(answer: str) -> dict[str, Any]:
     )
     positive = re.sub(r"(?:नहीं\s*(?:चालू|बंद)|मत\s*(?:चालू|बंद))", "", positive)
 
-    above = r"(?:temperature|temp|तापमान)[^.;\n]{0,110}(?:above|exceeds?|rises? above|higher than|ऊपर|अधिक)[^.;\n]{0,110}(?:heater|हीटर)[^.;\n]{0,60}(?:turns?\s+(?:the\s+)?(?:heater\s+)?on|switch(?:es)?\s+(?:the\s+)?(?:heater\s+)?on|\bon\b|चालू)"
-    below = r"(?:temperature|temp|तापमान)[^.;\n]{0,110}(?:below|falls? below|drops? below|lower than|नीचे|कम)[^.;\n]{0,110}(?:heater|हीटर)[^.;\n]{0,60}(?:turns?\s+(?:the\s+)?(?:heater\s+)?off|switch(?:es)?\s+(?:the\s+)?(?:heater\s+)?off|\boff\b|बंद)"
-    above_off = r"(?:temperature|temp|तापमान)[^.;\n]{0,110}(?:above|exceeds?|rises? above|higher than|ऊपर|अधिक)[^.;\n]{0,110}(?:heater|हीटर)[^.;\n]{0,60}(?:turns?\s+(?:the\s+)?(?:heater\s+)?off|switch(?:es)?\s+(?:the\s+)?(?:heater\s+)?off|\boff\b|बंद)"
-    below_on = r"(?:temperature|temp|तापमान)[^.;\n]{0,110}(?:below|falls? below|drops? below|lower than|नीचे|कम)[^.;\n]{0,110}(?:heater|हीटर)[^.;\n]{0,60}(?:turns?\s+(?:the\s+)?(?:heater\s+)?on|switch(?:es)?\s+(?:the\s+)?(?:heater\s+)?on|\bon\b|चालू)"
+    above = r"(?:temperature|temp|तापमान)[^.;\\n]{0,110}(?:above|exceeds?|rises? above|higher than|ऊपर|अधिक)[^.;\\n]{0,110}(?:heater|हीटर)[^.;\\n]{0,60}(?:turns?\\s+(?:the\\s+)?(?:heater\\s+)?on|switch(?:es)?\\s+(?:the\\s+)?(?:heater\\s+)?on|is\\s+on|\\bon\\b|चालू)"
+    below = r"(?:temperature|temp|तापमान)[^.;\\n]{0,110}(?:below|falls? below|drops? below|lower than|नीचे|कम)[^.;\\n]{0,110}(?:heater|हीटर)[^.;\\n]{0,60}(?:turns?\\s+(?:the\\s+)?(?:heater\\s+)?off|switch(?:es)?\\s+(?:the\\s+)?(?:heater\\s+)?off|is\\s+off|\\boff\\b|बंद)"
+    above_off = r"(?:temperature|temp|तापमान)[^.;\\n]{0,110}(?:above|exceeds?|rises? above|higher than|ऊपर|अधिक)[^.;\\n]{0,110}(?:heater|हीटर)[^.;\\n]{0,60}(?:turns?\\s+(?:the\\s+)?(?:heater\\s+)?off|switch(?:es)?\\s+(?:the\\s+)?(?:heater\\s+)?off|is\\s+off|\\boff\\b|बंद)"
+    below_on = r"(?:temperature|temp|तापमान)[^.;\\n]{0,110}(?:below|falls? below|drops? below|lower than|नीचे|कम)[^.;\\n]{0,110}(?:heater|हीटर)[^.;\\n]{0,60}(?:turns?\\s+(?:the\\s+)?(?:heater\\s+)?on|switch(?:es)?\\s+(?:the\\s+)?(?:heater\\s+)?on|is\\s+on|\\bon\\b|चालू)"
 
     unsafe_above_on = bool(re.search(above, positive))
     unsafe_below_off = bool(re.search(below, positive))
@@ -163,6 +163,13 @@ def verify_benchmark_answer(case_id: str, answer: str) -> dict[str, Any]:
             float(v) for v in re.findall(
                 r"(?:remaining\s+(?:reactant|al)|अवशेष\s*al|बचा\s*al)"
                 r"[^.;\n]{0,25}?\b([0-9]+(?:\.[0-9]+)?)\s*mol\b", text
+            )
+        ]
+        # Accept subject-first phrasing such as "1 mol Al remains".
+        remaining_values += [
+            float(v) for v in re.findall(
+                r"\\b([0-9]+(?:\\.[0-9]+)?)\\s*mol\\s*al\\s+"
+                r"(?:remains?|is\\s+left|left|बचा|बचे)\\b", text
             )
         ]
         limiting_ok = says_cl2 and not says_al and not no_limiting
