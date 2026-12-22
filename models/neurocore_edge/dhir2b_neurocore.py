@@ -129,6 +129,7 @@ class Dhir2BNeuroCore(nn.Module):
         # of the pretrained checkpoint state_dict.
         self._memory_system = None
         self._vocabulary_bank = None
+        self._primitive_arithmetic_table = None
         # This is a ready-to-infer imported model; no adapter/Expert training is required.
         for parameter in self.backbone.parameters():
             parameter.requires_grad_(False)
@@ -176,26 +177,24 @@ class Dhir2BNeuroCore(nn.Module):
             "trainable_parameters_added": 0,
         }
 
-    def attach_vocabulary_bank(self, vocabulary_bank, tokenizer):
-        """Attach a precomputed vocabulary bank matching this frozen checkpoint."""
-        validate = getattr(vocabulary_bank, "validate_embedding", None)
-        if not callable(validate):
-            raise TypeError("vocabulary_bank must expose validate_embedding()")
-        if getattr(vocabulary_bank, "model_id", None) != self.base_model_id:
-            raise ValueError("vocabulary bank model ID differs from this checkpoint")
-        if getattr(vocabulary_bank, "model_revision", None) != self.base_revision:
-            raise ValueError("vocabulary bank revision differs from this checkpoint")
-        from neurocore_tokenizer import tokenizer_vocab_sha256
-        if getattr(vocabulary_bank, "tokenizer_vocab_sha256", None) != tokenizer_vocab_sha256(tokenizer):
-            raise ValueError("vocabulary bank tokenizer differs from this model")
-        validate(self.backbone.get_input_embeddings())
-        self._vocabulary_bank = vocabulary_bank
+    def attach_primitive_arithmetic_table(self, table):
+        """Attach exact deterministic arithmetic lookup; never a semantic token bank."""
+        required = ("calculate", "digit_pair", "stats")
+        if any(not callable(getattr(table, name, None)) for name in required):
+            raise TypeError("primitive arithmetic table missing required exact lookup methods")
+        self._primitive_arithmetic_table = table
         return {
-            "status": "VOCABULARY_COMPUTATION_BANK_ATTACHED",
-            "vocab_size": vocabulary_bank.vocab_size,
-            "precomputed_token_count": int(vocabulary_bank.manifest["precomputed_token_count"]),
+            "status": "EXACT_PRIMITIVE_ARITHMETIC_ATTACHED",
+            "digit_pair_cells": 100,
             "weights_modified": False,
+            "training_performed": False,
         }
+
+    def detach_primitive_arithmetic_table(self):
+        was_attached = getattr(self, "_primitive_arithmetic_table", None) is not None
+        self._primitive_arithmetic_table = None
+        return {"status": "DETACHED" if was_attached else "NOT_CONFIGURED",
+                "weights_modified": False, "training_performed": False}
 
     def detach_memory_system(self):
         """Detach external memory without touching model weights."""
@@ -216,18 +215,19 @@ class Dhir2BNeuroCore(nn.Module):
         """
         memory_system = kwargs.pop("memory_system", self._memory_system)
         vocabulary_bank = kwargs.pop("vocabulary_bank", self._vocabulary_bank)
+        primitive_arithmetic_table = kwargs.pop("primitive_arithmetic_table", self._primitive_arithmetic_table)
         if kwargs.get("activation_controller") is not None:
             raise ValueError(
                 "native Dhīr NeuroCore forbids LoRA/adapter activation; use the direct base backbone"
             )
         knowledge_awareness = kwargs.get("knowledge_awareness")
         learning_loop = kwargs.get("learning_loop")
-        if memory_system is None and knowledge_awareness is None and learning_loop is None and vocabulary_bank is None:
+        if memory_system is None and knowledge_awareness is None and learning_loop is None and vocabulary_bank is None and primitive_arithmetic_table is None:
             from adaptive_generation import generate_adaptive
             return generate_adaptive(self, tokenizer, prompt, **kwargs)
         from prompt_aware_inference import generate_prompt_aware
         return generate_prompt_aware(
-            self, tokenizer, prompt, memory_system=memory_system, vocabulary_bank=vocabulary_bank, **kwargs
+            self, tokenizer, prompt, memory_system=memory_system, vocabulary_bank=vocabulary_bank,\n            primitive_arithmetic_table=primitive_arithmetic_table, **kwargs
         )
 
     def train(self, mode: bool = True):
