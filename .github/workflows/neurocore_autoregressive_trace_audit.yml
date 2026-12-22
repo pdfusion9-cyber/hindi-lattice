@@ -1,0 +1,87 @@
+name: NeuroCore saved autoregressive generation trace audit (read-only)
+
+'on':
+  push:
+    branches:
+      - feat/neurocore-commercial-readiness-audit-20261218
+    paths:
+      - "models/neurocore_edge/analyze_autoregressive_generation_traces.py"
+      - "models/neurocore_edge/test_analyze_autoregressive_generation_traces.py"
+      - ".github/workflows/neurocore_autoregressive_trace_audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-autoregressive-trace-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  saved_trace_audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile and run trace-audit tests
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile analyze_autoregressive_generation_traces.py test_analyze_autoregressive_generation_traces.py
+          python -m unittest -v test_analyze_autoregressive_generation_traces.py
+      - name: Download the completed paired Base/Pilot generation artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-base-vs-pilot-decoding-strategies
+          run-id: 50739765681
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifacts/source-run8
+      - name: Analyze saved 16-prompt autoregressive traces
+        run: |
+          python - <<'PY'
+          import zipfile
+          from pathlib import Path
+          root=Path("artifacts/source-run8")
+          zips=list(root.rglob("*.zip"))
+          if zips:
+            with zipfile.ZipFile(zips[0]) as z:
+              z.extractall(root / "extracted")
+          files=list(root.rglob("base_strategies.json"))
+          assert files, "Base generation report missing in source artifact"
+          report_root=files[0].parent
+          assert (report_root / "pilot_strategies.json").is_file()
+          print(f"Found source benchmark reports under {report_root}")
+          PY
+          BASE_JSON="$(find artifacts/source-run8 -name base_strategies.json -print -quit)"
+          PILOT_JSON="$(find artifacts/source-run8 -name pilot_strategies.json -print -quit)"
+          test -n "$BASE_JSON" && test -n "$PILOT_JSON"
+          python models/neurocore_edge/analyze_autoregressive_generation_traces.py             --base "$BASE_JSON" --pilot "$PILOT_JSON"             --output artifacts/autoregressive-trace-audit.json
+      - name: Verify paired read-only trace report
+        run: |
+          python - <<'PY'
+          import json, math
+          from pathlib import Path
+          r=json.loads(Path("artifacts/autoregressive-trace-audit.json").read_text())
+          assert r["status"] == "SAVED_AUTOREGRESSIVE_GENERATION_TRACE_AUDIT_COMPLETED"
+          assert r["examples_evaluated"] == 16
+          assert r["same_validation_hash_and_prompts"] is True
+          assert r["same_prompt_hashes_and_adaptive_budgets"] is True
+          assert r["optimizer_steps"] == 0
+          assert set(r["strategies"]) == {"greedy","greedy_rep_penalty_1_10","sample_temp_0_2_top_p_0_9","sample_temp_0_5_top_p_0_9"}
+          print("PASS: paired saved traces analyzed, no training.")
+          PY
+      - name: Upload trace audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-autoregressive-generation-trace-audit
+          path: artifacts/autoregressive-trace-audit.json
+          if-no-files-found: warn
+          retention-days: 30
