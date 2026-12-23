@@ -386,14 +386,18 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_restoreSessionNative(
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_arm_aichat_internal_InferenceEngineImpl_lastGenerationHitTokenLimitNative(
+        JNIEnv *, jobject) {
+    return g_last_generation_token_limited ? JNI_TRUE : JNI_FALSE;
+}
+
 '''
 cpp = replace_once(
     cpp,
-    'extern "C"\nJNIEXPORT jboolean JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_lastGenerationHitTokenLimitNative(JNIEnv *, jobject) {\n'
-    '    return g_last_generation_token_limited ? JNI_TRUE : JNI_FALSE;\n'
-    '}\n\n'
-    'extern "C"\nJNIEXPORT void JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload',
-    jni_code + 'extern "C"\nJNIEXPORT void JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload',
+    'extern "C"\\nJNIEXPORT void JNICALL\\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload',
+    jni_code + 'extern "C"\\nJNIEXPORT void JNICALL\\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload',
     "session JNI exports",
 )
 cpp_path.write_text(cpp, encoding="utf-8")
