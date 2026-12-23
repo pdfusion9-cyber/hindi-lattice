@@ -40,6 +40,12 @@ class MainActivity : AppCompatActivity() {
 
     private val messages = mutableListOf<ChatMessage>()
     private var inference: InferenceEngine? = null
+    private val sessionStateFile: File
+        get() = File(filesDir, "session/dhir-kv-state.bin")
+    private val sessionMetadataFile: File
+        get() = File(filesDir, "session/dhir-kv-metadata.bin")
+    private val sessionFingerprint: String
+        get() = "$MODEL_SHA256|ctx=4096|kv=q8_0|runtime=e4503163bdb5636369779bfebfee742deb2a3a61"
     private var generationJob: Job? = null
     private val modelFile: File
         get() = File(File(filesDir, "models"), MODEL_FILE)
@@ -156,7 +162,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(composer, LinearLayout.LayoutParams(-1, -2))
 
         root.addView(TextView(this).apply {
-            text = "28 layers  •  memory-mapped weights  •  local chat history"
+            text = "Multilingual • native tokenizer • 28 layers • disk KV session"
             textSize = 10f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(119, 135, 156))
@@ -192,6 +198,16 @@ class MainActivity : AppCompatActivity() {
                 setStatus("Dhīr-2B के 28 layers map हो रहे हैं…", null)
                 withContext(Dispatchers.IO) {
                     engine.loadModel(localModel.absolutePath)
+                }
+                // Restore the exact native context only after the matching model is loaded.
+                sessionStateFile.parentFile?.mkdirs()
+                val restored = engine.restoreSession(
+                    sessionStateFile.absolutePath,
+                    sessionMetadataFile.absolutePath,
+                    sessionFingerprint
+                )
+                if (restored) {
+                    setStatus("पिछला context डिस्क से restore हुआ • Offline", null)
                 }
                 promptInput.isEnabled = true
                 sendButton.isEnabled = true
@@ -295,6 +311,15 @@ class MainActivity : AppCompatActivity() {
                 messages[assistantIndex] = ChatMessage("Inference error: " + (error.message ?: "unknown"), false)
             } finally {
                 persistHistory()
+                // The native KV snapshot is written after the generation flow returns to ModelReady.
+                withContext(Dispatchers.IO) {
+                    sessionStateFile.parentFile?.mkdirs()
+                    engine.saveSession(
+                        sessionStateFile.absolutePath,
+                        sessionMetadataFile.absolutePath,
+                        sessionFingerprint
+                    )
+                }
                 adapter.notifyItemChanged(assistantIndex)
                 sendButton.text = "Send"
                 promptInput.isEnabled = true
