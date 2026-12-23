@@ -3,6 +3,7 @@ import torch
 
 from neurocore_inference import run_neurocore_inference
 from neurocore_tokenizer import NeuroCoreTokenizer
+import test_time_compute
 
 
 class FakeTokenizer:
@@ -181,6 +182,18 @@ class NeuroCoreInferenceRunnerTests(unittest.TestCase):
         self.assertTrue(base.template_kwargs["add_generation_prompt"])
         self.assertTrue(result["chat_template_applied"])
         self.assertEqual(model.calls[-1]["method"], "base_dhir")
+
+    def test_test_time_compute_routes_base_dhir_through_same_model_controller(self):
+        model = FakeModel()
+        result = run_neurocore_inference(
+            model, FakeTokenizer(), "कई चरणों में गणना करें 20 - 5 + 8",
+            task="math_reasoning", language_tag="hi",
+            mode="base_dhir", test_time_compute=True,
+            reasoning_effort="auto", max_new_tokens=128,
+        )
+        self.assertEqual(result["reasoning_passes"], 2)
+        self.assertTrue(result["test_time_compute"])
+        self.assertFalse(result["weights_modified"])
 
     def test_unknown_mode_rejected(self):
         with self.assertRaises(ValueError):
