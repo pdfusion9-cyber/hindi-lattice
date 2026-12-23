@@ -27,8 +27,6 @@ for required in (cpp_path, interface_path, impl_path):
 cpp = cpp_path.read_text(encoding="utf-8")
 cpp = replace_once(cpp, "#include <unistd.h>", "#include <unistd.h>\n#include <fstream>\n#include <cstdio>\n#include <cstdint>", "session includes")
 cpp = replace_once(cpp, "constexpr int   DEFAULT_CONTEXT_SIZE    = 8192;", "constexpr int   DEFAULT_CONTEXT_SIZE    = 4096;", "default context")
-cpp = replace_once(cpp, "constexpr int   OVERFLOW_HEADROOM      = 4;", "constexpr int   OVERFLOW_HEADROOM      = 4;", "context headroom")
-cpp = replace_once(cpp, "    current_position -= n_discard;", "    current_position -= n_discard;\n    stop_generation_position -= n_discard;", "adjust generation target after context shift")
 cpp = replace_once(cpp, "constexpr int   BATCH_SIZE              = 512;", "constexpr int   BATCH_SIZE              = 128;", "batch size")
 cpp = replace_once(
     cpp,
@@ -66,11 +64,19 @@ cpp = replace_once(
 
 cpp = replace_once(
     cpp,
+    "static llama_pos stop_generation_position;\n",
+    "",
+    "move stop-generation declaration",
+)
+cpp = replace_once(
+    cpp,
     "static std::vector<common_chat_msg> chat_msgs;\nstatic llama_pos system_prompt_position;",
     "static std::vector<common_chat_msg> chat_msgs;\n"
     "static std::vector<llama_token> session_tokens;\n"
+    "static llama_pos stop_generation_position;\n"
+    "static bool g_last_generation_token_limited = false;\n"
     "static llama_pos system_prompt_position;",
-    "session token ledger",
+    "session token ledger and generation boundary state",
 )
 cpp = replace_once(
     cpp,
@@ -87,6 +93,7 @@ cpp = replace_once(
     "                             session_tokens.begin() + system_prompt_position + n_discard);\n"
     "    }\n"
     "    current_position -= n_discard;\n"
+    "    stop_generation_position -= n_discard;\n"
     "    LOGi(\"%s: Context shifting done! Current position: %d\", __func__, current_position);",
     "context shift ledger",
 )
@@ -100,8 +107,9 @@ cpp = replace_once(
 cpp = replace_once(
     cpp,
     "    const int user_prompt_size = (int) user_tokens.size();",
+    "    g_last_generation_token_limited = false;\n"
     "    int user_prompt_size = (int) user_tokens.size();",
-    "truncation-safe prompt count",
+    "truncation-safe prompt count and reset generation reason",
 )
 cpp = replace_once(
     cpp,
@@ -134,6 +142,7 @@ cpp = replace_once(
     "        LOGw(\"%s: STOP: hitting stop position: %d\", __func__, stop_generation_position);\n"
     "        return nullptr;",
     "        LOGw(\"%s: STOP: hitting stop position: %d\", __func__, stop_generation_position);\n"
+    "        g_last_generation_token_limited = true;\n"
     "        if (!assistant_ss.str().empty()) {\n"
     "            chat_add_and_format(ROLE_ASSISTANT, assistant_ss.str());\n"
     "        }\n"
@@ -380,6 +389,9 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_restoreSessionNative(
 '''
 cpp = replace_once(
     cpp,
+    'extern "C"\nJNIEXPORT jboolean JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_lastGenerationHitTokenLimitNative(JNIEnv *, jobject) {\n'
+    '    return g_last_generation_token_limited ? JNI_TRUE : JNI_FALSE;\n'
+    '}\n\n'
     'extern "C"\nJNIEXPORT void JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload',
     jni_code + 'extern "C"\nJNIEXPORT void JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload',
     "session JNI exports",
@@ -392,6 +404,8 @@ interface = replace_once(
     "    /**\n     * Unloads the currently loaded model.\n     */",
     "    /** Reset native KV/chat state and start a fresh conversation with a system prompt. */\n"
     "    suspend fun resetConversation(systemPrompt: String)\n\n"
+    "    /** True when the latest generation stopped at its 20K token-unit boundary. */\n"
+    "    suspend fun lastGenerationHitTokenLimit(): Boolean\n\n"
     "    /** Persist the current token/KV state and conversation to private storage. */\n"
     "    suspend fun saveSession(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
     "    /** Restore a matching token/KV state and conversation after loading the model. */\n"
@@ -407,6 +421,8 @@ impl = replace_once(
     "    @FastNative\n    private external fun generateNextToken(): String?",
     "    @FastNative\n"
     "    private external fun resetConversationNative(systemPrompt: String): Int\n\n"
+    "    @FastNative\n"
+    "    private external fun lastGenerationHitTokenLimitNative(): Boolean\n\n"
     "    @FastNative\n"
     "    private external fun saveSessionNative(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
     "    @FastNative\n"
@@ -429,6 +445,11 @@ impl = replace_once(
     "                throw error\n"
     "            }\n"
     "            _state.value = InferenceEngine.State.ModelReady\n"
+    "        }\n\n"
+    "    override suspend fun lastGenerationHitTokenLimit(): Boolean =\n"
+    "        withContext(llamaDispatcher) {\n"
+    "            check(_state.value is InferenceEngine.State.ModelReady) { \"Cannot inspect generation result while the model is busy\" }\n"
+    "            lastGenerationHitTokenLimitNative()\n"
     "        }\n\n"
     "    override suspend fun saveSession(statePath: String, metadataPath: String, fingerprint: String): Boolean =\n"
     "        withContext(llamaDispatcher) {\n"
