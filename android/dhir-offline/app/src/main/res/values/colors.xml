@@ -1,0 +1,10 @@
+<resources>
+    <color name="ink">#101521</color>
+    <color name="panel">#171F2D</color>
+    <color name="panel_alt">#202B3B</color>
+    <color name="accent">#79E0C3</color>
+    <color name="accent_dark">#193D3C</color>
+    <color name="text_primary">#F1F5F9</color>
+    <color name="text_secondary">#A6B3C4</color>
+    <color name="user_bubble">#244F52</color>
+</resources>
