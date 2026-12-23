@@ -17,6 +17,17 @@ class PrimitiveArithmeticTests(unittest.TestCase):
         self.assertEqual(normalize_decimal_digits("१२३৪٥"),"12345")
     def test_add_subtract_multiply_and_large_values(self):
         tmp,t=self.table(); self.assertEqual(t.add("999999999999","1"),"1000000000000"); self.assertEqual(t.subtract("1000","999"),"1"); self.assertEqual(t.subtract("5","12"),"-7"); self.assertEqual(t.multiply("123456789","987654321"),"121932631112635269"); tmp.cleanup()
+    def test_multiplication_matches_integer_oracle_for_all_two_digit_pairs(self):
+        tmp, t = self.table()
+        for left in range(100):
+            for right in range(100):
+                self.assertEqual(
+                    t.multiply(left, right),
+                    str(left * right),
+                    msg=f"multiplication mismatch: {left} * {right}",
+                )
+        tmp.cleanup()
+
     def test_signed_arithmetic_and_exact_division(self):
         tmp,t=self.table(); self.assertEqual(t.calculate(-5,"+",2)["result"],"-3"); self.assertEqual(t.calculate(5,"+",-2)["result"],"3"); self.assertEqual(t.calculate(-5,"×",-2)["result"],"10"); self.assertEqual(t.calculate(5,"÷",-2)["result"],"-5/2"); self.assertEqual(t.calculate(5,"-",12)["result"],"-7"); tmp.cleanup()
     def test_division_by_zero_is_reported(self):
@@ -24,7 +35,13 @@ class PrimitiveArithmeticTests(unittest.TestCase):
         with self.assertRaises(ZeroDivisionError): t.calculate(4,"/",0)
         self.assertEqual(calculate_prompt_expressions("8 ÷ 0",t)[0]["status"],"UNDEFINED_DIVISION_BY_ZERO"); tmp.cleanup()
     def test_prompt_parser_and_context(self):
-        tmp,t=self.table(); ops=calculate_prompt_expressions("१२३ + ४५६ तथा ७ ÷ २",t); self.assertEqual([x.get("result") for x in ops],["579","7/2"]); self.assertIn("Exact result: 579",format_prompt_calculation_context(ops)); tmp.cleanup()
+        tmp,t=self.table()
+        ops=calculate_prompt_expressions("१२३ + ४५६ तथा ७ ÷ २ तथा -५ × -२",t)
+        self.assertEqual([x.get("result") for x in ops],["579","7/2","10"])
+        context=format_prompt_calculation_context(ops)
+        self.assertIn("Exact result: 579",context)
+        self.assertGreaterEqual(len(context.splitlines()),5)
+        tmp.cleanup()
     def test_cache(self):
         tmp,t=self.table(); t.calculate(23,"*",17); t.calculate(23,"*",17); self.assertEqual(t.stats()["expression_cache_hits"],1); tmp.cleanup()
     def test_default_table_singleton(self):

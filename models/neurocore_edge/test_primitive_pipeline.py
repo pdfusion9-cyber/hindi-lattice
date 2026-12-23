@@ -21,7 +21,7 @@ class PrimitivePipelineTests(unittest.TestCase):
    def encode_with_metadata(self,prompt,**kw): self.last_prompt=prompt; return {"encoding":{"input_ids":torch.tensor([[1,2]])},"control_metadata":{},"text_metadata":{},"chat_template_applied":False}
    def decode(self,ids,**kw): return "ok"
   class Backbone(torch.nn.Module):
-   config=types.SimpleNamespace(max_position_embeddings=1024); weight=torch.nn.Parameter(torch.zeros(1),requires_grad=False)
+   config=types.SimpleNamespace(max_position_embeddings=4096); weight=torch.nn.Parameter(torch.zeros(1),requires_grad=False)
    def generate(self,input_ids,max_new_tokens,do_sample=False,**kw): return torch.cat((input_ids,torch.tensor([[3]])),dim=1)
   class Core(torch.nn.Module):
    def __init__(self): super().__init__(); self.backbone=Backbone()

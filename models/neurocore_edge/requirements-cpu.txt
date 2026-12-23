@@ -1,2 +1,11 @@
-torch>=2.6
+# CPU-only CI dependencies. PyTorch is installed separately from its CPU wheel index.
+# This avoids PyPI selecting a CUDA-enabled torch distribution on Linux.
+numpy>=1.26
 pytest>=8.0
+safetensors>=0.4
+filelock>=3.13
+typing-extensions>=4.10
+sympy>=1.13.3
+networkx>=3.0
+jinja2>=3.0
+fsspec>=2023.6

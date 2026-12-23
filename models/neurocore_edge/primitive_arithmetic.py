@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from fractions import Fraction
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -216,10 +217,12 @@ class PrimitiveArithmeticTable:
         for i, x in enumerate(reversed(da)):
             for j, y in enumerate(reversed(db)):
                 accum[i + j] += self.digit_pair(x, y)["multiplication"]["product"]
-        for position in range(len(accum) - 1, 0, -1):
+        # accum is indexed from the least-significant digit upward.
+        # Propagate carries in that same direction, then render most-significant first.
+        for position in range(len(accum) - 1):
             carry, accum[position] = divmod(accum[position], 10)
-            accum[position - 1] += carry
-        return "".join(str(value) for value in accum).lstrip("0") or "0"
+            accum[position + 1] += carry
+        return "".join(str(value) for value in reversed(accum)).lstrip("0") or "0"
 
     def divide_digit_pair(self, left: int, right: int) -> str:
         cell = self.digit_pair(left, right)["division_fraction"]
@@ -295,7 +298,7 @@ class PrimitiveArithmeticTable:
 
 
 PROMPT_INTEGER_EXPRESSION_RE = re.compile(
-    r"(?<![\\w.,])([+-]?\\d{1,100})\\s*([+\\-−*×/÷])\\s*([+-]?\\d{1,100})(?![\\w.,])"
+    r"(?<![\w.,])([+-]?\d{1,100})\s*([+\-−*×/÷])\s*([+-]?\d{1,100})(?![\w.,])"
 )
 
 
@@ -342,7 +345,7 @@ def format_prompt_calculation_context(operations: list[dict[str, str]], *, max_c
         lines.append(line)
     lines.append("Use these exact results as calculation facts; do not silently alter them.")
     lines.append("[END EXACT ARITHMETIC TABLE]")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 @lru_cache(maxsize=1)
