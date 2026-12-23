@@ -1,0 +1,23 @@
+{
+  "app_model": "Dhīr-2B Dense",
+  "source_model_id": "zenteiq-ai/Dhir-2B",
+  "source_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
+  "official_gguf_repository": "zenteiq-ai/Dhir-2B-GGUF",
+  "target_quantization": "Q4_K_M",
+  "full_parameter_architecture": true,
+  "lossless_quantization": false,
+  "model_runtime_repository": "zenteiq-research/llama.cpp",
+  "runtime_branch": "dhir-support",
+  "runtime_architecture_commit": "f0c1664751b6a065c0a57de1d7c215f746851eff",
+  "android_abi": "arm64-v8a",
+  "offline_inference": true,
+  "default_context_tokens": 4096,
+  "default_generation_tokens": 512,
+  "expected_vocab_size": 131072,
+  "expected_layers": 28,
+  "expected_hidden_size": 2048,
+  "expected_attention_heads": 16,
+  "expected_kv_heads": 8,
+  "expected_intermediate_size": 8192,
+  "status": "PACKAGING_PLAN_ONLY_NO_APK_YET"
+}
