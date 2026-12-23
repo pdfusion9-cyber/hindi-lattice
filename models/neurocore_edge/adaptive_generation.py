@@ -26,6 +26,17 @@ from adaptive_token_budget import (
 )
 
 
+def _safe_device(backbone: Any) -> str:
+    """Return a model device without requiring a torch.nn.Module test double."""
+    parameters = getattr(backbone, "parameters", None)
+    if not callable(parameters):
+        return "unknown"
+    try:
+        return str(next(parameters()).device)
+    except (StopIteration, TypeError, AttributeError):
+        return "unknown"
+
+
 def _backbone_and_context_limit(model: Any) -> tuple[Any, int]:
     backbone = getattr(model, "backbone", model)
     config = getattr(backbone, "config", None)
@@ -48,6 +59,7 @@ def generate_adaptive(
     context_reserve: int = DEFAULT_CONTEXT_RESERVE,
     do_sample: bool = False,
     max_time_seconds: float | None = None,
+    max_new_tokens_cap: int | None = None,
     use_human_constitution: bool = True,
 ) -> dict[str, Any]:
     """Generate through NeuroCore using a safe, task-sensitive output ceiling.
@@ -62,6 +74,8 @@ def generate_adaptive(
         raise ValueError("task must be a non-empty string")
     if max_time_seconds is not None and not 1.0 <= float(max_time_seconds) <= 300.0:
         raise ValueError("max_time_seconds must be between 1 and 300")
+    if max_new_tokens_cap is not None and not 1 <= int(max_new_tokens_cap) <= 4096:
+        raise ValueError("max_new_tokens_cap must be between 1 and 4096")
 
     constitutional_prompt = (
         build_constitutional_system_prompt(language_tag)
@@ -138,6 +152,12 @@ def generate_adaptive(
         context_limit=selected_context_limit,
         context_reserve=context_reserve,
     )
+    effective_tokens = (
+        min(budget.effective_tokens, int(max_new_tokens_cap))
+        if max_new_tokens_cap is not None else budget.effective_tokens
+    )
+    if prompt_tokens + effective_tokens + context_reserve > selected_context_limit:
+        raise ValueError("insufficient context headroom for capped generation")
 
     generate_fn = getattr(model, "generate_base", None)
     generation_path = "generate_base"
@@ -149,7 +169,7 @@ def generate_adaptive(
 
     generation_kwargs = {
         **inputs,
-        "max_new_tokens": budget.effective_tokens,
+        "max_new_tokens": effective_tokens,
         "do_sample": bool(do_sample),
     }
     if max_time_seconds is not None:
@@ -177,7 +197,7 @@ def generate_adaptive(
         prompt,
         answer,
         generated_tokens=generated_count,
-        max_new_tokens=budget.effective_tokens,
+        max_new_tokens=effective_tokens,
         elapsed_seconds=elapsed,
         max_time_seconds=max_time_seconds,
     )
@@ -197,7 +217,7 @@ def generate_adaptive(
         "adaptive_budget": budget.to_dict(),
         "model_context_limit": model_context_limit,
         "context_safe": (
-            prompt_tokens + budget.effective_tokens + context_reserve
+            prompt_tokens + effective_tokens + context_reserve
             <= selected_context_limit
         ),
         "chat_template_applied": bool(encoded.get("chat_template_applied", False)),
@@ -212,5 +232,5 @@ def generate_adaptive(
         },
         "training_performed": False,
         "weights_modified": False,
-        "device": str(next(backbone.parameters()).device) if any(True for _ in backbone.parameters()) else "unknown",
+        "device": _safe_device(backbone),
     }
