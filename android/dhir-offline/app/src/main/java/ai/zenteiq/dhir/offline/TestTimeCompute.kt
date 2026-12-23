@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.flow
 object TestTimeCompute {
     enum class Effort { FAST, AUTO, DEEP }
 
+    const val TOKEN_CHAIN_UNIT = 20_000
+    const val MAX_CHAIN_SEGMENTS = Int.MAX_VALUE
+
     data class Plan(
         val effort: Effort,
         val passes: Int,
