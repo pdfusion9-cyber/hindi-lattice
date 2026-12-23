@@ -168,14 +168,7 @@ object TestTimeCompute {
             return@flow
         }
 
-        val critiquePrompt = if (isHindi(userPrompt)) {
-            "इस उत्तर की ठोस त्रुटियाँ, छूटी शर्तें, गलत गणना और अप्रमाणित दावे जाँचें। " +
-                "केवल संक्षिप्त सुधार-सूची दें; निजी आंतरिक विचार न लिखें।\n\nप्रश्न:\n$userPrompt\n\nमसौदा:\n$draft"
-        } else {
-            "Audit this answer for concrete errors, omitted constraints, wrong calculations " +
-                "and unsupported claims. Return a concise correction list only; do not reveal " +
-                "private internal reasoning.\n\nQuestion:\n$userPrompt\n\nDraft:\n$draft"
-        }
+        val critiquePrompt = ReasoningProtocol.auditPrompt(userPrompt, draft)
 
         if (selected.passes == 2) {
             val revisePrompt = if (isHindi(userPrompt)) {
