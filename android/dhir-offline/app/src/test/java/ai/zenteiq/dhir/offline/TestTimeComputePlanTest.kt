@@ -22,7 +22,7 @@ class TestTimeComputePlanTest {
         assertEquals(1, TestTimeCompute.plan("तर्क और गणना 12 + 20", TestTimeCompute.Effort.FAST, 128).passes)
     }
 
-    @Test fun 20KTokenUnitIsAcceptedWithoutTotalChainCap() {
+    @Test fun tokenUnit20KIsAcceptedWithoutTotalChainCap() {
         assertEquals(
             20_000,
             TestTimeCompute.plan("long task", TestTimeCompute.Effort.DEEP, 20_000).draftTokens
@@ -37,4 +37,5 @@ class TestTimeComputePlanTest {
             return
         }
         throw AssertionError("Expected one segment to reject more than 20K tokens")
-    }}
+    }
+}
