@@ -38,19 +38,19 @@ object TwoGroupStatsCalculator {
     )
 
     private val groupARegex = Regex(
-        """(?is)(?:समूह|group)\\s*A\\b(.*?)(?=(?:समूह|group)\\s*B\\b|$)"""
+        """(?is)(?:समूह|group)\s*A\b(.*?)(?=(?:समूह|group)\s*B\b|$)"""
     )
     private val groupBRegex = Regex(
-        """(?is)(?:समूह|group)\\s*B\\b(.*?)(?=$)"""
+        """(?is)(?:समूह|group)\s*B\b(.*?)(?=$)"""
     )
     private val totalRegex = Regex(
-        """(?iu)(\\d+)\\s*(?:मरीज|रोगी|patients?|participants?|subjects?)"""
+        """(?iu)(\d+)\s*(?:मरीज|रोगी|patients?|participants?|subjects?)"""
     )
     private val recoveredRegex = Regex(
-        """(?iu)(?:ठीक\\s*हुए|recovered|recoveries)\\s*[:=]?\\s*(\\d+)"""
+        """(?iu)(?:ठीक\s*हुए|recovered|recoveries)\s*[:=]?\s*(\d+)"""
     )
     private val adverseRegex = Regex(
-        """(?iu)(?:गंभीर\\s*दुष्प्रभाव|serious\\s+adverse\\s+events?)\\s*[:=]?\\s*(\\d+)"""
+        """(?iu)(?:गंभीर\s*दुष्प्रभाव|serious\s+adverse\s+events?)\s*[:=]?\s*(\d+)"""
     )
 
     fun auditFromPrompt(prompt: String): Audit? {
@@ -60,7 +60,7 @@ object TwoGroupStatsCalculator {
         val b = parseGroup("B", bBlock) ?: return null
         val recovery = compare(a.recovered, a.total, b.recovered, b.total)
         val adverse = compare(a.seriousAdverseEvents, a.total, b.seriousAdverseEvents, b.total)
-        val hindi = prompt.any { it in '\\u0900'..'\\u097F' }
+        val hindi = prompt.any { it in '\u0900'..'\u097F' }
         val report = if (hindi) renderHindi(a, b, recovery, adverse) else renderEnglish(a, b, recovery, adverse)
         return Audit(a, b, recovery, adverse, report)
     }
