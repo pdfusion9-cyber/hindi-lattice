@@ -640,3 +640,44 @@ cpp = cpp.replace(
 )
 cpp_path.write_text(cpp, encoding="utf-8")
 print("DHIR_NATIVE_MODEL_DIGEST_BOUND_TO_KV_SESSION_OK")
+
+
+# Keep the app-side snapshot call after each complete user turn, and restore
+# the previous native chat context before enabling the composer.
+main_path = Path(__file__).resolve().parents[1] / "app/src/main/java/ai/zenteiq/dhir/offline/MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+restore_anchor = "                promptInput.isEnabled = true\n                sendButton.isEnabled = true"
+if main.count(restore_anchor) != 1:
+    raise SystemExit("Expected one composer-enable anchor for restore sequence")
+main = main.replace(
+    restore_anchor,
+    "                // Restore after native model setup and before accepting the next prompt.\n"
+    "                val restored = withContext(Dispatchers.IO) {\n"
+    "                    sessionStateFile.parentFile?.mkdirs()\n"
+    "                    engine.restoreSession(sessionStateFile.absolutePath, sessionMetadataFile.absolutePath, sessionFingerprint)\n"
+    "                }\n"
+    "                if (restored) setStatus(\"पिछला context डिस्क से restore हुआ • Offline\", null)\n"
+    "                promptInput.isEnabled = true\n"
+    "                sendButton.isEnabled = true",
+    1
+)
+# Remove earlier restore hook to avoid restoring twice before model load.
+early_restore = r'''
+                // Restore the native KV cache from disk only if model/context fingerprint matches.
+                val restored = withContext(Dispatchers.IO) {
+                    sessionStateFile.parentFile?.mkdirs()
+                    engine.restoreSession(
+                        sessionStateFile.absolutePath,
+                        sessionMetadataFile.absolutePath,
+                        sessionFingerprint
+                    )
+                }
+                if (restored) {
+                    setStatus("पिछला KV session डिस्क से restore हुआ • Offline", null)
+                }
+'''
+if main.count(early_restore) != 1:
+    raise SystemExit("Expected one earlier restore hook to move")
+main = main.replace(early_restore, "", 1)
+main_path.write_text(main, encoding="utf-8")
+print("DHIR_SESSION_RESTORE_ORDER_FIXED")
