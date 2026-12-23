@@ -7,7 +7,7 @@ on:
     paths:
       - models/neurocore_edge/live_learning.py
       - models/neurocore_edge/disk_kv_cache.py
-      - models/neurocore_edge/test_live_learning_and_disk_kv.py models/neurocore_edge/prompt_aware_inference.py
+      - models/neurocore_edge/test_live_learning_and_disk_kv.py
       - models/neurocore_edge/prompt_aware_inference.py
       - models/neurocore_edge/adaptive_generation.py
       - models/neurocore_edge/dynamic_weight_activation.py
