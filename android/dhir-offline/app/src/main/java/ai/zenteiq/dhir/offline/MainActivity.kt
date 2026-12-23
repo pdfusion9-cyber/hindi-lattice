@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -85,14 +86,16 @@ class MainActivity : AppCompatActivity() {
             ))
         }
         adapter = ChatAdapter(messages) { position, message -> showMessageActions(position, message) }
-        setContentView(createInterface())
+        WindowCompat.setDecorFitsSystemWindows(window, true)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        setContentView(createInterface())
         startModel()
     }
 
     private fun createInterface(): LinearLayout {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
             setBackgroundColor(Color.rgb(16, 21, 33))
             setPadding(dp(16), dp(12), dp(16), dp(10))
         }
@@ -839,7 +842,7 @@ class MainActivity : AppCompatActivity() {
         private const val MODEL_ASSET = "Dhir-2B-Q4_K_M.gguf"
         private const val MODEL_FILE = "Dhir-2B-Q4_K_M.gguf"
         private const val MODEL_SHA256 = "c3c36fe99e06fc768eac5a441359785188d6be621f5beb7b5b12a0b55a57dfeb"
-        private const val MAX_NEW_TOKENS = 512
+        private const val MAX_NEW_TOKENS = 20_000
         private const val MAX_HISTORY = 80
         private const val MAX_ATTACHMENT_CHARS = 12000
         private const val REQUEST_VOICE = 1201
