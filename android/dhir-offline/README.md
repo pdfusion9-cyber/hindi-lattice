@@ -20,3 +20,20 @@ Runtime architecture support landed in commit f0c1664751b6a065c0a57de1d7c215f746
 
 ## Important
 The full architecture/parameter count is retained but Q4_K_M is lossy quantization, not bit-exact BF16. APK should only be released after native build, model-load smoke test, offline generation, memory and device install checks pass. Do not call it verified full capacity until these tests pass.
+
+
+## Memory-aware loading (layer-wise execution)
+
+The native inference target is patched by the reproducible CI script in \`scripts/prepare_runtime.py\`:
+
+- All original 28 Dhīr-2B dense layers are retained.
+- GGUF weights are file-backed with \`use_mmap=true\`; \`use_mlock=false\` prevents locking the entire mapped model in RAM.
+- Linux/Android page cache demand-loads mapped weight pages as the forward pass reaches tensors in successive layers. This is not explicit one-layer-at-a-time weight decompression; the native graph retains all model tensor references and paging is handled by the OS.
+- Default context is 4096 tokens.
+- Q8_0 key/value cache reduces context-memory footprint compared with F16.
+- Decode batch/ubatch are limited to 128.
+- CPU native inference, streaming generation, local history and a stop action.
+- APK includes the official Q4_K_M GGUF; first launch copies it to app-private storage and verifies SHA-256.
+- CI pins runtime source and checks model digest, APK package id and bundled GGUF.
+
+A successful CI APK build is not the same as an on-device inference validation. Release still requires install/run tests on the target phone, including airplane-mode generation and memory/thermal checks.
