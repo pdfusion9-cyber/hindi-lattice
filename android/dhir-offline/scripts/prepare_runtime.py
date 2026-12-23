@@ -438,3 +438,45 @@ impl_path.write_text(impl, encoding="utf-8")
 
 print("DHIR_DISK_KV_SESSION_PATCH_OK")
 print("session=llama_state_save_file/load_file metadata=model-fingerprint+token-ledger+chat-transcript")
+
+
+# Bind the JNI snapshot APIs to the app-private session directory.
+impl_path = runtime / "examples/llama.android/lib/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt"
+impl = impl_path.read_text(encoding="utf-8")
+anchor = "    /**\n     * Process the plain text system prompt"
+methods = r'''
+    override suspend fun saveSession(statePath: String, metadataPath: String, fingerprint: String): Boolean =
+        withContext(llamaDispatcher) {
+            if (_state.value !is InferenceEngine.State.ModelReady) return@withContext false
+            saveSessionNative(statePath, metadataPath, fingerprint)
+        }
+
+    override suspend fun restoreSession(statePath: String, metadataPath: String, fingerprint: String): Boolean =
+        withContext(llamaDispatcher) {
+            if (_state.value !is InferenceEngine.State.ModelReady) return@withContext false
+            restoreSessionNative(statePath, metadataPath, fingerprint)
+        }
+
+'''
+if impl.count(anchor) != 1:
+    raise SystemExit("Expected exactly one Kotlin implementation insertion anchor")
+impl = impl.replace(anchor, methods + anchor, 1)
+impl_path.write_text(impl, encoding="utf-8")
+
+interface_path = runtime / "examples/llama.android/lib/src/main/java/com/arm/aichat/InferenceEngine.kt"
+interface = interface_path.read_text(encoding="utf-8")
+interface_anchor = "    /**\n     * Unloads the currently loaded model.\n     */"
+interface_methods = r'''
+    /** Save the current token/KV session to app-private disk storage. */
+    suspend fun saveSession(statePath: String, metadataPath: String, fingerprint: String): Boolean
+
+    /** Restore a compatible token/KV session for the loaded model. */
+    suspend fun restoreSession(statePath: String, metadataPath: String, fingerprint: String): Boolean
+
+'''
+if interface.count(interface_anchor) != 1:
+    raise SystemExit("Expected exactly one InferenceEngine interface insertion anchor")
+interface = interface.replace(interface_anchor, interface_methods + interface_anchor, 1)
+interface_path.write_text(interface, encoding="utf-8")
+
+print("DHIR_SESSION_INTERFACE_AND_IMPL_OK")
