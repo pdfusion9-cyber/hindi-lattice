@@ -66,6 +66,89 @@ object TestTimeCompute {
         )
     }
 
+    /**
+     * Open-ended generation in 20K-token units. The runtime's context is rolling,
+     * so a continuation carries a compact summary and the last 1K visible tokens
+     * rather than pinning the entire transcript in RAM.
+     *
+     * A chunk boundary is not treated as answer completion. The chain continues
+     * until a natural end marker, user cancellation, recoverable runtime failure
+     * exhaustion, or a repeated-output/stall guard.
+     */
+    fun generateChained(
+        engine: InferenceEngine,
+        userPrompt: String,
+        effort: Effort,
+        isComplete: suspend (String) -> Boolean,
+        summarize: suspend (String, String) -> String,
+        onChunk: suspend (Int, String) -> Unit,
+        maxRecoverableRetries: Int = 3,
+        maxStalledChunks: Int = 2
+    ): Flow<String> = flow {
+        require(userPrompt.isNotBlank())
+        require(maxRecoverableRetries >= 0 && maxStalledChunks >= 1)
+        var chainPrompt = userPrompt
+        var compactState = ""
+        var retries = 0
+        var stalledChunks = 0
+        var chunkIndex = 0
+        val rollingTail = StringBuilder()
+
+        while (true) {
+            val unit = StringBuilder()
+            try {
+                engine.sendUserPrompt(chainPrompt, TOKEN_CHAIN_UNIT).collect { token ->
+                    unit.append(token)
+                    rollingTail.append(token)
+                    if (rollingTail.length > 16_000) {
+                        rollingTail.delete(0, rollingTail.length - 16_000)
+                    }
+                    emit(token)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (retries++ >= maxRecoverableRetries) throw failure
+                val recoveryPrompt = if (isHindi(userPrompt)) {
+                    "पिछला चरण runtime त्रुटि के कारण रुक गया। उसी काम को जारी रखें; पहले से निकले उत्तर को दोहराएँ नहीं। " +
+                    "यदि कोई ठोस त्रुटि दिखती है तो उसे सुधारें।\n\nमूल अनुरोध:\n$userPrompt\n\nसहेजा गया संदर्भ:\n$compactState\n\nहाल का output:\n$rollingTail\n\nअब सीधे आगे जारी रखें।"
+                } else {
+                    "The previous generation segment stopped due to a runtime error. Continue the same task; do not repeat the already emitted answer. Correct any concrete mistake.\n\nOriginal request:\n$userPrompt\n\nSaved state:\n$compactState\n\nRecent output:\n$rollingTail\n\nContinue directly."
+                }
+                chainPrompt = recoveryPrompt
+                continue
+            }
+
+            retries = 0
+            chunkIndex++
+            val chunkText = unit.toString().trim()
+            onChunk(chunkIndex, chunkText)
+            if (chunkText.isBlank()) {
+                stalledChunks++
+            } else {
+                val nextState = summarize(userPrompt, compactState + "\n" + chunkText)
+                if (nextState.isBlank() || nextState == compactState) stalledChunks++ else stalledChunks = 0
+                compactState = nextState
+            }
+
+            if (isComplete(userPrompt + "\n" + compactState + "\n" + rollingTail)) break
+            if (stalledChunks >= maxStalledChunks) {
+                emit("\n[Dhīr: continuation stopped because repeated segments made no progress. Tap Continue to retry.]")
+                break
+            }
+
+            chainPrompt = if (isHindi(userPrompt)) {
+                "यह पिछले 20,000-token चरण का continuation है। मूल काम पूरा होने तक आगे बढ़ें। " +
+                "पहले उत्तर को दोहराएँ नहीं; compact state और हाल के tokens का उपयोग करें। " +
+                "यदि पहले चरण में गलती है तो स्पष्ट रूप से सुधारें।\n\nमूल अनुरोध:\n$userPrompt\n\nसार/सहेजा गया state:\n$compactState\n\nहाल के tokens:\n$rollingTail\n\nअगला चरण सीधे जारी करें।"
+            } else {
+                "Continue the previous 20,000-token generation unit until the original task is complete. " +
+                "Do not repeat earlier output; use compact state and recent tokens. Correct earlier mistakes explicitly if needed.\n\n" +
+                "Original request:\n$userPrompt\n\nCompact saved state:\n$compactState\n\nRecent tokens:\n$rollingTail\n\nContinue with the next segment directly."
+            }
+        }
+    }
+
     fun generate(
         engine: InferenceEngine,
         userPrompt: String,
