@@ -12,6 +12,9 @@ import android.view.WindowManager
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.PopupMenu
+import android.widget.Toast
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -50,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var attachButton: MaterialButton
     private lateinit var voiceButton: MaterialButton
     private lateinit var clearButton: MaterialButton
+    private lateinit var moreButton: MaterialButton
     private var reasoningEffort: TestTimeCompute.Effort = TestTimeCompute.Effort.AUTO
     private var activeChatId: String = "default"
     private var activeChatTitle: String = "Dhīr Chat"
@@ -80,7 +84,7 @@ class MainActivity : AppCompatActivity() {
                 false
             ))
         }
-        adapter = ChatAdapter(messages)
+        adapter = ChatAdapter(messages) { position, message -> showMessageActions(position, message) }
         setContentView(createInterface())
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         startModel()
@@ -119,6 +123,9 @@ class MainActivity : AppCompatActivity() {
         historyButton = smallButton("☰", Color.rgb(44, 57, 75)) { showChatHistory() }
         historyButton.contentDescription = "Chat history"
         header.addView(historyButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        moreButton = smallButton("⋮", Color.rgb(44, 57, 75)) { showMoreOptions() }
+        moreButton.contentDescription = "More chat options"
+        header.addView(moreButton, LinearLayout.LayoutParams(dp(42), dp(42)))
         header.addView(TextView(this).apply {
             text = "OFFLINE"
             textSize = 11f
@@ -177,6 +184,36 @@ class MainActivity : AppCompatActivity() {
         actionRow.addView(clearButton, LinearLayout.LayoutParams(dp(42), dp(42)))
         root.addView(actionRow)
 
+        val suggestionStrip = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        }
+        val suggestionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(7))
+        }
+        listOf("समझाइए", "तुलना करें", "सारांश दें", "उदाहरण दें", "कदम-दर-कदम हल") .forEach { suggestion ->
+            val chip = TextView(this).apply {
+                text = suggestion
+                textSize = 12f
+                setTextColor(Color.rgb(205, 218, 231))
+                setPadding(dp(13), dp(8), dp(13), dp(8))
+                background = rounded(Color.rgb(31, 43, 59), 18)
+                setOnClickListener {
+                    val current = promptInput.text.toString().trim()
+                    promptInput.setText(if (current.isEmpty()) "$suggestion: " else "$current\\n$suggestion: ")
+                    promptInput.setSelection(promptInput.text.length)
+                    promptInput.requestFocus()
+                }
+            }
+            val chipParams = LinearLayout.LayoutParams(-2, -2)
+            chipParams.marginEnd = dp(8)
+            suggestionRow.addView(chip, chipParams)
+        }
+        suggestionStrip.addView(suggestionRow)
+        root.addView(suggestionStrip, LinearLayout.LayoutParams(-1, -2))
+
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -197,24 +234,19 @@ class MainActivity : AppCompatActivity() {
             isEnabled = false
         }
         composer.addView(promptInput, LinearLayout.LayoutParams(0, -2, 1f))
+        promptInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND && generationJob?.isActive != true) {
+                sendPrompt()
+                true
+            } else false
+        }
         reasoningModeButton = MaterialButton(this).apply {
             text = "Auto"
             isAllCaps = false
             cornerRadius = dp(18)
             setTextColor(Color.rgb(241, 245, 249))
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(44, 57, 75))
-            setOnClickListener {
-                reasoningEffort = when (reasoningEffort) {
-                    TestTimeCompute.Effort.FAST -> TestTimeCompute.Effort.AUTO
-                    TestTimeCompute.Effort.AUTO -> TestTimeCompute.Effort.DEEP
-                    TestTimeCompute.Effort.DEEP -> TestTimeCompute.Effort.FAST
-                }
-                text = when (reasoningEffort) {
-                    TestTimeCompute.Effort.FAST -> "Fast"
-                    TestTimeCompute.Effort.AUTO -> "Auto"
-                    TestTimeCompute.Effort.DEEP -> "Deep"
-                }
-            }
+            setOnClickListener { showReasoningPicker() }
         }
         composer.addView(reasoningModeButton, LinearLayout.LayoutParams(-2, dp(46)))
         sendButton = MaterialButton(this).apply {
@@ -352,11 +384,15 @@ class MainActivity : AppCompatActivity() {
 
     private fun sendPrompt() {
         val prompt = promptInput.text.toString().trim()
-        val engine = inference ?: return
         if (prompt.isEmpty() || generationJob?.isActive == true) return
-
         promptInput.setText("")
-        addMessage(prompt, true)
+        startGeneration(prompt, addUserMessage = true)
+    }
+
+    private fun startGeneration(prompt: String, addUserMessage: Boolean) {
+        val engine = inference ?: return
+        if (prompt.isBlank() || generationJob?.isActive == true) return
+        if (addUserMessage) addMessage(prompt, true)
         val assistantIndex = messages.size
         messages.add(ChatMessage("", false))
         adapter.notifyItemInserted(assistantIndex)
@@ -366,6 +402,7 @@ class MainActivity : AppCompatActivity() {
 
         val response = StringBuilder()
         val selectedEffort = reasoningEffort
+        setStatus("${selectedEffort.name.lowercase().replaceFirstChar { it.uppercase() }} mode • Dhīr सोच रहा है…", null)
         if (activeChatTitle == "New chat" && messages.count { it.fromUser } == 1) {
             activeChatTitle = prompt.take(36).ifBlank { "New chat" }
         }
@@ -519,6 +556,142 @@ class MainActivity : AppCompatActivity() {
                 setStatus("चैट खोलने में त्रुटि: " + (error.message ?: "unknown"), null)
             }
         }
+    }
+
+    private fun showMoreOptions() {
+        val menu = PopupMenu(this, moreButton)
+        menu.menu.add("Search this chat")
+        menu.menu.add("Export conversation")
+        menu.menu.add("Reasoning mode")
+        menu.menu.add("Model information")
+        menu.menu.add("Clear current chat")
+        menu.setOnMenuItemClickListener { item ->
+            when (item.title.toString()) {
+                "Search this chat" -> searchCurrentChat()
+                "Export conversation" -> exportCurrentChat()
+                "Reasoning mode" -> showReasoningPicker()
+                "Model information" -> showModelInformation()
+                "Clear current chat" -> clearCurrentChat()
+            }
+            true
+        }
+        menu.show()
+    }
+
+    private fun showReasoningPicker() {
+        val labels = arrayOf("Fast — एक generation pass", "Auto — प्रश्न के अनुसार 1–2 passes", "Deep — अधिकतम 3 passes")
+        val selected = when (reasoningEffort) {
+            TestTimeCompute.Effort.FAST -> 0
+            TestTimeCompute.Effort.AUTO -> 1
+            TestTimeCompute.Effort.DEEP -> 2
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Reasoning effort")
+            .setSingleChoiceItems(labels, selected) { dialog, which ->
+                reasoningEffort = when (which) {
+                    0 -> TestTimeCompute.Effort.FAST
+                    2 -> TestTimeCompute.Effort.DEEP
+                    else -> TestTimeCompute.Effort.AUTO
+                }
+                reasoningModeButton.text = when (reasoningEffort) {
+                    TestTimeCompute.Effort.FAST -> "Fast"
+                    TestTimeCompute.Effort.AUTO -> "Auto"
+                    TestTimeCompute.Effort.DEEP -> "Deep"
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showModelInformation() {
+        val info = "Dhīr-2B • मूल dense architecture\\n28 Transformer layers • 131,072-token vocabulary\\nQ4_K_M weights • CPU / offline inference\\nDisk-backed KV snapshots • 4K default context\\nReasoning mode: ${reasoningEffort.name}\\n\\nपहली बार model को app storage में copy किया जाता है। Live inference के समय KV cache RAM में रहता है।"
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Model & device")
+            .setMessage(info)
+            .setPositiveButton("OK", null)
+            .show()
+    }
+
+    private fun searchCurrentChat() {
+        val queryInput = EditText(this).apply {
+            hint = "इस conversation में खोजें"
+            setSingleLine(true)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Search messages")
+            .setView(queryInput)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Search") { _, _ ->
+                val query = queryInput.text.toString().trim()
+                if (query.isNotEmpty()) {
+                    val found = messages.indexOfLast { it.text.contains(query, ignoreCase = true) }
+                    if (found >= 0) chatList.smoothScrollToPosition(found)
+                    else Toast.makeText(this, "कोई matching message नहीं मिला", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
+    }
+
+    private fun exportCurrentChat() {
+        val transcript = messages.joinToString("\\n\\n") { message ->
+            (if (message.fromUser) "You" else "Dhīr") + ":\\n" + message.text
+        }
+        if (transcript.isBlank()) return
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, activeChatTitle)
+            putExtra(Intent.EXTRA_TEXT, transcript)
+        }
+        startActivity(Intent.createChooser(intent, "Export Dhīr conversation"))
+    }
+
+    private fun showMessageActions(position: Int, message: ChatMessage) {
+        val actions = mutableListOf("Copy", "Share")
+        if (message.fromUser) actions.add("Edit prompt") else actions.add("Regenerate answer")
+        android.app.AlertDialog.Builder(this)
+            .setItems(actions.toTypedArray()) { _, which ->
+                when (actions[which]) {
+                    "Copy" -> {
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Dhīr message", message.text))
+                        Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+                    }
+                    "Share" -> {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, message.text)
+                        }
+                        startActivity(Intent.createChooser(intent, "Share message"))
+                    }
+                    "Edit prompt" -> editPromptAt(position)
+                    "Regenerate answer" -> regenerateFromLastUserMessage()
+                }
+            }
+            .show()
+    }
+
+    private fun editPromptAt(position: Int) {
+        if (position !in messages.indices || generationJob?.isActive == true) return
+        val original = messages[position].text
+        while (messages.size > position) messages.removeAt(messages.lastIndex)
+        adapter.notifyDataSetChanged()
+        persistHistory()
+        promptInput.setText(original)
+        promptInput.setSelection(promptInput.text.length)
+        promptInput.requestFocus()
+        setStatus("Prompt editable है। संशोधित करके Send दबाएँ।", null)
+    }
+
+    private fun regenerateFromLastUserMessage() {
+        if (generationJob?.isActive == true) return
+        val userIndex = messages.indexOfLast { it.fromUser }
+        if (userIndex < 0) return
+        val prompt = messages[userIndex].text
+        while (messages.size > userIndex + 1) messages.removeAt(messages.lastIndex)
+        adapter.notifyDataSetChanged()
+        persistHistory()
+        startGeneration(prompt, addUserMessage = false)
     }
 
     private fun showChatHistory() {
