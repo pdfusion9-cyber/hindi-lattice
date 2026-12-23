@@ -82,6 +82,18 @@ jobs:
           "$AAPT" dump badging "$apk" | grep -F "package: name='ai.zenteiq.dhir.offline'"
           sha256sum "$apk" | tee android/dhir-offline/app/build/outputs/apk/debug/apk.sha256
           stat -c "apk_bytes=%s" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Android UI static sanity checks
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('android/dhir-offline/app/src/main/java/ai/zenteiq/dhir/offline/MainActivity.kt')
+          s = p.read_text()
+          required = ['showReasoningPicker()', 'searchCurrentChat()', 'exportCurrentChat()', 'showMessageActions(', 'startGeneration(prompt, addUserMessage = false)', 'HorizontalScrollView']
+          missing = [x for x in required if x not in s]
+          if missing:
+              raise SystemExit('UI feature check missing: ' + ', '.join(missing))
+          print('UI sanity checks: PASS')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: Dhir-AI-Offline-ChatGPT-UI-arm64-debug
