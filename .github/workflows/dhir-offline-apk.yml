@@ -1,0 +1,96 @@
+name: Dhīr Offline Android APK
+
+on:
+  push:
+    branches:
+      - "feat/dhir2b-android-offline-chat-20261223"
+    paths:
+      - "android/dhir-offline/**"
+      - ".github/workflows/dhir-offline-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm64:
+    name: Build offline arm64 APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      RUNTIME_SHA: e4503163bdb5636369779bfebfee742deb2a3a61
+      MODEL_SHA256: c3c36fe99e06fc768eac5a441359785188d6be621f5beb7b5b12a0b55a57dfeb
+    steps:
+      - name: Checkout Dhīr Offline app
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android NDK and CMake
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.13113456" \
+            "cmake;3.31.6"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+
+      - name: Fetch the Dhīr-capable native runtime at an immutable commit
+        run: |
+          git clone --depth 1 --branch dhir https://github.com/zenteiq-research/llama.cpp.git android/dhir-offline/runtime
+          actual="$(git -C android/dhir-offline/runtime rev-parse HEAD)"
+          test "$actual" = "$RUNTIME_SHA"
+          echo "runtime_commit=$actual" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply memory-mapped layer-wise inference settings
+        run: |
+          python3 android/dhir-offline/scripts/prepare_runtime.py android/dhir-offline/runtime
+
+      - name: Download and verify the official Dhīr-2B Q4_K_M model
+        run: |
+          mkdir -p android/dhir-offline/app/src/main/assets
+          curl --fail --location --retry 8 --retry-all-errors \
+            "https://huggingface.co/zenteiq-ai/Dhir-2B-GGUF/resolve/main/Dhir-2B-Q4_K_M.gguf?download=true" \
+            --output android/dhir-offline/app/src/main/assets/Dhir-2B-Q4_K_M.gguf
+          echo "$MODEL_SHA256  android/dhir-offline/app/src/main/assets/Dhir-2B-Q4_K_M.gguf" | sha256sum --check
+          echo "model_sha256=$MODEL_SHA256" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build arm64 debug APK
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+        run: |
+          gradle -p android/dhir-offline \
+            --no-daemon --stacktrace --max-workers=2 \
+            :app:assembleDebug
+
+      - name: Verify APK packaging
+        run: |
+          apk="android/dhir-offline/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          unzip -l "$apk" | grep -F "assets/Dhir-2B-Q4_K_M.gguf"
+          aapt dump badging "$apk" | grep -F "package: name='ai.zenteiq.dhir.offline'"
+          sha256sum "$apk" | tee android/dhir-offline/app/build/outputs/apk/debug/apk.sha256
+          stat -c "apk_bytes=%s" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Dhir-AI-Offline-arm64-debug
+          path: |
+            android/dhir-offline/app/build/outputs/apk/debug/app-debug.apk
+            android/dhir-offline/app/build/outputs/apk/debug/apk.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
