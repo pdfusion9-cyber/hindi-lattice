@@ -29,6 +29,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import ai.zenteiq.dhir.offline.TestTimeCompute
 
 class MainActivity : AppCompatActivity() {
     private lateinit var statusView: TextView
@@ -37,6 +38,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var promptInput: EditText
     private lateinit var sendButton: MaterialButton
     private lateinit var adapter: ChatAdapter
+    private lateinit var reasoningModeButton: MaterialButton
+    private var reasoningEffort: TestTimeCompute.Effort = TestTimeCompute.Effort.AUTO
 
     private val messages = mutableListOf<ChatMessage>()
     private var inference: InferenceEngine? = null
@@ -147,6 +150,26 @@ class MainActivity : AppCompatActivity() {
             isEnabled = false
         }
         composer.addView(promptInput, LinearLayout.LayoutParams(0, -2, 1f))
+        reasoningModeButton = MaterialButton(this).apply {
+            text = "Auto"
+            isAllCaps = false
+            cornerRadius = dp(18)
+            setTextColor(Color.rgb(241, 245, 249))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(44, 57, 75))
+            setOnClickListener {
+                reasoningEffort = when (reasoningEffort) {
+                    TestTimeCompute.Effort.FAST -> TestTimeCompute.Effort.AUTO
+                    TestTimeCompute.Effort.AUTO -> TestTimeCompute.Effort.DEEP
+                    TestTimeCompute.Effort.DEEP -> TestTimeCompute.Effort.FAST
+                }
+                text = when (reasoningEffort) {
+                    TestTimeCompute.Effort.FAST -> "Fast"
+                    TestTimeCompute.Effort.AUTO -> "Auto"
+                    TestTimeCompute.Effort.DEEP -> "Deep"
+                }
+            }
+        }
+        composer.addView(reasoningModeButton, LinearLayout.LayoutParams(-2, dp(46)))
         sendButton = MaterialButton(this).apply {
             text = "Send"
             isAllCaps = false
@@ -292,10 +315,16 @@ class MainActivity : AppCompatActivity() {
         promptInput.isEnabled = false
 
         val response = StringBuilder()
+        val selectedEffort = reasoningEffort
         generationJob = lifecycleScope.launch {
             try {
                 withContext(Dispatchers.Default) {
-                    engine.sendUserPrompt(prompt, MAX_NEW_TOKENS).collect { token ->
+                    TestTimeCompute.generate(
+                        engine = engine,
+                        userPrompt = prompt,
+                        maxNewTokens = MAX_NEW_TOKENS,
+                        effort = selectedEffort
+                    ).collect { token ->
                         response.append(token)
                         withContext(Dispatchers.Main) {
                             messages[assistantIndex] = ChatMessage(response.toString(), false)
