@@ -1,0 +1,381 @@
+package ai.zenteiq.dhir.offline
+
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.arm.aichat.AiChat
+import com.arm.aichat.InferenceEngine
+import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.Locale
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var statusView: TextView
+    private lateinit var progressBar: ProgressBar
+    private lateinit var chatList: RecyclerView
+    private lateinit var promptInput: EditText
+    private lateinit var sendButton: MaterialButton
+    private lateinit var adapter: ChatAdapter
+
+    private val messages = mutableListOf<ChatMessage>()
+    private var inference: InferenceEngine? = null
+    private var generationJob: Job? = null
+    private val modelFile: File
+        get() = File(File(filesDir, "models"), MODEL_FILE)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        messages.addAll(readHistory())
+        if (messages.isEmpty()) {
+            messages.add(ChatMessage(
+                "नमस्ते! मैं मूल Dhīr-2B हूँ। मॉडल इस फोन पर स्थानीय रूप से चलेगा; चैट के लिए इंटरनेट या API की जरूरत नहीं है।",
+                false
+            ))
+        }
+        adapter = ChatAdapter(messages)
+        setContentView(createInterface())
+        startModel()
+    }
+
+    private fun createInterface(): LinearLayout {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(16, 21, 33))
+            setPadding(dp(16), dp(12), dp(16), dp(10))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val titleColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        titleColumn.addView(TextView(this).apply {
+            text = "Dhīr AI"
+            textSize = 25f
+            setTextColor(Color.rgb(241, 245, 249))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        titleColumn.addView(TextView(this).apply {
+            text = "ORIGINAL DENSE 2B  •  ON-DEVICE"
+            textSize = 10f
+            letterSpacing = 0.08f
+            setTextColor(Color.rgb(166, 179, 196))
+        })
+        header.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(TextView(this).apply {
+            text = "OFFLINE"
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(121, 224, 195))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            background = rounded(Color.rgb(25, 61, 60), 40)
+        })
+        root.addView(header)
+
+        statusView = TextView(this).apply {
+            text = "मूल Dhīr-2B तैयार किया जा रहा है…"
+            textSize = 12f
+            setTextColor(Color.rgb(166, 179, 196))
+            setPadding(dp(2), dp(13), dp(2), dp(5))
+        }
+        root.addView(statusView)
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 1000
+            progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(121, 224, 195))
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(35, 46, 62))
+            visibility = android.view.View.GONE
+        }
+        root.addView(progressBar, LinearLayout.LayoutParams(-1, dp(5)))
+
+        chatList = RecyclerView(this).apply {
+            layoutManager = LinearLayoutManager(this@MainActivity).apply { stackFromEnd = true }
+            adapter = this@MainActivity.adapter
+            setPadding(0, dp(10), 0, dp(12))
+            clipToPadding = false
+            overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        root.addView(chatList, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(Color.rgb(23, 31, 45), 24)
+            setPadding(dp(10), dp(5), dp(6), dp(5))
+        }
+        promptInput = EditText(this).apply {
+            hint = "Dhīr से कुछ पूछें…"
+            setHintTextColor(Color.rgb(137, 151, 170))
+            setTextColor(Color.rgb(241, 245, 249))
+            textSize = 15f
+            minLines = 1
+            maxLines = 4
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setSingleLine(false)
+            background = null
+            setPadding(dp(8), dp(8), dp(6), dp(8))
+            isEnabled = false
+        }
+        composer.addView(promptInput, LinearLayout.LayoutParams(0, -2, 1f))
+        sendButton = MaterialButton(this).apply {
+            text = "Send"
+            isAllCaps = false
+            cornerRadius = dp(18)
+            setTextColor(Color.rgb(16, 21, 33))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(121, 224, 195))
+            isEnabled = false
+            setOnClickListener {
+                if (generationJob?.isActive == true) stopGeneration() else sendPrompt()
+            }
+        }
+        composer.addView(sendButton, LinearLayout.LayoutParams(-2, dp(46)))
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2))
+
+        root.addView(TextView(this).apply {
+            text = "28 layers  •  memory-mapped weights  •  local chat history"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(119, 135, 156))
+            setPadding(0, dp(8), 0, 0)
+        })
+        return root
+    }
+
+    private fun startModel() {
+        lifecycleScope.launch {
+            try {
+                setStatus("पहली बार मॉडल को फोन के सुरक्षित storage में तैयार किया जा रहा है…", null)
+                val localModel = ensureBundledModel()
+                setStatus("CPU inference engine शुरू हो रहा है…", null)
+
+                val engine = withContext(Dispatchers.Default) {
+                    AiChat.getInferenceEngine(applicationContext)
+                }
+                inference = engine
+
+                lifecycleScope.launch {
+                    engine.state.collect { state ->
+                        when (state) {
+                            is InferenceEngine.State.Error -> setStatus("Runtime error: " + state.exception.message, null)
+                            InferenceEngine.State.LoadingModel -> setStatus("Dhīr की layers map की जा रही हैं…", null)
+                            InferenceEngine.State.ModelReady -> setStatus("Dhīr-2B तैयार • 28/28 layers • Offline", null)
+                            InferenceEngine.State.Generating -> setStatus("Dhīr सोच रहा है…", null)
+                            else -> Unit
+                        }
+                    }
+                }
+
+                setStatus("Dhīr-2B के 28 layers map हो रहे हैं…", null)
+                withContext(Dispatchers.IO) {
+                    engine.loadModel(localModel.absolutePath)
+                }
+                promptInput.isEnabled = true
+                sendButton.isEnabled = true
+                setStatus("तैयार • मूल Dhīr-2B • 28 layers • Offline", null)
+            } catch (error: Exception) {
+                setStatus("मॉडल शुरू नहीं हुआ: " + (error.message ?: "अज्ञात त्रुटि"), null)
+                addMessage("मॉडल लोड नहीं हो सका। APK में bundled model और runtime build जाँचें।", false)
+            }
+        }
+    }
+
+    private suspend fun ensureBundledModel(): File = withContext(Dispatchers.IO) {
+        val target = modelFile
+        val marker = File(target.parentFile, "model.sha256")
+        if (target.isFile && target.length() > 1_000_000_000L && marker.isFile &&
+            marker.readText().trim() == MODEL_SHA256
+        ) {
+            return@withContext target
+        }
+
+        target.parentFile?.mkdirs()
+        val temporary = File(target.parentFile, MODEL_FILE + ".partial")
+        temporary.delete()
+
+        val expectedLength = assets.openFd(MODEL_ASSET).use { it.length }
+        val digest = MessageDigest.getInstance("SHA-256")
+        var copied = 0L
+        assets.open(MODEL_ASSET).buffered(1024 * 1024).use { input ->
+            FileOutputStream(temporary).buffered(1024 * 1024).use { output ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    digest.update(buffer, 0, count)
+                    copied += count
+                    if (copied % (8L * 1024L * 1024L) < buffer.size) {
+                        val percent = if (expectedLength > 0) (copied * 1000L / expectedLength).toInt() else 0
+                        withContext(Dispatchers.Main) {
+                            statusView.text = "मॉडल तैयार हो रहा है… " + (copied / (1024L * 1024L)) + " MB"
+                            progressBar.visibility = android.view.View.VISIBLE
+                            progressBar.isIndeterminate = expectedLength <= 0
+                            if (expectedLength > 0) progressBar.progress = percent
+                        }
+                    }
+                }
+            }
+        }
+
+        val actualHash = digest.digest().joinToString("") {
+            String.format(Locale.ROOT, "%02x", it.toInt() and 0xff)
+        }
+        if (copied != expectedLength || actualHash != MODEL_SHA256) {
+            temporary.delete()
+            throw IllegalStateException("Bundled Dhīr model checksum/length verification failed")
+        }
+        if (target.exists()) target.delete()
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+        marker.writeText(MODEL_SHA256)
+        withContext(Dispatchers.Main) {
+            progressBar.visibility = android.view.View.GONE
+            progressBar.progress = 0
+        }
+        target
+    }
+
+    private fun sendPrompt() {
+        val prompt = promptInput.text.toString().trim()
+        val engine = inference ?: return
+        if (prompt.isEmpty() || generationJob?.isActive == true) return
+
+        promptInput.setText("")
+        addMessage(prompt, true)
+        val assistantIndex = messages.size
+        messages.add(ChatMessage("", false))
+        adapter.notifyItemInserted(assistantIndex)
+        chatList.scrollToPosition(assistantIndex)
+        sendButton.text = "Stop"
+        promptInput.isEnabled = false
+
+        val response = StringBuilder()
+        generationJob = lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.Default) {
+                    engine.sendUserPrompt(prompt, MAX_NEW_TOKENS).collect { token ->
+                        response.append(token)
+                        withContext(Dispatchers.Main) {
+                            messages[assistantIndex] = ChatMessage(response.toString(), false)
+                            adapter.notifyItemChanged(assistantIndex)
+                            chatList.scrollToPosition(assistantIndex)
+                        }
+                    }
+                }
+            } catch (_: CancellationException) {
+                if (response.isEmpty()) response.append("उत्तर रोक दिया गया।")
+                messages[assistantIndex] = ChatMessage(response.toString(), false)
+            } catch (error: Exception) {
+                messages[assistantIndex] = ChatMessage("Inference error: " + (error.message ?: "unknown"), false)
+            } finally {
+                persistHistory()
+                adapter.notifyItemChanged(assistantIndex)
+                sendButton.text = "Send"
+                promptInput.isEnabled = true
+                setStatus("तैयार • Offline • Dhīr-2B", null)
+                generationJob = null
+            }
+        }
+    }
+
+    private fun stopGeneration() {
+        generationJob?.cancel()
+        setStatus("Generation रोकी जा रही है…", null)
+    }
+
+    private fun addMessage(text: String, fromUser: Boolean) {
+        messages.add(ChatMessage(text, fromUser))
+        adapter.notifyItemInserted(messages.lastIndex)
+        chatList.scrollToPosition(messages.lastIndex)
+        persistHistory()
+    }
+
+    private fun readHistory(): List<ChatMessage> {
+        return try {
+            val json = JSONArray(getSharedPreferences(PREFS, MODE_PRIVATE).getString(HISTORY_KEY, "[]"))
+            buildList {
+                for (index in 0 until json.length()) {
+                    val item = json.getJSONObject(index)
+                    add(ChatMessage(item.optString("text"), item.optBoolean("user")))
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun persistHistory() {
+        val json = JSONArray()
+        messages.takeLast(MAX_HISTORY).forEach { item ->
+            json.put(JSONObject().put("text", item.text).put("user", item.fromUser))
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString(HISTORY_KEY, json.toString())
+            .apply()
+    }
+
+    private fun setStatus(message: String, progress: Int?) {
+        runOnUiThread {
+            statusView.text = message
+            progressBar.visibility = if (progress == null) android.view.View.GONE else android.view.View.VISIBLE
+            if (progress != null) {
+                progressBar.isIndeterminate = progress < 0
+                if (progress >= 0) progressBar.progress = progress
+            }
+        }
+    }
+
+    private fun rounded(color: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onStop() {
+        generationJob?.cancel()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        inference?.destroy()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val MODEL_ASSET = "Dhir-2B-Q4_K_M.gguf"
+        private const val MODEL_FILE = "Dhir-2B-Q4_K_M.gguf"
+        private const val MODEL_SHA256 = "c3c36fe99e06fc768eac5a441359785188d6be621f5beb7b5b12a0b55a57dfeb"
+        private const val MAX_NEW_TOKENS = 512
+        private const val MAX_HISTORY = 80
+        private const val PREFS = "dhir_offline_chat"
+        private const val HISTORY_KEY = "messages"
+    }
+}
