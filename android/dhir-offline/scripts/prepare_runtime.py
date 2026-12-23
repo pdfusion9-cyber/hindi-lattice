@@ -27,6 +27,8 @@ for required in (cpp_path, interface_path, impl_path):
 cpp = cpp_path.read_text(encoding="utf-8")
 cpp = replace_once(cpp, "#include <unistd.h>", "#include <unistd.h>\n#include <fstream>\n#include <cstdio>\n#include <cstdint>", "session includes")
 cpp = replace_once(cpp, "constexpr int   DEFAULT_CONTEXT_SIZE    = 8192;", "constexpr int   DEFAULT_CONTEXT_SIZE    = 4096;", "default context")
+cpp = replace_once(cpp, "constexpr int   OVERFLOW_HEADROOM      = 4;", "constexpr int   OVERFLOW_HEADROOM      = 4;", "context headroom")
+cpp = replace_once(cpp, "    current_position -= n_discard;", "    current_position -= n_discard;\n    stop_generation_position -= n_discard;", "adjust generation target after context shift")
 cpp = replace_once(cpp, "constexpr int   BATCH_SIZE              = 512;", "constexpr int   BATCH_SIZE              = 128;", "batch size")
 cpp = replace_once(
     cpp,
