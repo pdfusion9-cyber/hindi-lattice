@@ -83,7 +83,9 @@ jobs:
           apk="android/dhir-offline/app/build/outputs/apk/debug/app-debug.apk"
           test -s "$apk"
           unzip -l "$apk" | grep -F "assets/Dhir-2B-Q4_K_M.gguf"
-          aapt dump badging "$apk" | grep -F "package: name='ai.zenteiq.dhir.offline'"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$AAPT"
+          "$AAPT" dump badging "$apk" | grep -F "package: name='ai.zenteiq.dhir.offline'"
           sha256sum "$apk" | tee android/dhir-offline/app/build/outputs/apk/debug/apk.sha256
           stat -c "apk_bytes=%s" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
 
