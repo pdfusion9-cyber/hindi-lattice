@@ -64,6 +64,25 @@ jobs:
             --continue-at - "$model_url" --output "$model_file"
           test -s "$model_file"
           echo "$MODEL_SHA256  android/dhir-offline/app/src/main/assets/Dhir-2B-Q4_K_M.gguf" | sha256sum --check
+      - name: Verify 20K generation cap and keyboard resize behavior
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('android/dhir-offline/app/src/main/java/ai/zenteiq/dhir/offline')
+          ttc = (root / 'TestTimeCompute.kt').read_text()
+          main = (root / 'MainActivity.kt').read_text()
+          adapter = (root / 'ChatAdapter.kt').read_text()
+          native_patch = Path('android/dhir-offline/scripts/prepare_runtime.py').read_text()
+          checks = {
+              'TTC accepts up to 20K': 'maxNewTokens in 1..20_000' in ttc,
+              'APK requests 20K output': 'MAX_NEW_TOKENS = 20_000' in main,
+              'IME resize enabled': 'SOFT_INPUT_ADJUST_RESIZE' in main and 'setDecorFitsSystemWindows(window, true)' in main,
+              'adapter exposes long-press': 'onMessageLongPress: (Int, ChatMessage) -> Unit' in adapter,
+              'context shift moves stop target': 'stop_generation_position -= n_discard' in native_patch,
+          }
+          for label, ok in checks.items(): print(('PASS' if ok else 'FAIL') + ': ' + label)
+          if not all(checks.values()): raise SystemExit(1)
+          PY
       - name: Compile runtime, Kotlin and run unit tests
         env:
           CMAKE_BUILD_PARALLEL_LEVEL: "2"
