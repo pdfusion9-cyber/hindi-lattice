@@ -1,12 +1,10 @@
-name: Dhīr Android test-time compute plan tests
+name: Dhīr Android test-time compute and chat UI build
 
 on:
   push:
     branches: ["feat/dhir2b-test-time-compute-20261223"]
     paths:
-      - "android/dhir-offline/app/src/main/java/ai/zenteiq/dhir/offline/TestTimeCompute.kt"
-      - "android/dhir-offline/app/src/main/java/ai/zenteiq/dhir/offline/MainActivity.kt"
-      - "android/dhir-offline/app/src/test/java/ai/zenteiq/dhir/offline/TestTimeComputePlanTest.kt"
+      - "android/dhir-offline/**"
       - ".github/workflows/dhir-android-test-time-compute.yml"
   workflow_dispatch:
 
@@ -14,9 +12,12 @@ permissions:
   contents: read
 
 jobs:
-  android-tests:
+  android-tests-and-apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 180
+    env:
+      RUNTIME_SHA: e4503163bdb5636369779bfebfee742deb2a3a61
+      MODEL_SHA256: c3c36fe99e06fc768eac5a441359785188d6be621f5beb7b5b12a0b55a57dfeb
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,23 +27,67 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Install Android SDK packages
+      - name: Install Android SDK, NDK and CMake
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
-      - name: Run Android unit tests
-        working-directory: android/dhir-offline
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;29.0.13113456" \
+            "cmake;3.31.6"
+      - name: Download pinned Gradle 8.14.3
         run: |
-          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
-      - name: Compile offline APK
-        working-directory: android/dhir-offline
+          curl --fail --location --retry 5 --retry-all-errors \
+            https://services.gradle.org/distributions/gradle-8.14.3-bin.zip \
+            --output /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+      - name: Fetch immutable Dhīr native runtime
         run: |
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+          git clone --depth 1 --branch dhir https://github.com/zenteiq-research/llama.cpp.git android/dhir-offline/runtime
+          actual="$(git -C android/dhir-offline/runtime rev-parse HEAD)"
+          test "$actual" = "$RUNTIME_SHA"
+          echo "runtime_commit=$actual" >> "$GITHUB_STEP_SUMMARY"
+      - name: Patch native session, prompt and low-memory runtime
+        run: |
+          python3 android/dhir-offline/scripts/prepare_runtime.py android/dhir-offline/runtime
+      - name: Download and verify bundled Dhīr-2B Q4 model
+        run: |
+          mkdir -p android/dhir-offline/app/src/main/assets
+          curl --fail --location --retry 8 --retry-all-errors \
+            "https://huggingface.co/zenteiq-ai/Dhir-2B-GGUF/resolve/main/Dhir-2B-Q4_K_M.gguf?download=true" \
+            --output android/dhir-offline/app/src/main/assets/Dhir-2B-Q4_K_M.gguf
+          echo "$MODEL_SHA256  android/dhir-offline/app/src/main/assets/Dhir-2B-Q4_K_M.gguf" | sha256sum --check
+      - name: Compile runtime, Kotlin and run unit tests
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+        run: |
+          /tmp/gradle-8.14.3/bin/gradle -p android/dhir-offline \
+            --no-daemon --stacktrace --max-workers=2 \
+            :app:testDebugUnitTest
+      - name: Build complete offline APK
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+        run: |
+          /tmp/gradle-8.14.3/bin/gradle -p android/dhir-offline \
+            --no-daemon --stacktrace --max-workers=2 \
+            :app:assembleDebug
+      - name: Verify installable APK and embedded model
+        run: |
+          apk="android/dhir-offline/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$apk"
+          unzip -l "$apk" | grep -F "assets/Dhir-2B-Q4_K_M.gguf"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$AAPT" dump badging "$apk" | grep -F "package: name='ai.zenteiq.dhir.offline'"
+          sha256sum "$apk" | tee android/dhir-offline/app/build/outputs/apk/debug/apk.sha256
+          stat -c "apk_bytes=%s" "$apk" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
         with:
-          name: dhir-offline-ttc-debug-apk
-          path: android/dhir-offline/app/build/outputs/apk/debug/app-debug.apk
+          name: Dhir-AI-Offline-ChatGPT-UI-arm64-debug
+          path: |
+            android/dhir-offline/app/build/outputs/apk/debug/app-debug.apk
+            android/dhir-offline/app/build/outputs/apk/debug/apk.sha256
           if-no-files-found: error
-          retention-days: 14
+          compression-level: 0
+          retention-days: 30
