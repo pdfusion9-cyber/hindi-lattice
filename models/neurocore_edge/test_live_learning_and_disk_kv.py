@@ -175,9 +175,12 @@ class LiveLearningAndDiskKVTests(unittest.TestCase):
         self.assertTrue(first["disk_kv_cache"]["final_kv_state_persisted"])
         self.assertEqual(first["disk_kv_cache"]["persisted_tokens"], 5)
         self.assertEqual(first["disk_kv_cache"]["fed_generated_tokens"], 1)
+        # Prompt-aware inference pins a snapshot identity for the request;
+        # the final KV entry must be looked up with that exact returned identity,
+        # not the unpinned base identity passed by the caller.
         final_entry = cache.get(
             torch.tensor([[1, 2, 3, 4, 2]]),
-            identity=self.identity,
+            identity=first["disk_kv_cache"]["cache_identity_snapshot"],
             attention_mask=torch.ones((1, 5), dtype=torch.long),
         )
         self.assertIsNotNone(final_entry)
