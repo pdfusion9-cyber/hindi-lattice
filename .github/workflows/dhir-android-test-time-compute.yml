@@ -1,0 +1,44 @@
+name: Dhīr Android test-time compute plan tests
+
+on:
+  push:
+    branches: ["feat/dhir2b-test-time-compute-20261223"]
+    paths:
+      - "android/dhir-offline/app/src/main/java/ai/zenteiq/dhir/offline/TestTimeCompute.kt"
+      - "android/dhir-offline/app/src/main/java/ai/zenteiq/dhir/offline/MainActivity.kt"
+      - "android/dhir-offline/app/src/test/java/ai/zenteiq/dhir/offline/TestTimeComputePlanTest.kt"
+      - ".github/workflows/dhir-android-test-time-compute.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Run Android unit tests
+        working-directory: android/dhir-offline
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Compile offline APK
+        working-directory: android/dhir-offline
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhir-offline-ttc-debug-apk
+          path: android/dhir-offline/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
