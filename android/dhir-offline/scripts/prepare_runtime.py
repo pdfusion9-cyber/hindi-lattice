@@ -480,3 +480,69 @@ interface = interface.replace(interface_anchor, interface_methods + interface_an
 interface_path.write_text(interface, encoding="utf-8")
 
 print("DHIR_SESSION_INTERFACE_AND_IMPL_OK")
+
+
+# Expose the model's language metadata in the UI and preserve a full multilingual
+# chat template path. No hard-coded language switch/tokenizer is introduced.
+main_path = Path(__file__).resolve().parents[1] / "app/src/main/java/ai/zenteiq/dhir/offline/MainActivity.kt"
+main = main_path.read_text(encoding="utf-8")
+main_anchor = 'text = "28 layers  •  memory-mapped weights  •  local chat history"'
+main_replacement = 'text = "Multilingual • 28 layers • mmap weights • disk KV session"'
+if main.count(main_anchor) != 1:
+    raise SystemExit("Expected exactly one language/status UI anchor")
+main = main.replace(main_anchor, main_replacement, 1)
+
+# Store the native session in private app files. Model fingerprint binds the
+# session to the exact GGUF digest + runtime context/cache settings.
+main_anchor = "    private var inference: InferenceEngine? = null"
+session_fields = r'''
+    private val sessionStateFile: File
+        get() = File(filesDir, "session/dhir-kv-state.bin")
+    private val sessionMetadataFile: File
+        get() = File(filesDir, "session/dhir-kv-metadata.bin")
+    private val sessionFingerprint: String
+        get() = "$MODEL_SHA256|ctx=4096|kv=q8_0|runtime=e4503163bdb5636369779bfebfee742deb2a3a61"
+'''
+if main.count(main_anchor) != 1:
+    raise SystemExit("Expected exactly one MainActivity session field anchor")
+main = main.replace(main_anchor, session_fields + "\n" + main_anchor, 1)
+
+main_anchor = '                setStatus("Dhīr-2B के 28 layers map हो रहे हैं…", null)'
+restore_call = r'''
+                // Restore the native KV cache from disk only if model/context fingerprint matches.
+                val restored = withContext(Dispatchers.IO) {
+                    sessionStateFile.parentFile?.mkdirs()
+                    engine.restoreSession(
+                        sessionStateFile.absolutePath,
+                        sessionMetadataFile.absolutePath,
+                        sessionFingerprint
+                    )
+                }
+                if (restored) {
+                    setStatus("पिछला KV session डिस्क से restore हुआ • Offline", null)
+                }
+'''
+if main.count(main_anchor) != 1:
+    raise SystemExit("Expected exactly one session restore insertion anchor")
+main = main.replace(main_anchor, restore_call + "\n" + main_anchor, 1)
+
+main_anchor = "                persistHistory()\n                adapter.notifyItemChanged(assistantIndex)"
+save_call = r'''
+                persistHistory()
+                // Atomic native session snapshots include the exact KV state,
+                // token ledger and native chat-template transcript.
+                withContext(Dispatchers.IO) {
+                    sessionStateFile.parentFile?.mkdirs()
+                    engine.saveSession(
+                        sessionStateFile.absolutePath,
+                        sessionMetadataFile.absolutePath,
+                        sessionFingerprint
+                    )
+                }
+                adapter.notifyItemChanged(assistantIndex)'''
+if main.count(main_anchor) != 1:
+    raise SystemExit("Expected exactly one session save insertion anchor")
+main = main.replace(main_anchor, save_call, 1)
+
+main_path.write_text(main, encoding="utf-8")
+print("DHIR_MULTILINGUAL_UI_AND_DISK_RESTORE_HOOKS_OK")
