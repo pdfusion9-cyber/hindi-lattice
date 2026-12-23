@@ -55,9 +55,14 @@ jobs:
       - name: Download and verify bundled Dhīr-2B Q4 model
         run: |
           mkdir -p android/dhir-offline/app/src/main/assets
-          curl --fail --location --retry 8 --retry-all-errors \
-            "https://huggingface.co/zenteiq-ai/Dhir-2B-GGUF/resolve/main/Dhir-2B-Q4_K_M.gguf?download=true" \
-            --output android/dhir-offline/app/src/main/assets/Dhir-2B-Q4_K_M.gguf
+          model_url="https://huggingface.co/zenteiq-ai/Dhir-2B-GGUF/resolve/main/Dhir-2B-Q4_K_M.gguf?download=true"
+          model_file="android/dhir-offline/app/src/main/assets/Dhir-2B-Q4_K_M.gguf"
+          # Large GGUF downloads can hit CDN HTTP/2 timeouts; force HTTP/1.1 and resume
+          # partial data across retries, then validate the immutable SHA256.
+          curl --http1.1 --fail --location --retry 12 --retry-all-errors \
+            --retry-delay 5 --connect-timeout 60 --max-time 0 \
+            --continue-at - "$model_url" --output "$model_file"
+          test -s "$model_file"
           echo "$MODEL_SHA256  android/dhir-offline/app/src/main/assets/Dhir-2B-Q4_K_M.gguf" | sha256sum --check
       - name: Compile runtime, Kotlin and run unit tests
         env:
