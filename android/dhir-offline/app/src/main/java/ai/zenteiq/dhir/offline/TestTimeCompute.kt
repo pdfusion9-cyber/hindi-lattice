@@ -131,6 +131,8 @@ object TestTimeCompute {
                 compactState = nextState
             }
 
+            // Native runtime distinguishes natural EOS from a full 20K unit.
+            // EOS means the task has ended; a full unit automatically continues.
             if (isComplete(userPrompt + "\n" + compactState + "\n" + rollingTail)) break
             if (stalledChunks >= maxStalledChunks) {
                 emit("\n[Dhīr: continuation stopped because repeated segments made no progress. Tap Continue to retry.]")
