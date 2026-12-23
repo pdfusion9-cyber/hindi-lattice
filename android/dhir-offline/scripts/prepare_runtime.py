@@ -50,3 +50,391 @@ replace_once(
 source.write_text(text, encoding="utf-8")
 print("DHIR_ANDROID_RUNTIME_PATCH_OK")
 print("context=4096 batch=128 kv=Q8_0 mmap=on mlock=off")
+
+
+# ---------------------------------------------------------------------------
+# Persistent conversation KV snapshot and multilingual language routing.
+# The live KV used for inference remains in RAM; this persists exact sessions
+# to app-private disk and restores them only for the matching model fingerprint.
+# ---------------------------------------------------------------------------
+from pathlib import Path
+
+runtime = Path(sys.argv[1])
+cpp_path = runtime / "examples/llama.android/lib/src/main/cpp/ai_chat.cpp"
+cpp = cpp_path.read_text(encoding="utf-8")
+
+def cpp_replace(old: str, new: str, label: str) -> None:
+    global cpp
+    count = cpp.count(old)
+    if count != 1:
+        raise SystemExit(f"Expected exactly one C++ {label} anchor, found {count}")
+    cpp = cpp.replace(old, new, 1)
+
+cpp_replace(
+    "#include <unistd.h>",
+    "#include <unistd.h>\n#include <fstream>\n#include <cstdio>\n#include <cstdint>",
+    "persistent session includes",
+)
+cpp_replace(
+    "static std::vector<common_chat_msg> chat_msgs;",
+    "static std::vector<common_chat_msg> chat_msgs;\n"
+    "static std::vector<llama_token> session_tokens;",
+    "session token vector",
+)
+cpp_replace(
+    "static llama_pos current_position;\n\nstatic void reset_long_term_states",
+    "static llama_pos current_position;\n\n"
+    "static void reset_long_term_states",
+    "long-term state anchor",
+)
+cpp_replace(
+    "    chat_msgs.clear();\n    system_prompt_position = 0;",
+    "    chat_msgs.clear();\n    session_tokens.clear();\n    system_prompt_position = 0;",
+    "long-term reset clears disk-session token list",
+)
+cpp_replace(
+    "    current_position -= n_discard;\n    LOGi(\"%s: Context shifting done! Current position: %d\", __func__, current_position);",
+    "    if (n_discard > 0 && session_tokens.size() >= static_cast<size_t>(system_prompt_position + n_discard)) {\n"
+    "        session_tokens.erase(session_tokens.begin() + system_prompt_position,\n"
+    "                             session_tokens.begin() + system_prompt_position + n_discard);\n"
+    "    }\n"
+    "    current_position -= n_discard;\n"
+    "    LOGi(\"%s: Context shifting done! Current position: %d\", __func__, current_position);",
+    "context shift updates persistent token ledger",
+)
+cpp_replace(
+    "    // Update position\n    system_prompt_position = current_position = (int) system_tokens.size();",
+    "    session_tokens.insert(session_tokens.end(), system_tokens.begin(), system_tokens.end());\n"
+    "    // Update position\n    system_prompt_position = current_position = (int) system_tokens.size();",
+    "system prompt token ledger",
+)
+cpp_replace(
+    "    const int user_prompt_size = (int) user_tokens.size();",
+    "    int user_prompt_size = (int) user_tokens.size();",
+    "mutable prompt token count",
+)
+cpp_replace(
+    "        user_tokens.resize(max_batch_size);\n        LOGw(\"%s: User prompt too long! Skipped %d tokens!\", __func__, skipped_tokens);",
+    "        user_tokens.resize(max_batch_size);\n"
+    "        user_prompt_size = (int) user_tokens.size();\n"
+    "        LOGw(\"%s: User prompt too long! Skipped %d tokens!\", __func__, skipped_tokens);",
+    "truncated prompt token count",
+)
+cpp_replace(
+    "    // Update position\n    current_position += user_prompt_size;",
+    "    session_tokens.insert(session_tokens.end(), user_tokens.begin(), user_tokens.end());\n"
+    "    // Update position\n    current_position += user_prompt_size;",
+    "user prompt token ledger",
+)
+cpp_replace(
+    "    // Update position\n    current_position++;\n\n    // Stop if next token is EOG",
+    "    // Update position and keep the exact token sequence for disk session restore.\n"
+    "    session_tokens.push_back(new_token_id);\n"
+    "    current_position++;\n\n    // Stop if next token is EOG",
+    "generated token ledger",
+)
+cpp_replace(
+    "    if (current_position >= stop_generation_position) {\n"
+    "        LOGw(\"%s: STOP: hitting stop position: %d\", __func__, stop_generation_position);\n"
+    "        return nullptr;\n"
+    "    }",
+    "    if (current_position >= stop_generation_position) {\n"
+    "        LOGw(\"%s: STOP: hitting stop position: %d\", __func__, stop_generation_position);\n"
+    "        if (!assistant_ss.str().empty()) {\n"
+    "            chat_add_and_format(ROLE_ASSISTANT, assistant_ss.str());\n"
+    "        }\n"
+    "        return nullptr;\n"
+    "    }",
+    "assistant message finalized at output limit",
+)
+
+session_helpers = r'''
+static uint64_t dhir_hash_file(const std::string & path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0;
+    uint64_t hash = 14695981039346656037ULL;
+    char buffer[64 * 1024];
+    while (in) {
+        in.read(buffer, sizeof(buffer));
+        const auto count = in.gcount();
+        for (std::streamsize i = 0; i < count; ++i) {
+            hash ^= static_cast<unsigned char>(buffer[i]);
+            hash *= 1099511628211ULL;
+        }
+    }
+    return in.eof() ? hash : 0;
+}
+
+static bool dhir_write_u32(std::ofstream & out, uint32_t value) {
+    out.write(reinterpret_cast<const char *>(&value), sizeof(value));
+    return out.good();
+}
+
+static bool dhir_read_u32(std::ifstream & in, uint32_t & value) {
+    in.read(reinterpret_cast<char *>(&value), sizeof(value));
+    return in.good();
+}
+
+static bool dhir_write_text(std::ofstream & out, const std::string & value) {
+    if (value.size() > 1024 * 1024) return false;
+    if (!dhir_write_u32(out, static_cast<uint32_t>(value.size()))) return false;
+    out.write(value.data(), static_cast<std::streamsize>(value.size()));
+    return out.good();
+}
+
+static bool dhir_read_text(std::ifstream & in, std::string & value, uint32_t max_size) {
+    uint32_t size = 0;
+    if (!dhir_read_u32(in, size) || size > max_size) return false;
+    value.resize(size);
+    if (size) in.read(value.data(), static_cast<std::streamsize>(size));
+    return in.good();
+}
+
+static bool dhir_save_session_files(
+        const std::string & state_path,
+        const std::string & metadata_path,
+        const std::string & fingerprint) {
+    if (!g_context || session_tokens.empty() || fingerprint.empty()) return false;
+
+    const std::string state_tmp = state_path + ".tmp";
+    const std::string metadata_tmp = metadata_path + ".tmp";
+    std::remove(state_tmp.c_str());
+    std::remove(metadata_tmp.c_str());
+
+    if (!llama_state_save_file(g_context, state_tmp.c_str(),
+                               session_tokens.data(), session_tokens.size())) {
+        std::remove(state_tmp.c_str());
+        return false;
+    }
+
+    const uint64_t state_hash = dhir_hash_file(state_tmp);
+    if (state_hash == 0) {
+        std::remove(state_tmp.c_str());
+        return false;
+    }
+
+    {
+        std::ofstream out(metadata_tmp, std::ios::binary | std::ios::trunc);
+        const char magic[8] = {'D','H','I','R','K','V','0','1'};
+        const uint32_t version = 1;
+        const uint64_t token_count = session_tokens.size();
+        const int32_t system_pos = static_cast<int32_t>(system_prompt_position);
+        const uint32_t message_count = static_cast<uint32_t>(chat_msgs.size());
+        out.write(magic, sizeof(magic));
+        out.write(reinterpret_cast<const char *>(&version), sizeof(version));
+        out.write(reinterpret_cast<const char *>(&state_hash), sizeof(state_hash));
+        out.write(reinterpret_cast<const char *>(&token_count), sizeof(token_count));
+        out.write(reinterpret_cast<const char *>(&system_pos), sizeof(system_pos));
+        if (!out.good() || !dhir_write_text(out, fingerprint) || message_count > 2000 ||
+            !dhir_write_u32(out, message_count)) {
+            out.close();
+            std::remove(state_tmp.c_str());
+            std::remove(metadata_tmp.c_str());
+            return false;
+        }
+        for (const auto & message : chat_msgs) {
+            if (!dhir_write_text(out, message.role) || !dhir_write_text(out, message.content)) {
+                out.close();
+                std::remove(state_tmp.c_str());
+                std::remove(metadata_tmp.c_str());
+                return false;
+            }
+        }
+        out.flush();
+        if (!out.good()) {
+            out.close();
+            std::remove(state_tmp.c_str());
+            std::remove(metadata_tmp.c_str());
+            return false;
+        }
+    }
+
+    // The metadata contains the state-file hash. A process interruption between
+    // renames therefore makes a mixed old/new pair fail closed during restore.
+    if (std::rename(state_tmp.c_str(), state_path.c_str()) != 0) {
+        std::remove(state_tmp.c_str());
+        std::remove(metadata_tmp.c_str());
+        return false;
+    }
+    if (std::rename(metadata_tmp.c_str(), metadata_path.c_str()) != 0) {
+        std::remove(metadata_tmp.c_str());
+        return false;
+    }
+    return true;
+}
+
+static bool dhir_restore_session_files(
+        const std::string & state_path,
+        const std::string & metadata_path,
+        const std::string & fingerprint) {
+    if (!g_context || fingerprint.empty()) return false;
+
+    std::ifstream in(metadata_path, std::ios::binary);
+    if (!in) return false;
+
+    char magic[8] = {};
+    const char expected_magic[8] = {'D','H','I','R','K','V','0','1'};
+    uint32_t version = 0;
+    uint64_t expected_hash = 0;
+    uint64_t expected_tokens = 0;
+    int32_t system_pos = 0;
+    in.read(magic, sizeof(magic));
+    in.read(reinterpret_cast<char *>(&version), sizeof(version));
+    in.read(reinterpret_cast<char *>(&expected_hash), sizeof(expected_hash));
+    in.read(reinterpret_cast<char *>(&expected_tokens), sizeof(expected_tokens));
+    in.read(reinterpret_cast<char *>(&system_pos), sizeof(system_pos));
+    if (!in.good() || std::memcmp(magic, expected_magic, sizeof(magic)) != 0 ||
+        version != 1 || expected_tokens == 0 || expected_tokens > DEFAULT_CONTEXT_SIZE ||
+        system_pos < 0 || static_cast<uint64_t>(system_pos) > expected_tokens) {
+        return false;
+    }
+
+    std::string stored_fingerprint;
+    if (!dhir_read_text(in, stored_fingerprint, 256) || stored_fingerprint != fingerprint) return false;
+
+    uint32_t message_count = 0;
+    if (!dhir_read_u32(in, message_count) || message_count > 2000) return false;
+    std::vector<common_chat_msg> restored_messages;
+    restored_messages.reserve(message_count);
+    for (uint32_t i = 0; i < message_count; ++i) {
+        common_chat_msg message;
+        if (!dhir_read_text(in, message.role, 32) ||
+            !dhir_read_text(in, message.content, 1024 * 1024)) return false;
+        restored_messages.push_back(std::move(message));
+    }
+    if (in.peek() != std::ifstream::traits_type::eof()) return false;
+
+    if (dhir_hash_file(state_path) != expected_hash) return false;
+
+    std::vector<llama_token> restored_tokens(DEFAULT_CONTEXT_SIZE);
+    size_t restored_count = 0;
+    if (!llama_state_load_file(g_context, state_path.c_str(),
+                               restored_tokens.data(), restored_tokens.size(),
+                               &restored_count) ||
+        restored_count != expected_tokens || restored_count > DEFAULT_CONTEXT_SIZE) {
+        reset_long_term_states();
+        return false;
+    }
+
+    restored_tokens.resize(restored_count);
+    session_tokens = std::move(restored_tokens);
+    chat_msgs = std::move(restored_messages);
+    system_prompt_position = static_cast<llama_pos>(system_pos);
+    current_position = static_cast<llama_pos>(restored_count);
+    stop_generation_position = current_position;
+    reset_short_term_states();
+
+    common_sampler_free(g_sampler);
+    g_sampler = new_sampler(DEFAULT_SAMPLER_TEMP);
+    for (const auto token : session_tokens) {
+        common_sampler_accept(g_sampler, token, false);
+    }
+    return true;
+}
+'''
+
+cpp_replace(
+    "static std::ostringstream assistant_ss;\n\nstatic void reset_short_term_states()",
+    "static std::ostringstream assistant_ss;\n\n" + session_helpers +
+    "\nstatic void reset_short_term_states()",
+    "persistent session helper insertion",
+)
+
+native_session_jni = r'''
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_arm_aichat_internal_InferenceEngineImpl_saveSessionNative(
+        JNIEnv * env, jobject,
+        jstring jstate_path, jstring jmetadata_path, jstring jfingerprint) {
+    const char * state_path = env->GetStringUTFChars(jstate_path, nullptr);
+    const char * metadata_path = env->GetStringUTFChars(jmetadata_path, nullptr);
+    const char * fingerprint = env->GetStringUTFChars(jfingerprint, nullptr);
+    const bool ok = dhir_save_session_files(state_path, metadata_path, fingerprint);
+    env->ReleaseStringUTFChars(jstate_path, state_path);
+    env->ReleaseStringUTFChars(jmetadata_path, metadata_path);
+    env->ReleaseStringUTFChars(jfingerprint, fingerprint);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_arm_aichat_internal_InferenceEngineImpl_restoreSessionNative(
+        JNIEnv * env, jobject,
+        jstring jstate_path, jstring jmetadata_path, jstring jfingerprint) {
+    const char * state_path = env->GetStringUTFChars(jstate_path, nullptr);
+    const char * metadata_path = env->GetStringUTFChars(jmetadata_path, nullptr);
+    const char * fingerprint = env->GetStringUTFChars(jfingerprint, nullptr);
+    const bool ok = dhir_restore_session_files(state_path, metadata_path, fingerprint);
+    env->ReleaseStringUTFChars(jstate_path, state_path);
+    env->ReleaseStringUTFChars(jmetadata_path, metadata_path);
+    env->ReleaseStringUTFChars(jfingerprint, fingerprint);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+'''
+
+cpp_replace(
+    "extern \"C\"\nJNIEXPORT void JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload",
+    native_session_jni +
+    "extern \"C\"\nJNIEXPORT void JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload",
+    "persistent JNI entry points",
+)
+cpp_path.write_text(cpp, encoding="utf-8")
+
+# Expose the disk-session methods through the runtime interface.
+interface_path = runtime / "examples/llama.android/lib/src/main/java/com/arm/aichat/InferenceEngine.kt"
+interface = interface_path.read_text(encoding="utf-8")
+def interface_replace(old: str, new: str, label: str) -> None:
+    global interface
+    count = interface.count(old)
+    if count != 1:
+        raise SystemExit(f"Expected exactly one InferenceEngine {label} anchor, found {count}")
+    interface = interface.replace(old, new, 1)
+
+interface_replace(
+    "    /**\n     * Unloads the currently loaded model.\n     */",
+    "    /** Save the current token/KV session to app-private disk storage. */\n"
+    "    suspend fun saveSession(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
+    "    /** Restore a compatible token/KV session for the loaded model. */\n"
+    "    suspend fun restoreSession(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
+    "    /**\n     * Unloads the currently loaded model.\n     */",
+    "public session interface methods",
+)
+interface_path.write_text(interface, encoding="utf-8")
+
+impl_path = runtime / "examples/llama.android/lib/src/main/java/com/arm/aichat/internal/InferenceEngineImpl.kt"
+impl = impl_path.read_text(encoding="utf-8")
+def impl_replace(old: str, new: str, label: str) -> None:
+    global impl
+    count = impl.count(old)
+    if count != 1:
+        raise SystemExit(f"Expected exactly one InferenceEngineImpl {label} anchor, found {count}")
+    impl = impl.replace(old, new, 1)
+
+impl_replace(
+    "    @FastNative\n    private external fun generateNextToken(): String?",
+    "    @FastNative\n    private external fun saveSessionNative(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
+    "    @FastNative\n"
+    "    private external fun restoreSessionNative(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
+    "    @FastNative\n    private external fun generateNextToken(): String?",
+    "native session method declarations",
+)
+impl_replace(
+    "    /**\n     * Process the plain text system prompt",
+    "    override suspend fun saveSession(statePath: String, metadataPath: String, fingerprint: String): Boolean =\n"
+    "        withContext(llamaDispatcher) {\n"
+    "            if (_state.value !is InferenceEngine.State.ModelReady) return@withContext false\n"
+    "            saveSessionNative(statePath, metadataPath, fingerprint)\n"
+    "        }\n\n"
+    "    override suspend fun restoreSession(statePath: String, metadataPath: String, fingerprint: String): Boolean =\n"
+    "        withContext(llamaDispatcher) {\n"
+    "            if (_state.value !is InferenceEngine.State.ModelReady) return@withContext false\n"
+    "            restoreSessionNative(statePath, metadataPath, fingerprint)\n"
+    "        }\n\n"
+    "    /**\n     * Process the plain text system prompt",
+    "Kotlin session API implementation",
+)
+impl_path.write_text(impl, encoding="utf-8")
+
+print("DHIR_DISK_KV_SESSION_PATCH_OK")
+print("session=llama_state_save_file/load_file metadata=model-fingerprint+token-ledger+chat-transcript")
