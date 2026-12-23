@@ -546,3 +546,33 @@ main = main.replace(main_anchor, save_call, 1)
 
 main_path.write_text(main, encoding="utf-8")
 print("DHIR_MULTILINGUAL_UI_AND_DISK_RESTORE_HOOKS_OK")
+
+
+# Add model digest checking to the native runtime. This binds session snapshots
+# to the actual GGUF contents and rejects a session from a changed model file.
+cpp_path = runtime / "examples/llama.android/lib/src/main/cpp/ai_chat.cpp"
+cpp = cpp_path.read_text(encoding="utf-8")
+anchor = "static bool dhir_save_session_files("
+digest_helper = r'''
+static uint64_t dhir_hash_model_file(const std::string & path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0;
+    uint64_t hash = 14695981039346656037ULL;
+    char buffer[64 * 1024];
+    while (in) {
+        in.read(buffer, sizeof(buffer));
+        const auto count = in.gcount();
+        for (std::streamsize i = 0; i < count; ++i) {
+            hash ^= static_cast<unsigned char>(buffer[i]);
+            hash *= 1099511628211ULL;
+        }
+    }
+    return in.eof() ? hash : 0;
+}
+
+'''
+if cpp.count(anchor) != 1:
+    raise SystemExit("Expected exactly one model-hash helper anchor")
+cpp = cpp.replace(anchor, digest_helper + anchor, 1)
+cpp_path.write_text(cpp, encoding="utf-8")
+print("DHIR_MODEL_FINGERPRINT_RUNTIME_HELPER_OK")
