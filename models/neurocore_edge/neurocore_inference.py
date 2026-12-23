@@ -11,6 +11,7 @@ from typing import Any
 
 from adaptive_token_budget import choose_adaptive_budget
 from quality_guard import inspect_answer
+from test_time_compute import run_test_time_compute
 
 
 VALID_MODES = {"task_expert", "top2", "base_dhir"}
@@ -30,6 +31,9 @@ def run_neurocore_inference(
     context_limit: int = 16384,
     context_reserve: int = 128,
     max_time_seconds: float | None = None,
+    test_time_compute: bool = False,
+    reasoning_effort: str = "auto",
+    max_total_time_seconds: float = 120.0,
 ) -> dict[str, Any]:
     if not isinstance(prompt, str) or not prompt.strip():
         raise ValueError("prompt must be a non-empty string")
@@ -109,6 +113,52 @@ def run_neurocore_inference(
             **generation_limits,
         )
         selected_expert = None
+
+    if test_time_compute and mode == "base_dhir":
+        compute = run_test_time_compute(
+            model,
+            tokenizer,
+            prompt,
+            task=task,
+            language_tag=language_tag,
+            effort=reasoning_effort,
+            max_new_tokens=effective_max_new_tokens,
+            max_total_time_seconds=max_total_time_seconds,
+            context_limit=context_limit,
+            context_reserve=context_reserve,
+        )
+        answer = compute.get("answer") or ""
+        return {
+            "status": compute["status"],
+            "mode": mode,
+            "task": task,
+            "language_tag": language_tag,
+            "tokenizer": encoded.get("tokenizer_name"),
+            "tokenizer_vocab_sha256": encoded.get("tokenizer_vocab_sha256"),
+            "token_ids_unchanged": bool(encoded.get("token_ids_unchanged")),
+            "chat_template_applied": bool(encoded.get("chat_template_applied", False)),
+            "prompt_tokens": prompt_length,
+            "max_new_tokens": effective_max_new_tokens,
+            "test_time_compute": True,
+            "reasoning_effort": reasoning_effort,
+            "compute_plan": compute.get("compute_plan"),
+            "reasoning_passes": compute.get("reasoning_passes"),
+            "pass_reports": compute.get("pass_reports"),
+            "total_generated_tokens": compute.get("total_generated_tokens"),
+            "elapsed_seconds": compute.get("elapsed_seconds"),
+            "answer": answer,
+            "quality_guard": inspect_answer(
+                prompt, answer,
+                generated_tokens=int(compute.get("total_generated_tokens") or 0),
+                max_new_tokens=effective_max_new_tokens,
+                elapsed_seconds=float(compute.get("elapsed_seconds") or 0.0),
+                max_time_seconds=max_total_time_seconds,
+            ),
+            "verification": "SAME_MODEL_SELF_REVIEW_ONLY",
+            "independent_fact_verification": False,
+            "training_performed": False,
+            "weights_modified": False,
+        }
 
     start = time.perf_counter()
     output = generate_fn()
