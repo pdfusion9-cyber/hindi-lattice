@@ -863,6 +863,7 @@ class MainActivity : AppCompatActivity() {
         private const val DEFAULT_SYSTEM_PROMPT =
             "You are Dhīr, a helpful multilingual assistant. Answer the user's actual question directly. " +
             "Use conversation history only when relevant. Do not repeat a previous answer when the user asks a new question. " +
-            "If unsure, say so. Prefer accurate, direct answers and respond in the user's language."
+            "If unsure, say so. Prefer accurate, direct answers and respond in the user's language. " +
+            ReasoningProtocol.SYSTEM_ADDENDUM
     }
 }
