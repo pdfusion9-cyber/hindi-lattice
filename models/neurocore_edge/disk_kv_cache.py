@@ -427,6 +427,7 @@ def generate_with_disk_kv_cache(
         cache_status = "HIT_PREFILL_REUSED"
 
     generated: list[torch.Tensor] = []
+    fed_generated: list[torch.Tensor] = []
     eos_ids = set([int(eos_token_id)] if isinstance(eos_token_id, int) else (int(x) for x in (eos_token_id or [])))
     for _ in range(int(max_new_tokens)):
         if max_time_seconds is not None and time.perf_counter() - started >= float(max_time_seconds):
@@ -454,18 +455,39 @@ def generate_with_disk_kv_cache(
         if past is None or logits is None:
             raise RuntimeError("incremental model forward did not return KV cache")
         next_logits = logits[:, -1, :].float()
+        # Only record tokens actually incorporated into the returned KV state.
+        fed_generated.append(next_token)
 
     if generated:
         generated_ids = torch.cat(generated, dim=-1)
     else:
         generated_ids = torch.empty((1, 0), dtype=input_ids.dtype, device=device)
     sequences = torch.cat((input_ids, generated_ids.to(input_ids.device)), dim=-1)
+
+    final_cache_key = cache_key
+    persisted_tokens = input_ids
+    if fed_generated:
+        persisted_tokens = torch.cat((input_ids, torch.cat(fed_generated, dim=-1)), dim=-1)
+        # The final KV state now includes all generated tokens except a terminal EOS,
+        # which was sampled but deliberately not fed back into the model.
+        final_cache_key = cache.put(
+            persisted_tokens,
+            past,
+            next_logits,
+            identity=identity,
+            attention_mask=attention_mask,
+        )
+
     return {
         "sequences": sequences,
         "cache_status": cache_status,
         "cache_key": cache_key,
-        "prompt_tokens": int(input_ids.shape[-1]),
+        "final_cache_key": final_cache_key,
+        "persisted_tokens": int(persisted_tokens.shape[-1]),
         "generated_tokens": int(generated_ids.numel()),
+        "fed_generated_tokens": len(fed_generated),
         "cache_prefill_skipped": cache_status == "HIT_PREFILL_REUSED",
+        "final_kv_state_persisted": bool(fed_generated),
         "elapsed_seconds": round(time.perf_counter() - started, 4),
     }
+
