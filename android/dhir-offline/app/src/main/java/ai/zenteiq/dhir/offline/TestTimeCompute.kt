@@ -168,7 +168,15 @@ object TestTimeCompute {
             return@flow
         }
 
-        val critiquePrompt = ReasoningProtocol.auditPrompt(userPrompt, draft)
+        val deterministicAudit = TwoGroupStatsCalculator.auditFromPrompt(userPrompt)?.report.orEmpty()
+        val critiquePrompt = ReasoningProtocol.auditPrompt(userPrompt, draft) +
+            if (deterministicAudit.isNotBlank()) {
+                "\\n\\nDETERMINISTIC TWO-GROUP STATISTICAL CHECK — use these recomputed values; " +
+                    "if the draft conflicts, correct it. Do not infer causal estimands from these counts.\\n" +
+                    deterministicAudit
+            } else {
+                ""
+            }
 
         if (selected.passes == 2) {
             val revisePrompt = if (isHindi(userPrompt)) {
