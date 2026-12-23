@@ -138,6 +138,168 @@ class PrimitiveVocabularyTable:
         manifest={"schema_version":SCHEMA_VERSION,"status":"FULL_PRIMITIVE_VOCABULARY_PRECOMPUTED","model_id":model_id,"model_revision":model_revision,"tokenizer_vocab_sha256":tokenizer_vocab_sha256(tokenizer),"embedding_sha256":digest.hexdigest(),"vocab_size":vocab,"hidden_size":hidden,"token_primitive_count":vocab,"distinct_character_count":len(unique),"precomputed_properties":["token ID/text/UTF-8","Unicode codepoints/name/category/script/kind","approximate grapheme-like akshara clusters","digit/numeric values","operator and punctuation role","unambiguous numeric literal","10 unary digit fact groups","100 exact digit-pair arithmetic cells","embedding row L2/squared norm/mean/max_abs"],"numeric_primitive_pair_count":numeric_payload["pair_count"],"grapheme_segmentation":"combining marks and common Indic viramas/joiners; approximate, not full UAX #29","native_embedding_table_is_source_of_truth":True,"context_dependent_hidden_states_precomputed":False,"all_combinations_precomputed":False,"reuse_policy":"token IDs reusable; exact sequence composition lazy and memoized","training_policy":{"unicode and token IDs reusable":True,"trainable embeddings recompute with autograd":True,"frozen stats tied to exact embedding SHA256":True}}
         (root/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+"\n")
         return {"status":manifest["status"],**manifest}
+    @classmethod
+    def build_from_safetensors(
+        cls,
+        safetensors_path,
+        embedding_key,
+        tokenizer,
+        directory,
+        *,
+        model_id,
+        model_revision,
+        expected_vocab_size=None,
+        expected_hidden_size=None,
+        expected_dtype="BF16",
+        chunk_size=256,
+        threads=2,
+    ):
+        """Precompute all token facts and frozen embedding statistics by streaming tensor rows."""
+        from safetensors import safe_open
+
+        source = Path(safetensors_path).resolve()
+        if not source.is_file():
+            raise FileNotFoundError(source)
+        if not model_id or not re.fullmatch(r"[0-9a-f]{40}", str(model_revision)):
+            raise ValueError("immutable model revision required")
+        if chunk_size < 1 or not 1 <= threads <= 32:
+            raise ValueError("invalid chunk/thread count")
+        if not embedding_key:
+            raise ValueError("embedding tensor key is required")
+
+        tokens = _tokens(tokenizer)
+        root = Path(directory).resolve()
+        if root.exists() and any(root.iterdir()):
+            raise FileExistsError("primitive vocabulary output directory must be empty")
+        root.mkdir(parents=True, exist_ok=True)
+        torch.set_num_threads(threads)
+
+        with safe_open(str(source), framework="pt", device="cpu") as handle:
+            if embedding_key not in handle.keys():
+                raise KeyError(
+                    f"embedding key {embedding_key!r} not found in {source.name}; "
+                    f"available keys={list(handle.keys())[:24]}"
+                )
+            tensor_slice = handle.get_slice(embedding_key)
+            shape = tuple(int(x) for x in tensor_slice.get_shape())
+            source_dtype = str(tensor_slice.get_dtype())
+            if len(shape) != 2:
+                raise ValueError(f"embedding tensor must be rank 2, observed shape={shape}")
+            vocab, hidden = shape
+            if expected_vocab_size is not None and vocab != int(expected_vocab_size):
+                raise ValueError(f"embedding vocabulary mismatch: {vocab} != {expected_vocab_size}")
+            if expected_hidden_size is not None and hidden != int(expected_hidden_size):
+                raise ValueError(f"embedding hidden size mismatch: {hidden} != {expected_hidden_size}")
+            if len(tokens) != vocab:
+                raise ValueError(f"tokenizer and embedding rows differ: {len(tokens)} != {vocab}")
+            if expected_dtype is not None and source_dtype != str(expected_dtype):
+                raise ValueError(f"embedding dtype mismatch: {source_dtype} != {expected_dtype}")
+
+            numeric_payload = write_numeric_primitive_payload(root)
+            char_tokens = defaultdict(list)
+            unique = set()
+            with (root / "token_primitives.jsonl").open("w", encoding="utf-8") as stream:
+                for token_id, token in enumerate(tokens):
+                    stream.write(json.dumps(
+                        _token(token_id, token),
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ) + "\n")
+                    for character in set(token):
+                        unique.add(character)
+                        char_tokens[character].append(token_id)
+
+            token_lookup = {token: token_id for token_id, token in enumerate(tokens)}
+            with (root / "character_primitives.jsonl").open("w", encoding="utf-8") as stream:
+                for character in sorted(unique, key=ord):
+                    record = _char(character)
+                    record["token_ids_containing_character"] = char_tokens[character]
+                    record["exact_standalone_token_id"] = token_lookup.get(character)
+                    stream.write(json.dumps(
+                        record,
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ) + "\n")
+
+            norms = torch.empty(vocab, dtype=torch.float32)
+            squared_norms = torch.empty_like(norms)
+            means = torch.empty_like(norms)
+            max_abs = torch.empty_like(norms)
+            digest = hashlib.sha256()
+            for start in range(0, vocab, chunk_size):
+                rows = tensor_slice[start:min(start + chunk_size, vocab)].contiguous().cpu()
+                if rows.ndim != 2 or rows.shape[1] != hidden:
+                    raise RuntimeError("Safetensors returned an unexpected embedding slice shape")
+                digest.update(rows.view(torch.uint8).numpy().tobytes())
+                values = rows.float()
+                if not bool(torch.isfinite(values).all()):
+                    raise FloatingPointError(f"non-finite embedding values in rows {start}:{start + len(rows)}")
+                count = len(rows)
+                norms[start:start + count] = torch.linalg.vector_norm(values, dim=1)
+                squared_norms[start:start + count] = (values * values).sum(1)
+                means[start:start + count] = values.mean(1)
+                max_abs[start:start + count] = values.abs().amax(1)
+
+        save_file(
+            {
+                "l2_norm": norms.contiguous(),
+                "squared_l2_norm": squared_norms.contiguous(),
+                "mean": means.contiguous(),
+                "max_abs": max_abs.contiguous(),
+            },
+            str(root / "embedding_statistics.safetensors"),
+        )
+        manifest = {
+            "schema_version": SCHEMA_VERSION,
+            "status": "FULL_PINNED_DHIR_PRIMITIVE_VOCABULARY_PRECOMPUTED",
+            "model_id": model_id,
+            "model_revision": model_revision,
+            "tokenizer_vocab_sha256": tokenizer_vocab_sha256(tokenizer),
+            "embedding_sha256": digest.hexdigest(),
+            "vocab_size": vocab,
+            "hidden_size": hidden,
+            "token_primitive_count": vocab,
+            "distinct_character_count": len(unique),
+            "source_safetensors_file": source.name,
+            "embedding_tensor_key": embedding_key,
+            "embedding_tensor_dtype": source_dtype,
+            "embedding_rows_streamed": vocab,
+            "embedding_chunk_rows": int(chunk_size),
+            "embedding_statistics_dtype": "float32",
+            "embedding_statistics": ["l2_norm", "squared_l2_norm", "mean", "max_abs"],
+            "precomputed_properties": [
+                "exact Dhīr token ID/text/UTF-8",
+                "Unicode codepoints/name/category/script/kind",
+                "approximate grapheme-like akshara clusters",
+                "digit/numeric values",
+                "operator and punctuation role",
+                "unambiguous numeric literal",
+                "10 unary digit fact groups",
+                "100 exact digit-pair arithmetic cells",
+                "frozen source embedding row L2/squared norm/mean/max_abs",
+            ],
+            "numeric_primitive_pair_count": numeric_payload["pair_count"],
+            "grapheme_segmentation": (
+                "combining marks and common Indic viramas/joiners; approximate, not full UAX #29"
+            ),
+            "native_embedding_table_is_source_of_truth": True,
+            "context_dependent_hidden_states_precomputed": False,
+            "all_combinations_precomputed": False,
+            "reuse_policy": "token IDs reusable; exact sequence composition lazy and memoized",
+            "training_policy": {
+                "unicode and token IDs reusable": True,
+                "trainable embeddings recompute with autograd": True,
+                "frozen stats tied to exact embedding SHA256": True,
+            },
+            "model_weights_modified": False,
+            "training_performed": False,
+            "optimizer_steps": 0,
+        }
+        (root / "manifest.json").write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return {"status": manifest["status"], **manifest}
     def validate_embedding(self,embedding):
         w=_weight(embedding)
         if tuple(w.shape)!=(self.vocab_size,self.hidden_size):raise ValueError("embedding shape mismatch")
