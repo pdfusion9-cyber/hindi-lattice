@@ -681,3 +681,66 @@ if main.count(early_restore) != 1:
 main = main.replace(early_restore, "", 1)
 main_path.write_text(main, encoding="utf-8")
 print("DHIR_SESSION_RESTORE_ORDER_FIXED")
+
+
+# Model hash is stored in the same fingerprint and is verified before the cache
+# is loaded. This uses a streaming 64-bit file hash to avoid allocating 1.3GB.
+cpp_path = runtime / "examples/llama.android/lib/src/main/cpp/ai_chat.cpp"
+cpp = cpp_path.read_text(encoding="utf-8")
+anchor = "static bool dhir_save_session_files("
+hash_code = r'''
+static uint64_t dhir_hash_model_file(const std::string & path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return 0;
+    uint64_t hash = 14695981039346656037ULL;
+    char buffer[64 * 1024];
+    while (in) {
+        in.read(buffer, sizeof(buffer));
+        const auto count = in.gcount();
+        for (std::streamsize i = 0; i < count; ++i) {
+            hash ^= static_cast<unsigned char>(buffer[i]);
+            hash *= 1099511628211ULL;
+        }
+    }
+    return in.eof() ? hash : 0;
+}
+
+static std::string dhir_bound_fingerprint(const std::string & model_path,
+                                          const std::string & requested) {
+    const uint64_t hash = dhir_hash_model_file(model_path);
+    if (hash == 0) return {};
+    std::ostringstream result;
+    result << requested << "|gguf-fnv64=" << std::hex << hash;
+    return result.str();
+}
+
+'''
+if cpp.count(anchor) != 1:
+    raise SystemExit("Expected one native session save helper")
+cpp = cpp.replace(anchor, hash_code + anchor, 1)
+
+# Track model file path in the global native state.
+model_anchor = "static llama_model * g_model = nullptr;"
+if cpp.count(model_anchor) != 1:
+    raise SystemExit("Expected one g_model declaration")
+cpp = cpp.replace(model_anchor, model_anchor + "\nstatic std::string g_model_path;", 1)
+
+load_anchor = "    const char * model_path = env->GetStringUTFChars(jmodel_path, nullptr);"
+if cpp.count(load_anchor) != 1:
+    raise SystemExit("Expected one model path JNI anchor")
+cpp = cpp.replace(load_anchor, load_anchor + "\n    g_model_path = model_path;", 1)
+
+cpp = cpp.replace(
+    "const bool ok = dhir_save_session_files(state_path, metadata_path, fingerprint);",
+    "const auto bound = dhir_bound_fingerprint(g_model_path, fingerprint);\\n"
+    "    const bool ok = !bound.empty() && dhir_save_session_files(state_path, metadata_path, bound);",
+    1
+)
+cpp = cpp.replace(
+    "const bool ok = dhir_restore_session_files(state_path, metadata_path, fingerprint);",
+    "const auto bound = dhir_bound_fingerprint(g_model_path, fingerprint);\\n"
+    "    const bool ok = !bound.empty() && dhir_restore_session_files(state_path, metadata_path, bound);",
+    1
+)
+cpp_path.write_text(cpp, encoding="utf-8")
+print("DHIR_NATIVE_GGUF_HASH_VALIDATION_ADDED")
