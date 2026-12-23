@@ -1,0 +1,8 @@
+build/
+.gradle/
+local.properties
+*.apk
+*.aab
+*.gguf
+*.model
+*.bin
