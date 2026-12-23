@@ -30,22 +30,25 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install pinned Android NDK and CMake
+      - name: Install Android SDK packages with sdkmanager
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager \
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" \
+            "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "ndk;29.0.13113456" \
             "cmake;3.31.6"
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.14.3
+
+      - name: Download Gradle 8.14.3
+        run: |
+          curl --fail --location --retry 5 --retry-all-errors \
+            https://services.gradle.org/distributions/gradle-8.14.3-bin.zip \
+            --output /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          echo "/tmp/gradle-8.14.3/bin" >> "$GITHUB_PATH"
 
       - name: Fetch the Dhīr-capable native runtime at an immutable commit
         run: |
@@ -71,7 +74,7 @@ jobs:
         env:
           CMAKE_BUILD_PARALLEL_LEVEL: "2"
         run: |
-          gradle -p android/dhir-offline \
+          /tmp/gradle-8.14.3/bin/gradle -p android/dhir-offline \
             --no-daemon --stacktrace --max-workers=2 \
             :app:assembleDebug
 
