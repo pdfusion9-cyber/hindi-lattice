@@ -292,6 +292,8 @@ static bool dhir_restore_session(const std::string & state_path,
     if (in.peek() != std::ifstream::traits_type::eof()) return false;
     if (dhir_file_hash(state_path) != expected_hash) return false;
 
+    // A session switch must not inherit KV slots from the currently open chat.
+    llama_memory_clear(llama_get_memory(g_context), false);
     std::vector<llama_token> restored_tokens(DEFAULT_CONTEXT_SIZE);
     size_t token_count = 0;
     if (!llama_state_load_file(g_context, state_path.c_str(),
@@ -332,6 +334,17 @@ cpp = replace_once(
 )
 
 jni_code = r'''
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_arm_aichat_internal_InferenceEngineImpl_resetConversationNative(
+        JNIEnv * env, jobject,
+        jstring jsystem_prompt) {
+    // Reuse the normal system-prompt path; it clears chat_msgs, token ledger,
+    // assistant buffers and KV state before adding the new system message.
+    return Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
+            env, nullptr, jsystem_prompt);
+}
+
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_arm_aichat_internal_InferenceEngineImpl_saveSessionNative(
@@ -375,6 +388,8 @@ interface = interface_path.read_text(encoding="utf-8")
 interface = replace_once(
     interface,
     "    /**\n     * Unloads the currently loaded model.\n     */",
+    "    /** Reset native KV/chat state and start a fresh conversation with a system prompt. */\n"
+    "    suspend fun resetConversation(systemPrompt: String)\n\n"
     "    /** Persist the current token/KV state and conversation to private storage. */\n"
     "    suspend fun saveSession(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
     "    /** Restore a matching token/KV state and conversation after loading the model. */\n"
@@ -389,6 +404,8 @@ impl = replace_once(
     impl,
     "    @FastNative\n    private external fun generateNextToken(): String?",
     "    @FastNative\n"
+    "    private external fun resetConversationNative(systemPrompt: String): Int\n\n"
+    "    @FastNative\n"
     "    private external fun saveSessionNative(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
     "    @FastNative\n"
     "    private external fun restoreSessionNative(statePath: String, metadataPath: String, fingerprint: String): Boolean\n\n"
@@ -398,6 +415,19 @@ impl = replace_once(
 impl = replace_once(
     impl,
     "    /**\n     * Process the plain text system prompt",
+    "    override suspend fun resetConversation(systemPrompt: String) =\n"
+    "        withContext(llamaDispatcher) {\n"
+    "            require(systemPrompt.isNotBlank()) { \"System prompt must not be blank\" }\n"
+    "            check(_state.value is InferenceEngine.State.ModelReady) { \"Cannot reset conversation while the model is busy\" }\n"
+    "            _state.value = InferenceEngine.State.ProcessingSystemPrompt\n"
+    "            val result = resetConversationNative(systemPrompt)\n"
+    "            if (result != 0) {\n"
+    "                val error = RuntimeException(\"Failed to reset conversation: $result\")\n"
+    "                _state.value = InferenceEngine.State.Error(error)\n"
+    "                throw error\n"
+    "            }\n"
+    "            _state.value = InferenceEngine.State.ModelReady\n"
+    "        }\n\n"
     "    override suspend fun saveSession(statePath: String, metadataPath: String, fingerprint: String): Boolean =\n"
     "        withContext(llamaDispatcher) {\n"
     "            if (_state.value !is InferenceEngine.State.ModelReady) return@withContext false\n"
