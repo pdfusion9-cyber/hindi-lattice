@@ -516,6 +516,10 @@ def generate_prompt_aware(
             "enabled": True,
             "cache_status": result.get("cache_status"),
             "cache_prefill_skipped": result.get("cache_prefill_skipped"),
+            "final_kv_state_persisted": result.get("final_kv_state_persisted", False),
+            "final_cache_key": result.get("final_cache_key"),
+            "persisted_tokens": result.get("persisted_tokens", 0),
+            "fed_generated_tokens": result.get("fed_generated_tokens", 0),
             "cache_identity_snapshot": pinned_identity,
             "dynamic_adapter_hooks_disabled_for_cache_safety": True,
         }
