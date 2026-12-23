@@ -1,0 +1,66 @@
+name: Dhīr-2B Offline Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      quantization:
+        description: Official Dhīr GGUF quantization
+        required: true
+        default: Q4_K_M
+        type: choice
+        options:
+          - Q4_K_M
+          - Q8_0
+
+permissions:
+  contents: read
+
+jobs:
+  package-offline-arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      MODEL_REPO: zenteiq-ai/Dhir-2B-GGUF
+      MODEL_QUANT: ${{ inputs.quantization }}
+      RUNTIME_REPO: zenteiq-research/llama.cpp
+      RUNTIME_REF: dhir-support
+      SOURCE_MODEL: zenteiq-ai/Dhir-2B
+      SOURCE_REVISION: 7cbe444cd1e45e25197cfa0f683b2cb575858169
+    steps:
+      - name: Checkout app branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/dhir2b-android-offline-chat-20261223
+          persist-credentials: false
+      - name: Verify build toolchain and model metadata
+        run: |
+          python - <<'PY'
+          import json
+          p = json.load(open("android/dhir-offline/model_manifest.json"))
+          assert p["source_model_id"] == "zenteiq-ai/Dhir-2B"
+          assert p["source_revision"] == "7cbe444cd1e45e25197cfa0f683b2cb575858169"
+          assert p["target_quantization"] == "Q4_K_M"
+          assert p["expected_layers"] == 28 and p["expected_vocab_size"] == 131072
+          print("DHIR_MODEL_MANIFEST_VALIDATED")
+          PY
+          java -version
+          cmake --version
+          df -h
+      - name: Checkout Dhīr-capable llama.cpp runtime
+        uses: actions/checkout@v4
+        with:
+          repository: zenteiq-research/llama.cpp
+          ref: dhir-support
+          path: android/dhir-offline/runtime
+          persist-credentials: false
+      - name: Verify Dhīr architecture support in native runtime
+        run: |
+          grep -R "LLM_ARCH_DHIR" android/dhir-offline/runtime/src/llama-arch.h
+          grep -R "llama_model_dhir" android/dhir-offline/runtime/src/models
+          grep -R "DhirForCausalLM" android/dhir-offline/runtime/convert
+      - name: Stop at explicit package gate until app project is implemented
+        run: |
+          test -f android/dhir-offline/app/build.gradle.kts || {
+            echo "::error::Android Gradle app, JNI integration, and UI source have not yet been implemented. This workflow must not produce a fake APK."
+            exit 1
+          }
