@@ -22,13 +22,19 @@ class TestTimeComputePlanTest {
         assertEquals(1, TestTimeCompute.plan("तर्क और गणना 12 + 20", TestTimeCompute.Effort.FAST, 128).passes)
     }
 
-    @Test fun mobileTokenCapIsEnforced() {
+    @Test fun 20KTokenUnitIsAcceptedWithoutTotalChainCap() {
+        assertEquals(
+            20_000,
+            TestTimeCompute.plan("long task", TestTimeCompute.Effort.DEEP, 20_000).draftTokens
+        )
+    }
+
+    @Test fun tokenUnitAbove20KIsRejected() {
         try {
-            TestTimeCompute.plan("question", TestTimeCompute.Effort.AUTO, 2048)
+            TestTimeCompute.plan("long task", TestTimeCompute.Effort.DEEP, 20_001)
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message!!.contains("1..20,000"))
             return
         }
-        throw AssertionError("Expected mobile token cap validation")
-    }
-}
+        throw AssertionError("Expected one segment to reject more than 20K tokens")
+    }}
