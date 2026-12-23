@@ -415,7 +415,7 @@ def generate_with_disk_kv_cache(
         if past is None or logits is None:
             raise RuntimeError("model forward must return logits and past_key_values when use_cache=True")
         next_logits = logits[:, -1, :].float()
-        cache.put(
+        cache_key = cache.put(
             input_ids, past, next_logits,
             identity=identity, attention_mask=attention_mask,
         )
@@ -423,6 +423,7 @@ def generate_with_disk_kv_cache(
     else:
         past = entry.past_key_values
         next_logits = entry.next_token_logits.float()
+        cache_key = entry.cache_key
         cache_status = "HIT_PREFILL_REUSED"
 
     generated: list[torch.Tensor] = []
@@ -462,7 +463,7 @@ def generate_with_disk_kv_cache(
     return {
         "sequences": sequences,
         "cache_status": cache_status,
-        "cache_key": entry.cache_key if entry is not None else cache._key(input_ids, None, identity)[0],
+        "cache_key": cache_key,
         "prompt_tokens": int(input_ids.shape[-1]),
         "generated_tokens": int(generated_ids.numel()),
         "cache_prefill_skipped": cache_status == "HIT_PREFILL_REUSED",
