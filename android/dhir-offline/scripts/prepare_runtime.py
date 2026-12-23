@@ -38,9 +38,11 @@ cpp = replace_once(
     cpp,
     "    llama_model_params model_params = llama_model_default_params();",
     "    llama_model_params model_params = llama_model_default_params();\n"
-    "    // Demand-page file-backed tensors. Do not lock the full checkpoint in RAM.\n"
-    "    model_params.use_mmap = true;\n"
-    "    model_params.use_mlock = false;",
+    "    // Force CPU execution so weights are demand-paged from the GGUF file, not copied to a device buffer.\n"
+    "    // LLAMA_LOAD_MODE_MMAP maps file-backed tensor data; never choose an MLOCK mode.\n"
+    "    model_params.n_gpu_layers = 0;\n"
+    "    model_params.load_mode = LLAMA_LOAD_MODE_MMAP;\n"
+    "    model_params.lazy_mode = LLAMA_LAZY_MODE_OFF;",
     "mmap settings",
 )
 cpp = replace_once(
