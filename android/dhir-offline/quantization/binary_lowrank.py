@@ -27,18 +27,32 @@ def _unpack_sign(bits: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
     return np.where(raw.reshape(shape) != 0, 1.0, -1.0).astype(np.float32)
 
 
+def _block_storage_bytes(rows: int, cols: int, rank: int) -> int:
+    factor_bytes = ((rows * rank + 7) // 8) + ((cols * rank + 7) // 8)
+    scale_bytes = 2 * (rows + cols + rank)  # FP16 row, column and latent scales
+    return int(factor_bytes + scale_bytes)
+
+
 def rank_for_target_bpw(rows: int, cols: int, target_bpw: float,
                         residual_rank: int = 0) -> int:
-    """Choose rank using packed sign bits + FP16 row/column/latent scales."""
-    if rows < 1 or cols < 1 or not (0 < target_bpw <= 16):
-        raise ValueError("invalid matrix dimensions or target_bpw")
-    # One primary and optional residual factor pair.
-    scale_vectors = 2 * (rows + cols) + 2 * max(0, residual_rank)
-    fixed_scale_bits = 16 * scale_vectors
-    per_rank_bits = rows + cols + 16
-    available = target_bpw * rows * cols - fixed_scale_bits
-    rank = int(np.floor(available / per_rank_bits)) - max(0, residual_rank)
-    return max(1, min(rank, min(rows, cols)))
+    """Choose the largest primary rank whose byte-aligned payload meets target BPW."""
+    if rows < 1 or cols < 1 or not (0 < target_bpw <= 16) or residual_rank < 0:
+        raise ValueError("invalid matrix dimensions, target_bpw or residual_rank")
+    budget_bytes = target_bpw * rows * cols / 8.0
+    residual_bytes = (_block_storage_bytes(rows, cols, residual_rank)
+                      if residual_rank else 0)
+    lo, hi, best = 1, min(rows, cols), 0
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        used = _block_storage_bytes(rows, cols, mid) + residual_bytes
+        if used <= budget_bytes:
+            best = mid
+            lo = mid + 1
+        else:
+            hi = mid - 1
+    if best == 0:
+        raise ValueError("target BPW is too small for one packed binary rank")
+    return best
 
 
 @dataclass
@@ -90,9 +104,7 @@ class QuantizedWeight:
     def effective_bpw(self) -> float:
         m, n = self.primary.rows, self.primary.cols
         blocks = [self.primary] + ([self.residual] if self.residual else [])
-        factor_bits = sum((m + n) * b.rank for b in blocks)
-        scale_bits = sum(16 * (m + n + b.rank) for b in blocks)
-        return float((factor_bits + scale_bits) / (m * n))
+        return float(self.packed_bytes * 8 / (m * n))
 
     @property
     def packed_bytes(self) -> int:
