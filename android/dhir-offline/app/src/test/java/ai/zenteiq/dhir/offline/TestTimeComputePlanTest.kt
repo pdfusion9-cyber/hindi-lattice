@@ -26,7 +26,7 @@ class TestTimeComputePlanTest {
         try {
             TestTimeCompute.plan("question", TestTimeCompute.Effort.AUTO, 2048)
         } catch (e: IllegalArgumentException) {
-            assertTrue(e.message!!.contains("1..1024"))
+            assertTrue(e.message!!.contains("1..20,000"))
             return
         }
         throw AssertionError("Expected mobile token cap validation")
