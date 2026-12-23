@@ -37,3 +37,13 @@ The native inference target is patched by the reproducible CI script in \`script
 - CI pins runtime source and checks model digest, APK package id and bundled GGUF.
 
 A successful CI APK build is not the same as an on-device inference validation. Release still requires install/run tests on the target phone, including airplane-mode generation and memory/thermal checks.
+
+## Multilingual behavior
+
+Dhīr uses one original multilingual tokenizer and its native GGUF chat template. The Android input field accepts Unicode text without a Hindi/English-only language selector; prompt and generation are passed unchanged to the model. The original model's documented language set includes Hindi, English, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi and Odia. The UI must not claim that all language outputs are validated until language-by-language smoke tests are run.
+
+## Disk-backed KV session
+
+Native llama.cpp session state is snapshotted to app-private files after completed turns. The snapshot includes the KV state, exact token ledger, native chat-template message history and a model/runtime/context fingerprint. A state hash detects torn or mismatched snapshots. On startup, the app attempts to restore the snapshot only after loading the matching GGUF; incompatible or corrupt snapshots are rejected and normal chat starts from a clean context.
+
+The live KV cache still occupies RAM while inference runs. Disk snapshots preserve session state between runs; they do not make attention compute operate entirely from disk.
