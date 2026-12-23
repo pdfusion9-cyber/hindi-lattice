@@ -25,7 +25,7 @@ object TestTimeCompute {
 
     fun plan(prompt: String, effort: Effort, maxNewTokens: Int): Plan {
         require(prompt.isNotBlank()) { "prompt must not be blank" }
-        require(maxNewTokens in 1..1024) { "maxNewTokens must be in 1..1024 on mobile" }
+        require(maxNewTokens in 1..20_000) { "maxNewTokens must be in 1..20,000" }
         val lower = prompt.lowercase()
         val complexWords = listOf(
             "step by step", "multi-step", "compare", "derive", "prove", "calculate",
