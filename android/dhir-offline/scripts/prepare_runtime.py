@@ -396,8 +396,8 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_lastGenerationHitTokenLimitNati
 '''
 cpp = replace_once(
     cpp,
-    'extern "C"\\nJNIEXPORT void JNICALL\\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, jobject /*unused*/) {',
-    jni_code + 'extern "C"\\nJNIEXPORT void JNICALL\\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, jobject /*unused*/) {',
+    'extern "C"\nJNIEXPORT void JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, jobject /*unused*/) {',
+    jni_code + 'extern "C"\nJNIEXPORT void JNICALL\nJava_com_arm_aichat_internal_InferenceEngineImpl_unload(JNIEnv * /*unused*/, jobject /*unused*/) {',
     "session JNI exports",
 )
 cpp_path.write_text(cpp, encoding="utf-8")
