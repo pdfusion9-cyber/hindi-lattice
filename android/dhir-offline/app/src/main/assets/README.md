@@ -1,0 +1,1 @@
+The build workflow downloads the official Dhir-2B-Q4_K_M.gguf into this directory after validating its SHA-256 digest. The large GGUF file is intentionally not committed to Git.
