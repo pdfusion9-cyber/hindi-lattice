@@ -4,6 +4,11 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.view.WindowManager
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -29,6 +34,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.UUID
 import ai.zenteiq.dhir.offline.TestTimeCompute
 
 class MainActivity : AppCompatActivity() {
@@ -39,7 +45,16 @@ class MainActivity : AppCompatActivity() {
     private lateinit var sendButton: MaterialButton
     private lateinit var adapter: ChatAdapter
     private lateinit var reasoningModeButton: MaterialButton
+    private lateinit var newChatButton: MaterialButton
+    private lateinit var historyButton: MaterialButton
+    private lateinit var attachButton: MaterialButton
+    private lateinit var voiceButton: MaterialButton
+    private lateinit var clearButton: MaterialButton
     private var reasoningEffort: TestTimeCompute.Effort = TestTimeCompute.Effort.AUTO
+    private var activeChatId: String = "default"
+    private var activeChatTitle: String = "Dhīr Chat"
+    private var systemPrompt: String = DEFAULT_SYSTEM_PROMPT
+    private val chatSessions = mutableListOf<ChatSession>()
 
     private val messages = mutableListOf<ChatMessage>()
     private var inference: InferenceEngine? = null
@@ -55,7 +70,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        messages.addAll(readHistory())
+        activeChatId = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ACTIVE_CHAT_KEY, "default") ?: "default"
+        activeChatTitle = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ACTIVE_TITLE_KEY, "Dhīr Chat") ?: "Dhīr Chat"
+        chatSessions.addAll(readSessions())
+        messages.addAll(readHistory(activeChatId))
         if (messages.isEmpty()) {
             messages.add(ChatMessage(
                 "नमस्ते! मैं मूल Dhīr-2B हूँ। मॉडल इस फोन पर स्थानीय रूप से चलेगा; चैट के लिए इंटरनेट या API की जरूरत नहीं है।",
@@ -64,6 +82,7 @@ class MainActivity : AppCompatActivity() {
         }
         adapter = ChatAdapter(messages)
         setContentView(createInterface())
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         startModel()
     }
 
@@ -94,6 +113,12 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.rgb(166, 179, 196))
         })
         header.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
+        newChatButton = smallButton("＋", Color.rgb(44, 57, 75)) { startNewChat() }
+        newChatButton.contentDescription = "New chat"
+        header.addView(newChatButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        historyButton = smallButton("☰", Color.rgb(44, 57, 75)) { showChatHistory() }
+        historyButton.contentDescription = "Chat history"
+        header.addView(historyButton, LinearLayout.LayoutParams(dp(42), dp(42)))
         header.addView(TextView(this).apply {
             text = "OFFLINE"
             textSize = 11f
@@ -110,6 +135,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.rgb(166, 179, 196))
             setPadding(dp(2), dp(13), dp(2), dp(5))
         }
+        statusView.text = "$activeChatTitle • Offline • Dhīr-2B"
         root.addView(statusView)
 
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -129,6 +155,27 @@ class MainActivity : AppCompatActivity() {
             overScrollMode = android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
         }
         root.addView(chatList, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val actionRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        attachButton = smallButton("＋", Color.rgb(35, 46, 62)) { showAttachOptions() }
+        attachButton.contentDescription = "Attach document or text"
+        actionRow.addView(attachButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        voiceButton = smallButton("🎙", Color.rgb(35, 46, 62)) { startVoiceInput() }
+        voiceButton.contentDescription = "Voice input"
+        actionRow.addView(voiceButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        actionRow.addView(TextView(this).apply {
+            text = "  $activeChatTitle"
+            textSize = 11f
+            setTextColor(Color.rgb(166, 179, 196))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        clearButton = smallButton("⌫", Color.rgb(35, 46, 62)) { clearCurrentChat() }
+        clearButton.contentDescription = "Clear current chat"
+        actionRow.addView(clearButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        root.addView(actionRow)
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -225,10 +272,13 @@ class MainActivity : AppCompatActivity() {
                 // Restore the exact native context only after the matching model is loaded.
                 sessionStateFile.parentFile?.mkdirs()
                 val restored = engine.restoreSession(
-                    sessionStateFile.absolutePath,
-                    sessionMetadataFile.absolutePath,
+                    sessionStateFileFor(activeChatId).absolutePath,
+                    sessionMetadataFileFor(activeChatId).absolutePath,
                     sessionFingerprint
                 )
+                if (!restored) {
+                    engine.setSystemPrompt(systemPrompt)
+                }
                 if (restored) {
                     setStatus("पिछला context डिस्क से restore हुआ • Offline", null)
                 }
@@ -316,6 +366,9 @@ class MainActivity : AppCompatActivity() {
 
         val response = StringBuilder()
         val selectedEffort = reasoningEffort
+        if (activeChatTitle == "New chat" && messages.count { it.fromUser } == 1) {
+            activeChatTitle = prompt.take(36).ifBlank { "New chat" }
+        }
         generationJob = lifecycleScope.launch {
             try {
                 withContext(Dispatchers.Default) {
@@ -344,15 +397,15 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.IO) {
                     sessionStateFile.parentFile?.mkdirs()
                     engine.saveSession(
-                        sessionStateFile.absolutePath,
-                        sessionMetadataFile.absolutePath,
+                        sessionStateFileFor(activeChatId).absolutePath,
+                        sessionMetadataFileFor(activeChatId).absolutePath,
                         sessionFingerprint
                     )
                 }
                 adapter.notifyItemChanged(assistantIndex)
                 sendButton.text = "Send"
                 promptInput.isEnabled = true
-                setStatus("तैयार • Offline • Dhīr-2B", null)
+                setStatus("$activeChatTitle • तैयार • Offline • Dhīr-2B", null)
                 generationJob = null
             }
         }
@@ -370,18 +423,18 @@ class MainActivity : AppCompatActivity() {
         persistHistory()
     }
 
-    private fun readHistory(): List<ChatMessage> {
+    private fun historyKey(id: String) = "history_" + id
+
+    private fun readHistory(id: String): List<ChatMessage> {
         return try {
-            val json = JSONArray(getSharedPreferences(PREFS, MODE_PRIVATE).getString(HISTORY_KEY, "[]"))
+            val json = JSONArray(getSharedPreferences(PREFS, MODE_PRIVATE).getString(historyKey(id), "[]"))
             buildList {
                 for (index in 0 until json.length()) {
                     val item = json.getJSONObject(index)
                     add(ChatMessage(item.optString("text"), item.optBoolean("user")))
                 }
             }
-        } catch (_: Exception) {
-            emptyList()
-        }
+        } catch (_: Exception) { emptyList() }
     }
 
     private fun persistHistory() {
@@ -390,9 +443,195 @@ class MainActivity : AppCompatActivity() {
             json.put(JSONObject().put("text", item.text).put("user", item.fromUser))
         }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putString(HISTORY_KEY, json.toString())
+            .putString(historyKey(activeChatId), json.toString())
+            .putString(ACTIVE_CHAT_KEY, activeChatId)
+            .putString(ACTIVE_TITLE_KEY, activeChatTitle)
             .apply()
+        upsertSessionMetadata()
     }
+
+    private fun readSessions(): List<ChatSession> {
+        return try {
+            val json = JSONArray(getSharedPreferences(PREFS, MODE_PRIVATE).getString(SESSIONS_KEY, "[]"))
+            buildList {
+                for (index in 0 until json.length()) {
+                    val item = json.getJSONObject(index)
+                    add(ChatSession(item.optString("id"), item.optString("title"), item.optLong("updated")))
+                }
+            }.sortedByDescending { it.updatedAt }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun upsertSessionMetadata() {
+        chatSessions.removeAll { it.id == activeChatId }
+        chatSessions.add(ChatSession(activeChatId, activeChatTitle, System.currentTimeMillis()))
+        val json = JSONArray()
+        chatSessions.sortedByDescending { it.updatedAt }.take(40).forEach { session ->
+            json.put(JSONObject().put("id", session.id).put("title", session.title).put("updated", session.updatedAt))
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(SESSIONS_KEY, json.toString()).apply()
+    }
+
+    private fun sessionStateFileFor(id: String) = File(filesDir, "session/$id-kv-state.bin")
+    private fun sessionMetadataFileFor(id: String) = File(filesDir, "session/$id-kv-metadata.bin")
+
+    private fun startNewChat() {
+        if (generationJob?.isActive == true) {
+            setStatus("पहले चल रहा उत्तर रोकें", null)
+            return
+        }
+        activeChatId = UUID.randomUUID().toString()
+        activeChatTitle = "New chat"
+        messages.clear()
+        messages.add(ChatMessage("नमस्ते! मैं Dhīr-2B हूँ। आपकी नई offline चैट शुरू है।", false))
+        adapter.notifyDataSetChanged()
+        lifecycleScope.launch {
+            try {
+                inference?.resetConversation(systemPrompt)
+                persistHistory()
+                setStatus("$activeChatTitle • Offline • Dhīr-2B", null)
+            } catch (error: Exception) {
+                setStatus("नई चैट शुरू नहीं हुई: " + (error.message ?: "unknown"), null)
+            }
+        }
+    }
+
+    private fun switchChat(session: ChatSession) {
+        if (generationJob?.isActive == true) {
+            setStatus("पहले चल रहा उत्तर रोकें", null)
+            return
+        }
+        activeChatId = session.id
+        activeChatTitle = session.title
+        messages.clear()
+        messages.addAll(readHistory(activeChatId))
+        adapter.notifyDataSetChanged()
+        lifecycleScope.launch {
+            try {
+                val restored = inference?.restoreSession(
+                    sessionStateFileFor(activeChatId).absolutePath,
+                    sessionMetadataFileFor(activeChatId).absolutePath,
+                    sessionFingerprint
+                ) ?: false
+                if (!restored) inference?.resetConversation(systemPrompt)
+                setStatus("$activeChatTitle • " + if (restored) "Context restored • Offline" else "History loaded • Context reset • Offline", null)
+            } catch (error: Exception) {
+                setStatus("चैट खोलने में त्रुटि: " + (error.message ?: "unknown"), null)
+            }
+        }
+    }
+
+    private fun showChatHistory() {
+        val items = readSessions().sortedByDescending { it.updatedAt }
+        if (items.isEmpty()) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Chat history")
+                .setMessage("अभी कोई saved chat नहीं है। ＋ दबाकर नई चैट शुरू करें।")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Saved chats")
+            .setItems(items.map { it.title.ifBlank { "Untitled chat" } }.toTypedArray()) { _, which ->
+                switchChat(items[which])
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun clearCurrentChat() {
+        if (generationJob?.isActive == true) {
+            setStatus("पहले चल रहा उत्तर रोकें", null)
+            return
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Clear current chat?")
+            .setMessage("इस चैट की messages और saved KV context साफ होंगे।")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Clear") { _, _ ->
+                messages.clear()
+                messages.add(ChatMessage("चैट साफ है। नया प्रश्न पूछें।", false))
+                adapter.notifyDataSetChanged()
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(historyKey(activeChatId)).apply()
+                sessionStateFileFor(activeChatId).delete()
+                sessionMetadataFileFor(activeChatId).delete()
+                lifecycleScope.launch {
+                    inference?.resetConversation(systemPrompt)
+                    persistHistory()
+                }
+            }.show()
+    }
+
+    private fun showAttachOptions() {
+        val options = arrayOf("Paste text", "Choose document")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Add to prompt")
+            .setItems(options) { _, which ->
+                if (which == 0) {
+                    val input = EditText(this).apply { hint = "Text to add"; minLines = 3; setTextColor(Color.BLACK) }
+                    android.app.AlertDialog.Builder(this).setTitle("Add context text").setView(input)
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Add") { _, _ -> promptInput.append(input.text.toString()) }
+                        .show()
+                } else {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/*"
+                    }
+                    startActivityForResult(intent, REQUEST_DOCUMENT)
+                }
+            }.show()
+    }
+
+    private fun startVoiceInput() {
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Dhīr से बोलकर पूछें")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            }
+            startActivityForResult(intent, REQUEST_VOICE)
+        } catch (_: Exception) {
+            setStatus("इस फोन पर voice recognition उपलब्ध नहीं है।", null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || data == null) return
+        when (requestCode) {
+            REQUEST_VOICE -> {
+                val spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                if (!spoken.isNullOrBlank()) promptInput.setText(spoken)
+            }
+            REQUEST_DOCUMENT -> {
+                val uri = data.data ?: return
+                lifecycleScope.launch {
+                    try {
+                        val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
+                        promptInput.append("\n\nDocument context:\n" + text.take(MAX_ATTACHMENT_CHARS))
+                    } catch (error: Exception) {
+                        setStatus("Document पढ़ने में त्रुटि: " + (error.message ?: "unknown"), null)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun smallButton(label: String, color: Int, action: () -> Unit) =
+        MaterialButton(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 16f
+            cornerRadius = dp(18)
+            insetTop = 0
+            insetBottom = 0
+            setTextColor(Color.rgb(241, 245, 249))
+            backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+            setOnClickListener { action() }
+        }
+
+    data class ChatSession(val id: String, val title: String, val updatedAt: Long)
 
     private fun setStatus(message: String, progress: Int?) {
         runOnUiThread {
@@ -429,7 +668,16 @@ class MainActivity : AppCompatActivity() {
         private const val MODEL_SHA256 = "c3c36fe99e06fc768eac5a441359785188d6be621f5beb7b5b12a0b55a57dfeb"
         private const val MAX_NEW_TOKENS = 512
         private const val MAX_HISTORY = 80
+        private const val MAX_ATTACHMENT_CHARS = 12000
+        private const val REQUEST_VOICE = 1201
+        private const val REQUEST_DOCUMENT = 1202
         private const val PREFS = "dhir_offline_chat"
-        private const val HISTORY_KEY = "messages"
+        private const val ACTIVE_CHAT_KEY = "active_chat_id"
+        private const val ACTIVE_TITLE_KEY = "active_chat_title"
+        private const val SESSIONS_KEY = "sessions"
+        private const val DEFAULT_SYSTEM_PROMPT =
+            "You are Dhīr, a helpful multilingual assistant. Answer the user's actual question directly. " +
+            "Use conversation history only when relevant. Do not repeat a previous answer when the user asks a new question. " +
+            "If unsure, say so. Prefer accurate, direct answers and respond in the user's language."
     }
 }
