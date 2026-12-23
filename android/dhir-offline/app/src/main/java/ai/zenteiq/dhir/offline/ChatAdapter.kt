@@ -14,7 +14,8 @@ data class ChatMessage(
 )
 
 class ChatAdapter(
-    private val messages: List<ChatMessage>
+    private val messages: List<ChatMessage>,
+    private val onMessageLongPress: (Int, ChatMessage) -> Unit
 ) : RecyclerView.Adapter<ChatAdapter.MessageHolder>() {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageHolder {
@@ -44,7 +45,16 @@ class ChatAdapter(
     }
 
     override fun onBindViewHolder(holder: MessageHolder, position: Int) {
-        holder.bubble.text = messages[position].text
+        val message = messages[position]
+        holder.bubble.text = message.text
+        holder.bubble.setOnLongClickListener {
+            val adapterPosition = holder.bindingAdapterPosition
+            if (adapterPosition != RecyclerView.NO_POSITION) {
+                onMessageLongPress(adapterPosition, messages[adapterPosition])
+            }
+            true
+        }
+        holder.bubble.setOnClickListener(null)
     }
 
     override fun getItemViewType(position: Int): Int =
