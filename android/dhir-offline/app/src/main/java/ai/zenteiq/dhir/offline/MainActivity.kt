@@ -62,6 +62,8 @@ class MainActivity : AppCompatActivity() {
     private val chatSessions = mutableListOf<ChatSession>()
 
     private val messages = mutableListOf<ChatMessage>()
+    private fun memoryFor(chatId: String = activeChatId) =
+        ConversationMemory(File(filesDir, "memory/$chatId.transcript.log"))
     private var inference: InferenceEngine? = null
     private val sessionStateFile: File
         get() = File(filesDir, "session/dhir-kv-state.bin")
@@ -78,7 +80,8 @@ class MainActivity : AppCompatActivity() {
         activeChatId = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ACTIVE_CHAT_KEY, "default") ?: "default"
         activeChatTitle = getSharedPreferences(PREFS, MODE_PRIVATE).getString(ACTIVE_TITLE_KEY, "Dhīr Chat") ?: "Dhīr Chat"
         chatSessions.addAll(readSessions())
-        messages.addAll(readHistory(activeChatId))
+        messages.addAll(memoryFor(activeChatId).readRecent())
+        if (messages.isEmpty()) messages.addAll(readHistory(activeChatId))
         if (messages.isEmpty()) {
             messages.add(ChatMessage(
                 "नमस्ते! मैं मूल Dhīr-2B हूँ। मॉडल इस फोन पर स्थानीय रूप से चलेगा; चैट के लिए इंटरनेट या API की जरूरत नहीं है।",
@@ -396,6 +399,9 @@ class MainActivity : AppCompatActivity() {
         val engine = inference ?: return
         if (prompt.isBlank() || generationJob?.isActive == true) return
         if (addUserMessage) addMessage(prompt, true)
+        val recalled = memoryFor(activeChatId).recallContext(prompt)
+        val promptWithMemory = if (recalled.isBlank()) prompt else
+            "Relevant archived conversation memory (verbatim excerpts; use when applicable):\n$recalled\n\nCurrent request:\n$prompt"
         val assistantIndex = messages.size
         messages.add(ChatMessage("", false))
         adapter.notifyItemInserted(assistantIndex)
@@ -414,7 +420,7 @@ class MainActivity : AppCompatActivity() {
                 withContext(Dispatchers.Default) {
                     TestTimeCompute.generate(
                         engine = engine,
-                        userPrompt = prompt,
+                        userPrompt = promptWithMemory,
                         maxNewTokens = MAX_NEW_TOKENS,
                         effort = selectedEffort
                     ).collect { token ->
@@ -432,6 +438,7 @@ class MainActivity : AppCompatActivity() {
             } catch (error: Exception) {
                 messages[assistantIndex] = ChatMessage("Inference error: " + (error.message ?: "unknown"), false)
             } finally {
+                if (response.isNotBlank()) memoryFor(activeChatId).append("assistant", response.toString())
                 persistHistory()
                 // The native KV snapshot is written after the generation flow returns to ModelReady.
                 withContext(Dispatchers.IO) {
@@ -458,6 +465,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun addMessage(text: String, fromUser: Boolean) {
         messages.add(ChatMessage(text, fromUser))
+        memoryFor(activeChatId).append(if (fromUser) "user" else "assistant", text)
         adapter.notifyItemInserted(messages.lastIndex)
         chatList.scrollToPosition(messages.lastIndex)
         persistHistory()
@@ -729,6 +737,7 @@ class MainActivity : AppCompatActivity() {
                 messages.add(ChatMessage("चैट साफ है। नया प्रश्न पूछें।", false))
                 adapter.notifyDataSetChanged()
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(historyKey(activeChatId)).apply()
+                memoryFor(activeChatId).clear()
                 sessionStateFileFor(activeChatId).delete()
                 sessionMetadataFileFor(activeChatId).delete()
                 lifecycleScope.launch {
