@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.Uri
 import android.speech.RecognizerIntent
 import android.view.WindowManager
 import android.view.Gravity
@@ -876,7 +877,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showAttachOptions() {
-        val options = arrayOf("Paste text", "Choose document")
+        val options = arrayOf("Paste text", "Choose document", "Import dataset / local learning library")
         android.app.AlertDialog.Builder(this)
             .setTitle("Add to prompt")
             .setItems(options) { _, which ->
@@ -917,17 +918,31 @@ class MainActivity : AppCompatActivity() {
                 val spoken = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
                 if (!spoken.isNullOrBlank()) promptInput.setText(spoken)
             }
-            REQUEST_DOCUMENT -> {
+            REQUEST_DOCUMENT, REQUEST_DATASET -> {
                 val uri = data.data ?: return
                 lifecycleScope.launch {
                     try {
-                        val text = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() } ?: ""
-                        promptInput.append("\n\nDocument context:\n" + text.take(MAX_ATTACHMENT_CHARS))
+                        val name = contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else "document"
+                        } ?: "document"
+                        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: byteArrayOf()
+                        val mime = contentResolver.getType(uri) ?: "application/octet-stream"
+                        val text = DatasetTextExtractor.extract(this@MainActivity, uri, mime, bytes)
+                        if (requestCode == REQUEST_DATASET) {
+                            val dir = File(filesDir, "datasets/imported").apply { mkdirs() }
+                            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(90)
+                            File(dir, System.currentTimeMillis().toString() + "-" + safe).writeBytes(bytes)
+                            if (text.isNotBlank()) File(dir, System.currentTimeMillis().toString() + "-" + safe + ".txt").writeText(text)
+                            setStatus("Dataset local library में import हुआ; retrieval के लिए उपलब्ध। Model weights अभी train नहीं हुए।", null)
+                        } else {
+                            promptInput.append("\n\nDocument context (" + name + "):\n" + text.take(MAX_ATTACHMENT_CHARS))
+                        }
                     } catch (error: Exception) {
-                        setStatus("Document पढ़ने में त्रुटि: " + (error.message ?: "unknown"), null)
+                        setStatus("Document import error: " + (error.message ?: "unknown"), null)
                     }
                 }
             }
+            REQUEST_SCREEN_RECORD -> setStatus("Screen capture permission मिली; video recording service अभी verify नहीं है।", null)
         }
     }
 
@@ -983,7 +998,9 @@ class MainActivity : AppCompatActivity() {
         private const val MAX_HISTORY = 80
         private const val MAX_ATTACHMENT_CHARS = 12000
         private const val REQUEST_VOICE = 1201
-        private const val REQUEST_DOCUMENT = 1202\n        private const val REQUEST_DATASET = 1203\n        private const val REQUEST_SCREEN_RECORD = 1204
+        private const val REQUEST_DOCUMENT = 1202
+        private const val REQUEST_DATASET = 1203
+        private const val REQUEST_SCREEN_RECORD = 1204\n        private const val REQUEST_DATASET = 1203\n        private const val REQUEST_SCREEN_RECORD = 1204
         private const val PREFS = "dhir_offline_chat"
         private const val ACTIVE_CHAT_KEY = "active_chat_id"
         private const val ACTIVE_TITLE_KEY = "active_chat_title"
