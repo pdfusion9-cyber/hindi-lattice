@@ -22,7 +22,7 @@ class RemoteProbeTests(unittest.TestCase):
         with patch("urllib.request.urlopen",side_effect=fake):
             report=probe_safetensors_header("https://example.test/model.safetensors")
         self.assertEqual(report["tensor_count"],1)
-        self.assertEqual(calls,["0-7",f"8-{7+len(header)}"])
+        self.assertEqual(calls,["bytes=0-7",f"bytes=8-{7+len(header)}"])
         self.assertFalse(report["payload_downloaded"])
 
     def test_rejects_huge_header(self):
