@@ -46,6 +46,17 @@ class KimiCheckpointInventoryTests(unittest.TestCase):
                 header=header, data_start=8, shard_size=16,
             )
 
+    def test_rejects_dtype_byte_count_mismatch(self):
+        bad = {
+            "packed": {"dtype": "U8", "shape": [8], "data_offsets": [0, 7]}
+        }
+        with self.assertRaisesRegex(ValueError, "shape/dtype/offset size mismatch"):
+            validate_shard_header(
+                model_id="m", revision="a" * 40, index_sha256="b" * 64,
+                shard="bad.safetensors", expected_keys=set(bad),
+                header=bad, data_start=8, shard_size=16,
+            )
+
     def test_classifies_atlas_groups(self):
         group, layer, expert = atlas_group("model.layers.9.experts.3.gate.weight")
         self.assertEqual(group, "layer-009/router/expert-0003")
