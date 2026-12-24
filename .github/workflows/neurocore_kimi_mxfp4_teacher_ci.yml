@@ -9,6 +9,8 @@ on:
       - "models/neurocore_edge/test_kimi_mxfp4_decoder.py"
       - "models/neurocore_edge/kimi_base_teacher.py"
       - "models/neurocore_edge/test_kimi_base_teacher.py"
+      - "models/neurocore_edge/kimi_remote_safetensors_probe.py"
+      - "models/neurocore_edge/test_kimi_remote_safetensors_probe.py"
       - "models/neurocore_edge/teacher_base_distillation.py"
       - ".github/workflows/neurocore_kimi_mxfp4_teacher_ci.yml"
   pull_request:
@@ -42,10 +44,10 @@ jobs:
           python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile modules
         working-directory: models/neurocore_edge
-        run: python -m py_compile open_model_weight_reader.py kimi_mxfp4_decoder.py test_kimi_mxfp4_decoder.py kimi_base_teacher.py test_kimi_base_teacher.py teacher_base_distillation.py
+        run: python -m py_compile open_model_weight_reader.py kimi_mxfp4_decoder.py test_kimi_mxfp4_decoder.py kimi_base_teacher.py test_kimi_base_teacher.py kimi_remote_safetensors_probe.py test_kimi_remote_safetensors_probe.py teacher_base_distillation.py
       - name: Run decoder golden tests and frozen teacher adapter tests
         working-directory: models/neurocore_edge
-        run: python -m unittest -v test_kimi_mxfp4_decoder.py test_kimi_base_teacher.py
+        run: python -m unittest -v test_kimi_mxfp4_decoder.py test_kimi_base_teacher.py test_kimi_remote_safetensors_probe.py
       - name: Run existing base distillation regression tests
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_teacher_base_distillation.py
