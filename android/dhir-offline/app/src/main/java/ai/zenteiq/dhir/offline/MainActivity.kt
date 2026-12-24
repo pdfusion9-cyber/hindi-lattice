@@ -396,9 +396,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startGeneration(prompt: String, addUserMessage: Boolean) {
-        val engine = inference ?: return
         if (prompt.isBlank() || generationJob?.isActive == true) return
         if (addUserMessage) addMessage(prompt, true)
+
+        // Use deterministic arithmetic for the explicitly supported two-group count format.
+        // This prevents the language model from inventing ITT/ATT/CACE values from outcome counts.
+        val verifiedStats = TwoGroupStatsCalculator.auditFromPrompt(prompt)
+        if (verifiedStats != null) {
+            val verifiedIndex = messages.size
+            messages.add(ChatMessage(verifiedStats.report, false))
+            adapter.notifyItemInserted(verifiedIndex)
+            chatList.scrollToPosition(verifiedIndex)
+            memoryFor(activeChatId).append("assistant", verifiedStats.report)
+            persistHistory()
+            setStatus("संख्यात्मक परिणाम स्वतंत्र रूप से सत्यापित • अनुमानित कारणात्मक प्रभाव उपलब्ध नहीं", null)
+            return
+        }
+
+        val engine = inference ?: return
         val recalled = memoryFor(activeChatId).recallContext(prompt)
         val promptWithMemory = if (recalled.isBlank()) prompt else
             "Relevant archived conversation memory (verbatim excerpts; use when applicable):\n$recalled\n\nCurrent request:\n$prompt"
