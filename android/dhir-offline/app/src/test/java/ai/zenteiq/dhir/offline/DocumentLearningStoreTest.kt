@@ -49,7 +49,7 @@ class DocumentLearningStoreTest {
             assertTrue(entries.containsKey("TRAINING_README.txt"))
             assertTrue(entries.keys.any { it.endsWith("/manifest.json") })
             assertTrue(entries.keys.any { it.endsWith("/extracted.txt") })
-            assertTrue(entries["TRAINING_README.txt"]!!.contains("does NOT update weights"))
+            assertTrue(entries["TRAINING_README.txt"]!!.contains("does NOT update model weights"))
             assertFalse(entries.keys.any { it.endsWith(".gguf") })
         } finally { root.deleteRecursively() }
     }
