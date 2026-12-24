@@ -2,7 +2,7 @@ name: Dhīr Android test-time compute and chat UI build
 
 on:
   push:
-    branches: ["feat/dhir2b-test-time-compute-20261223", "feat/dhir-reference-chat-ui-20261224"]
+    branches: ["feat/dhir2b-test-time-compute-20261223", "feat/dhir-reference-chat-ui-20261224", "feat/neurocore-document-learning-app-integration-20261224"]
     paths:
       - "android/dhir-offline/**"
       - ".github/workflows/dhir-android-test-time-compute.yml"
