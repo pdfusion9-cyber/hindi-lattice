@@ -151,6 +151,52 @@ class MainActivity : AppCompatActivity() {
         statusView.text = "$activeChatTitle • Offline • Dhīr-2B"
         root.addView(statusView)
 
+        // Screenshot-inspired quick action grid: six compact, accessible shortcuts.
+        val quickScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        }
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5), 0, dp(8))
+        }
+        val quickActions = listOf(
+            Triple("💬", "नया चैट", { startNewChat() }),
+            Triple("📄", "दस्तावेज़", { showAttachOptions() }),
+            Triple("📷", "स्क्रीनशॉट", { saveChatScreenshot() }),
+            Triple("⏺", "रिकॉर्ड", { requestScreenRecording() }),
+            Triple("🎓", "सीखें", { showLearningOptions() }),
+            Triple("▦", "टूल्स", { showMoreOptions() })
+        )
+        quickActions.forEach { (symbol, label, action) ->
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = rounded(Color.rgb(27, 39, 60), 18)
+                setPadding(dp(14), dp(9), dp(14), dp(9))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+                addView(TextView(this@MainActivity).apply {
+                    text = symbol
+                    textSize = 23f
+                    gravity = Gravity.CENTER
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = label
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.rgb(222, 232, 246))
+                })
+            }
+            val lp = LinearLayout.LayoutParams(dp(78), dp(72))
+            lp.marginEnd = dp(8)
+            quickRow.addView(tile, lp)
+        }
+        quickScroll.addView(quickRow)
+        root.addView(quickScroll, LinearLayout.LayoutParams(-1, -2))
+
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000
             progress = 0
@@ -269,6 +315,40 @@ class MainActivity : AppCompatActivity() {
         composer.addView(sendButton, LinearLayout.LayoutParams(-2, dp(46)))
         root.addView(composer, LinearLayout.LayoutParams(-1, -2))
 
+        val featureScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        }
+        val featureRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(7), 0, dp(2))
+        }
+        listOf("⚡ तुरंत उत्तर", "💡 गहन सोच", "🌐 सभी भाषाएँ", "📖 लंबा उत्तर", "📊 विश्लेषण").forEachIndexed { index, label ->
+            val feature = TextView(this).apply {
+                text = label
+                textSize = 11f
+                gravity = Gravity.CENTER
+                setTextColor(Color.rgb(218, 232, 247))
+                background = rounded(if (index == 1) Color.rgb(26, 65, 105) else Color.rgb(28, 42, 61), 15)
+                setPadding(dp(11), dp(10), dp(11), dp(10))
+                setOnClickListener {
+                    when (index) {
+                        0 -> { reasoningEffort = TestTimeCompute.Effort.AUTO; reasoningModeButton.text = "Auto" }
+                        1 -> { reasoningEffort = TestTimeCompute.Effort.DEEP; reasoningModeButton.text = "Deep" }
+                        2 -> Toast.makeText(this@MainActivity, "Multilingual Dhīr tokenizer mode", Toast.LENGTH_SHORT).show()
+                        3 -> Toast.makeText(this@MainActivity, "Long answers: generation up to 20K tokens; context window remains model/runtime-limited", Toast.LENGTH_LONG).show()
+                        4 -> showMoreOptions()
+                    }
+                }
+            }
+            val lp = LinearLayout.LayoutParams(-2, -2)
+            lp.marginEnd = dp(7)
+            featureRow.addView(feature, lp)
+        }
+        featureScroll.addView(featureRow)
+        root.addView(featureScroll, LinearLayout.LayoutParams(-1, -2))
+
         root.addView(TextView(this).apply {
             text = "Multilingual • native tokenizer • 28 layers • disk KV session"
             textSize = 10f
@@ -277,6 +357,54 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, dp(8), 0, 0)
         })
         return root
+    }
+
+    private fun saveChatScreenshot() {
+        try {
+            val view = window.decorView.rootView
+            val bitmap = android.graphics.Bitmap.createBitmap(
+                view.width.coerceAtLeast(1), view.height.coerceAtLeast(1),
+                android.graphics.Bitmap.Config.ARGB_8888
+            )
+            view.draw(android.graphics.Canvas(bitmap))
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "Dhir-chat-" + System.currentTimeMillis() + ".png")
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Dhir")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            if (uri == null) throw IllegalStateException("MediaStore returned no URI")
+            contentResolver.openOutputStream(uri)?.use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            Toast.makeText(this, "Screenshot saved to Pictures/Dhir", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Screenshot failed: " + (e.message ?: "unknown"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun requestScreenRecording() {
+        Toast.makeText(this, "Screen recording requires Android capture permission and a foreground recording service. This build currently offers the capture-permission UI only.", Toast.LENGTH_LONG).show()
+        val manager = getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREEN_RECORD)
+    }
+
+    private fun showLearningOptions() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Dhīr — सीखें / Dataset")
+            .setItems(arrayOf("Dataset / दस्तावेज़ import", "Training status", "Memory और बातचीत")) { _, which ->
+                when (which) {
+                    0 -> {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "text/markdown", "application/json", "text/csv", "application/pdf"))
+                        }
+                        startActivityForResult(intent, REQUEST_DATASET)
+                    }
+                    1 -> Toast.makeText(this, "Import / retrieval is not model fine-tuning. Native on-device optimizer is not yet integrated.", Toast.LENGTH_LONG).show()
+                    2 -> showChatHistory()
+                }
+            }.show()
     }
 
     private fun startModel() {
@@ -855,7 +983,7 @@ class MainActivity : AppCompatActivity() {
         private const val MAX_HISTORY = 80
         private const val MAX_ATTACHMENT_CHARS = 12000
         private const val REQUEST_VOICE = 1201
-        private const val REQUEST_DOCUMENT = 1202
+        private const val REQUEST_DOCUMENT = 1202\n        private const val REQUEST_DATASET = 1203\n        private const val REQUEST_SCREEN_RECORD = 1204
         private const val PREFS = "dhir_offline_chat"
         private const val ACTIVE_CHAT_KEY = "active_chat_id"
         private const val ACTIVE_TITLE_KEY = "active_chat_title"
