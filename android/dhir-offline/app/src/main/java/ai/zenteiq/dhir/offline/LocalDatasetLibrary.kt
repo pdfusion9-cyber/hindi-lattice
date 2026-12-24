@@ -20,7 +20,12 @@ object LocalDatasetLibrary {
                 chunk(text).forEach { part ->
                     val partTerms = tokens(part).toSet()
                     val overlap = terms.intersect(partTerms).size
-                    if (overlap > 0) candidates += overlap to ("[Dataset: ${file.name}]\\n" + part)
+                    if (overlap > 0) val manifest = File(file.parentFile, "manifest.json")
+                    val label = runCatching {
+                        org.json.JSONObject(manifest.readText(Charsets.UTF_8))
+                            .optString("source_label", file.parentFile?.name ?: file.name)
+                    }.getOrDefault(file.parentFile?.name ?: file.name).ifBlank { file.name }
+                    candidates += overlap to ("[Dataset: $label]\n" + part)
                 }
             }
         val selected = candidates.sortedByDescending { it.first }.take(5)
@@ -31,7 +36,7 @@ object LocalDatasetLibrary {
                 if (remaining > 100) output.append(part.take(remaining))
                 break
             }
-            if (output.isNotEmpty()) output.append("\\n\\n")
+            if (output.isNotEmpty()) output.append("\n\n")
             output.append(part)
         }
         return output.toString()
@@ -41,7 +46,7 @@ object LocalDatasetLibrary {
         Regex("[\\p{L}\\p{N}]{2,}").findAll(text.lowercase()).map { it.value }.toList()
 
     private fun chunk(text: String, size: Int = 1100): List<String> {
-        val normalized = text.replace("\\r", "").trim()
+        val normalized = text.replace("\r\n", "\n").replace("\r", "\n").trim()
         if (normalized.isEmpty()) return emptyList()
         return normalized.chunked(size)
     }
