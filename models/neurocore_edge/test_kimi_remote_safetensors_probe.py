@@ -4,9 +4,13 @@ from unittest.mock import patch
 from kimi_remote_safetensors_probe import probe_safetensors_header
 
 class Response:
-    def __init__(self,data): self.data=data
+    def __init__(self,data,content_range=None,status=206):
+        self.data=data
+        self.status=status
+        self.headers={"Content-Range": content_range} if content_range else {}
     def __enter__(self): return self
     def __exit__(self,*args): pass
+    def getcode(self): return self.status
     def read(self,n=-1): return self.data[:n]
 
 class RemoteProbeTests(unittest.TestCase):
@@ -18,7 +22,7 @@ class RemoteProbeTests(unittest.TestCase):
         def fake(req,timeout=60):
             calls.append(req.headers["Range"])
             a,b=map(int,req.headers["Range"].removeprefix("bytes=").split("-"))
-            return Response(payload[a:b+1])
+            return Response(payload[a:b+1],f"bytes {a}-{b}/{len(payload)}")
         with patch("urllib.request.urlopen",side_effect=fake):
             report=probe_safetensors_header("https://example.test/model.safetensors")
         self.assertEqual(report["tensor_count"],1)
