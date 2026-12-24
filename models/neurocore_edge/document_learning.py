@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 from typing import Any, Iterable
 
-from live_learning import split_text_chunks
+from text_chunking import split_text_chunks
 
 BASE_MODEL_ID = "zenteiq-ai/Dhir-2B"
 BASE_MODEL_REVISION = "7cbe444cd1e45e25197cfa0f683b2cb575858169"
