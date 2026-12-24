@@ -8,6 +8,8 @@ on:
       - "models/neurocore_edge/text_chunking.py"
       - "models/neurocore_edge/live_learning.py"
       - "models/neurocore_edge/test_text_chunking.py"
+      - "models/neurocore_edge/lossless_tensor_archive.py"
+      - "models/neurocore_edge/test_lossless_tensor_archive.py"
       - "models/neurocore_edge/train_document_dense.py"
       - "models/neurocore_edge/test_document_learning.py"
       - ".github/workflows/neurocore-document-learning-ci.yml"
@@ -37,7 +39,7 @@ jobs:
         run: python -m pip install --upgrade pip
       - name: Run document learning and consent tests
         working-directory: models/neurocore_edge
-        run: python -m unittest -v test_document_learning.py test_text_chunking.py
+        run: python -m unittest -v test_document_learning.py test_text_chunking.py test_lossless_tensor_archive.py
       - name: Syntax-check document corpus and dense trainer
         working-directory: models/neurocore_edge
-        run: python -m py_compile document_learning.py text_chunking.py live_learning.py train_document_dense.py test_document_learning.py test_text_chunking.py
+        run: python -m py_compile document_learning.py text_chunking.py live_learning.py train_document_dense.py test_document_learning.py test_text_chunking.py lossless_tensor_archive.py test_lossless_tensor_archive.py
