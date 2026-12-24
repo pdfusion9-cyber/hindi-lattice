@@ -68,5 +68,5 @@ $draft"""
         }
 
     private fun isHindi(text: String): Boolean =
-        text.any { it in '\\u0900'..'\\u097F' }
+        text.any { it in '\u0900'..'\u097F' }
 }
