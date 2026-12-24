@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import re
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -171,6 +172,62 @@ def fetch_group(repo_id: str, filename: str, key: str, meta: dict[str, Any],
     }
 
 
+def decode_full_tensor_rows(packed: bytes, scales: bytes, packed_shape: list[int], scale_shape: list[int]) -> dict[str, Any]:
+    """Decode one complete packed tensor row-by-row and hash decoded F32 without retaining it."""
+    import math
+
+    if not packed_shape or len(packed_shape) < 2 or not scale_shape:
+        raise ValueError("packed/scale shapes must be non-empty and packed rank >= 2")
+    if any(isinstance(x, bool) or not isinstance(x, int) or x <= 0 for x in packed_shape + scale_shape):
+        raise ValueError("packed/scale shapes must contain positive integers")
+    logical_columns = packed_shape[-1] * 2
+    if logical_columns % 32:
+        raise ValueError("logical tensor width is not divisible by MXFP4 group size 32")
+    expected_scale_shape = packed_shape[:-1] + [logical_columns // 32]
+    if scale_shape != expected_scale_shape:
+        raise ValueError(f"packed/scale shapes disagree: {packed_shape}, {scale_shape}; expected {expected_scale_shape}")
+    rows = math.prod(packed_shape[:-1])
+    packed_row_bytes = packed_shape[-1]
+    scale_row_bytes = scale_shape[-1]
+    if len(packed) != rows * packed_row_bytes or len(scales) != rows * scale_row_bytes:
+        raise ValueError("downloaded packed/scale byte counts do not match tensor shapes")
+
+    packed_hash = hashlib.sha256(packed).hexdigest()
+    scale_hash = hashlib.sha256(scales).hexdigest()
+    decoded_hash = hashlib.sha256()
+    value_count = 0
+    minimum = float("inf")
+    maximum = float("-inf")
+    for row in range(rows):
+        packed_row = packed[row * packed_row_bytes:(row + 1) * packed_row_bytes]
+        scale_row = scales[row * scale_row_bytes:(row + 1) * scale_row_bytes]
+        for group_index, scale_code in enumerate(scale_row):
+            start = group_index * 16
+            values = decode_mxfp4_group(packed_row[start:start + 16], scale_code)
+            encoded = struct.pack("<32f", *values)
+            decoded_hash.update(encoded)
+            value_count += len(values)
+            minimum = min(minimum, min(values))
+            maximum = max(maximum, max(values))
+
+    expected_values = rows * logical_columns
+    if value_count != expected_values:
+        raise ValueError(f"decoded value count mismatch: {value_count} != {expected_values}")
+    return {
+        "rows_decoded": rows,
+        "groups_decoded": rows * scale_row_bytes,
+        "values_decoded": value_count,
+        "decoded_shape": packed_shape[:-1] + [logical_columns],
+        "decoded_dtype": "little-endian-float32",
+        "decoded_bytes": value_count * 4,
+        "decoded_min": minimum,
+        "decoded_max": maximum,
+        "packed_payload_sha256": packed_hash,
+        "scale_payload_sha256": scale_hash,
+        "decoded_tensor_sha256": decoded_hash.hexdigest(),
+    }
+
+
 def run(output: Path, token: str | None = None) -> dict[str, Any]:
     api = HfApi(token=token)
     info = api.model_info(MODEL_ID, revision=REVISION, files_metadata=True)
@@ -211,18 +268,32 @@ def run(output: Path, token: str | None = None) -> dict[str, Any]:
 
     packed_offsets = packed_meta["data_offsets"]
     scale_offsets = scale_meta["data_offsets"]
+    packed_expected_bytes = __import__("math").prod(packed_shape)
+    scale_expected_bytes = __import__("math").prod(scale_shape)
+    if packed_offsets[1] - packed_offsets[0] != packed_expected_bytes:
+        raise ValueError("packed tensor offsets do not match shape")
+    if scale_offsets[1] - scale_offsets[0] != scale_expected_bytes:
+        raise ValueError("scale tensor offsets do not match shape")
+    max_tensor_bytes = 64 * 1024 * 1024
+    if packed_expected_bytes + scale_expected_bytes > max_tensor_bytes:
+        raise ValueError(
+            f"selected tensor pair requires {packed_expected_bytes + scale_expected_bytes} bytes; "
+            f"probe limit is {max_tensor_bytes}"
+        )
     packed_byte, packed_total = request_range(
         hf_hub_url(MODEL_ID, packed_shard, revision=REVISION),
-        packed_data_start + packed_offsets[0], packed_data_start + packed_offsets[0] + 15, token,
+        packed_data_start + packed_offsets[0],
+        packed_data_start + packed_offsets[1] - 1, token,
     )
     scale_byte, scale_total = request_range(
         hf_hub_url(MODEL_ID, scale_shard, revision=REVISION),
-        scale_data_start + scale_offsets[0], scale_data_start + scale_offsets[0], token,
+        scale_data_start + scale_offsets[0],
+        scale_data_start + scale_offsets[1] - 1, token,
     )
     if packed_total != packed_file_size or scale_total != scale_file_size:
         raise ValueError("shard size changed during tensor read")
-    scale_code = scale_byte[0]
-    decoded = decode_mxfp4_group(packed_byte, scale_code)
+    full_decode = decode_full_tensor_rows(packed_byte, scale_byte, packed_shape, scale_shape)
+    first_group = decode_mxfp4_group(packed_byte[:16], scale_byte[0])
 
     report = {
         "status": "REAL_KIMI_MXFP4_GROUP_READ_AND_DECODED",
@@ -239,16 +310,16 @@ def run(output: Path, token: str | None = None) -> dict[str, Any]:
             "scale_shape": scale_shape,
             "stored_dtype": "U8",
             "group_size": 32,
-            "packed_first_group_sha256": hashlib.sha256(packed_byte).hexdigest(),
-            "scale_first_group_value": scale_code,
-            "decoded_first_32_values": list(decoded),
+            "first_group_packed_sha256": hashlib.sha256(packed_byte[:16]).hexdigest(),
+            "first_group_scale_value": scale_byte[0],
+            "decoded_first_32_values": list(first_group),
+            "full_tensor_decode": full_decode,
         },
         "source_bytes_fetched": {
             "config_json": Path(config_path).stat().st_size,
             "index_json": Path(index_path).stat().st_size,
-            "tensor_header_bytes": 0,
-            "packed_group_bytes": len(packed_byte),
-            "scale_group_bytes": len(scale_byte),
+            "packed_tensor_payload_bytes": len(packed_byte),
+            "scale_tensor_payload_bytes": len(scale_byte),
             "payload_model_bytes_total": len(packed_byte) + len(scale_byte),
         },
         "safety": {
