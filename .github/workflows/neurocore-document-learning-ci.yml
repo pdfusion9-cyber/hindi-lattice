@@ -10,6 +10,7 @@ on:
       - "models/neurocore_edge/test_text_chunking.py"
       - "models/neurocore_edge/lossless_tensor_archive.py"
       - "models/neurocore_edge/test_lossless_tensor_archive.py"
+      - "models/neurocore_edge/KIMI_K3_1_DISTILLATION_AND_LOSSLESS_COMPRESSION.md"
       - "models/neurocore_edge/train_document_dense.py"
       - "models/neurocore_edge/test_document_learning.py"
       - ".github/workflows/neurocore-document-learning-ci.yml"
