@@ -20,12 +20,14 @@ object LocalDatasetLibrary {
                 chunk(text).forEach { part ->
                     val partTerms = tokens(part).toSet()
                     val overlap = terms.intersect(partTerms).size
-                    if (overlap > 0) val manifest = File(file.parentFile, "manifest.json")
-                    val label = runCatching {
-                        org.json.JSONObject(manifest.readText(Charsets.UTF_8))
-                            .optString("source_label", file.parentFile?.name ?: file.name)
-                    }.getOrDefault(file.parentFile?.name ?: file.name).ifBlank { file.name }
-                    candidates += overlap to ("[Dataset: $label]\n" + part)
+                    if (overlap > 0) {
+                        val manifest = File(file.parentFile, "manifest.json")
+                        val label = runCatching {
+                            org.json.JSONObject(manifest.readText(Charsets.UTF_8))
+                                .optString("source_label", file.parentFile?.name ?: file.name)
+                        }.getOrDefault(file.parentFile?.name ?: file.name).ifBlank { file.name }
+                        candidates += overlap to ("[Dataset: $label]\n" + part)
+                    }
                 }
             }
         val selected = candidates.sortedByDescending { it.first }.take(5)
