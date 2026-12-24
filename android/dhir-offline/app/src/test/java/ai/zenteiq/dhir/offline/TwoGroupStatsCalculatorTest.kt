@@ -41,7 +41,7 @@ class TwoGroupStatsCalculatorTest {
         val report = TwoGroupStatsCalculator.auditFromPrompt(hindiPrompt)!!.report
         assertTrue(report.contains("ITT effect"))
         assertTrue(report.contains("Wald/CACE"))
-        assertTrue(report.contains("determined"))
+        assertTrue(report.contains("निर्धारित नहीं होते"))
         assertTrue(report.contains("470"))
         assertTrue(report.contains("800"))
     }
