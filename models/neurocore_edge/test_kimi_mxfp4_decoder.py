@@ -61,7 +61,8 @@ class KimiMxfp4DecoderTests(unittest.TestCase):
             values=struct.unpack("<32f",out.read_bytes())
             self.assertEqual(report["status"],"MXFP4_TENSOR_DECODED")
             self.assertEqual(report["decoded_shape"],[1,32])
-            expected=[decode_e2m1_nibble(code) for code in codes]\n            self.assertEqual(values,expected)
+            expected=[decode_e2m1_nibble(code) for code in codes]
+            self.assertEqual(values,expected)
             self.assertFalse(report["safety"]["neurocore_parameters_modified"])
 
     def test_rejects_non_routed_or_shared_expert(self):
