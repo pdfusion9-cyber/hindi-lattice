@@ -79,12 +79,12 @@ class KimiFrozenBaseTeacher:
         if int(config.get("num_experts", 0)) != 896:
             raise ValueError("local checkpoint expert count does not match pinned Kimi K3.1 Pro metadata")
 
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
         tokenizer = AutoTokenizer.from_pretrained(
             str(source), local_files_only=True, trust_remote_code=True, token=token
         )
-        model = AutoModelForCausalLM.from_pretrained(
+        model = AutoModelForSeq2SeqLM.from_pretrained(
             str(source), local_files_only=True, trust_remote_code=True,
             device_map=device_map, torch_dtype=torch_dtype, low_cpu_mem_usage=True,
             token=token,
@@ -129,8 +129,7 @@ class KimiFrozenBaseTeacher:
                 **encoded, max_new_tokens=max_new_tokens, do_sample=False,
                 use_cache=True,
             )
-        generated_ids = generated[0, encoded["input_ids"].shape[1]:]
-        return self.tokenizer.decode(generated_ids, skip_special_tokens=True).strip()
+        # Seq2Seq generate() returns decoder tokens only; causal generation returns\n        # prompt + continuation. Slice only the causal path.\n        if bool(getattr(getattr(self.model, "config", None), "is_encoder_decoder", False)):\n            generated_ids = generated[0]\n        else:\n            generated_ids = generated[0, encoded["input_ids"].shape[1]:]\n        return self.tokenizer.decode(generated_ids, skip_special_tokens=True).strip()
 
 
 def build_kimi_neurocore_base_distiller(
