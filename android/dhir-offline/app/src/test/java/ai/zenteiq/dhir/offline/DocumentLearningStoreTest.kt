@@ -1,0 +1,62 @@
+package ai.zenteiq.dhir.offline
+
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipInputStream
+import org.junit.Assert.*
+import org.junit.Test
+
+class DocumentLearningStoreTest {
+    @Test fun importWritesPipelineCompatibleHashesAndManifest() {
+        val root = createTempDir(prefix = "dhir-doc-store-")
+        try {
+            val store = DocumentLearningStore(root)
+            val source = "my local PDF bytes".toByteArray()
+            val text = ("यह एक परीक्षण दस्तावेज़ है। ".repeat(20))
+            val result = store.ingest("notes.pdf", source, text)
+            assertEquals(64, result.sourceSha256.length)
+            assertEquals(64, result.extractedTextSha256.length)
+            assertTrue(File(result.manifestFile.parentFile, "extracted.txt").isFile)
+            val manifest = result.manifestFile.readText()
+            assertTrue(manifest.contains("\"status\": \"INGESTED_LOCAL_ONLY\""))
+            assertTrue(manifest.contains("\"model_weights_updated\": false"))
+            assertTrue(manifest.contains(result.sourceSha256))
+            assertTrue(manifest.contains(result.extractedTextSha256))
+            assertEquals(1, store.summary().documentCount)
+            assertEquals(1, store.summary().readableDocumentCount)
+            assertFalse(store.summary().modelWeightsUpdated)
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun exportIncludesExtractedTextAndTrainingInstructionsOnly() {
+        val root = createTempDir(prefix = "dhir-doc-export-")
+        try {
+            val store = DocumentLearningStore(root)
+            store.ingest("a.txt", "original bytes".toByteArray(), "This document has useful extracted training text. ".repeat(12))
+            val output = ByteArrayOutputStream()
+            store.exportZip(output)
+            val entries = mutableMapOf<String, String>()
+            ZipInputStream(output.toByteArray().inputStream()).use { zip ->
+                var entry = zip.nextEntry
+                while (entry != null) {
+                    entries[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+                    zip.closeEntry()
+                    entry = zip.nextEntry
+                }
+            }
+            assertTrue(entries.containsKey("TRAINING_README.txt"))
+            assertTrue(entries.keys.any { it.endsWith("/manifest.json") })
+            assertTrue(entries.keys.any { it.endsWith("/extracted.txt") })
+            assertTrue(entries["TRAINING_README.txt"]!!.contains("does NOT update weights"))
+            assertFalse(entries.keys.any { it.endsWith(".gguf") })
+        } finally { root.deleteRecursively() }
+    }
+
+    @Test fun emptyOrUnextractableDocumentsAreRejected() {
+        val store = DocumentLearningStore(createTempDir(prefix = "dhir-doc-store-"))
+        try {
+            store.ingest("empty.txt", byteArrayOf(1), "")
+            fail("empty extracted text must be rejected")
+        } catch (_: IllegalArgumentException) { }
+    }
+}
