@@ -23,6 +23,7 @@ from typing import Any, Callable, Iterable, Mapping
 import torch
 from safetensors.torch import load_file, save_file
 from relational_intelligence import KnowledgeGraphStore
+from text_chunking import split_text_chunks
 
 
 SUPPORTED_TEXT_EXTENSIONS = {
@@ -84,30 +85,6 @@ def extract_document_text(path: str | Path) -> str:
                 parts.append(" | ".join(cell.text for cell in row.cells))
         return "\n".join(parts)
     raise ValueError(f"unsupported document extension: {suffix}")
-
-
-def split_text_chunks(text: str, *, chunk_chars: int = 1400, overlap_chars: int = 180) -> list[str]:
-    if chunk_chars < 256 or overlap_chars < 0 or overlap_chars >= chunk_chars:
-        raise ValueError("invalid chunk sizes")
-    normalized = "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"))
-    normalized = normalized.strip()
-    if not normalized:
-        return []
-    chunks = []
-    start = 0
-    while start < len(normalized):
-        end = min(len(normalized), start + chunk_chars)
-        if end < len(normalized):
-            boundary = normalized.rfind("\n", start + chunk_chars // 2, end)
-            if boundary > start:
-                end = boundary
-        chunk = normalized[start:end].strip()
-        if chunk:
-            chunks.append(chunk)
-        if end >= len(normalized):
-            break
-        start = max(start + 1, end - overlap_chars)
-    return chunks
 
 
 class LocalDocumentIndex:
