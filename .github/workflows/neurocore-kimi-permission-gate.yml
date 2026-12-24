@@ -1,0 +1,46 @@
+name: NeuroCore Kimi distillation permission gate
+
+on:
+  push:
+    branches:
+      - feat/neurocore-kimi-distillation-permission-gate-20261224
+    paths:
+      - "models/neurocore_edge/teacher_distillation_authorization.py"
+      - "models/neurocore_edge/test_teacher_distillation_authorization.py"
+      - "models/neurocore_edge/kimi_distillation_authorization.template.json"
+      - ".github/workflows/neurocore-kimi-permission-gate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  permission-gate-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile permission gate and tests
+        working-directory: models/neurocore_edge
+        run: python -m py_compile teacher_distillation_authorization.py test_teacher_distillation_authorization.py
+      - name: Run fail-closed authorization tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_teacher_distillation_authorization.py
+      - name: Verify checked-in template remains default-deny
+        working-directory: models/neurocore_edge
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=json.loads(Path("kimi_distillation_authorization.template.json").read_text(encoding="utf-8"))
+          assert p["status"] == "pending"
+          assert p["written_permission"]["granted"] is False
+          assert p["written_permission"]["student_distribution_allowed"] is False
+          print("PASS: default-deny permission template.")
+          PY
