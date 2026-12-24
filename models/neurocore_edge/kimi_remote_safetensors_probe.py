@@ -12,6 +12,16 @@ def fetch_range(url: str, start: int, end: int, token: str|None=None) -> bytes:
     if token: headers["Authorization"]="Bearer "+token
     req=urllib.request.Request(url,headers=headers)
     with urllib.request.urlopen(req,timeout=60) as response:
+        status = getattr(response, "status", None)
+        if status is None:
+            status = response.getcode()
+        content_range = response.headers.get("Content-Range")
+        expected_prefix = f"bytes {start}-{end}/"
+        if status != 206 or not content_range or not content_range.startswith(expected_prefix):
+            raise ValueError(
+                "server did not honor exact HTTP Range request: "
+                f"status={status}, Content-Range={content_range!r}, expected prefix={expected_prefix!r}"
+            )
         data=response.read(end-start+1)
         if len(data)!=end-start+1:
             raise ValueError(f"range response truncated: expected {end-start+1}, got {len(data)}")
