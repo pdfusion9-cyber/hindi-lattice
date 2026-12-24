@@ -41,8 +41,10 @@ class KimiBaseTeacherTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root=Path(tmp)
             (root/"config.json").write_text(json.dumps({
-                "quantization_config":{"format":"mxfp4-pack-quantized"},
-                "num_hidden_layers":93,"num_experts":896
+                "model_type":"kimi_k31","text_config":{
+                    "model_type":"kimi_linear","quantization_config":{"format":"mxfp4-pack-quantized"},
+                    "num_hidden_layers":93,"num_experts":896
+                }
             }))
             with self.assertRaises(PermissionError):
                 KimiFrozenBaseTeacher.from_local_checkpoint(root)
@@ -53,8 +55,10 @@ class KimiBaseTeacherTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root=Path(tmp)
             (root/"config.json").write_text(json.dumps({
-                "quantization_config":{"format":"not-kimi"},
-                "num_hidden_layers":2,"num_experts":4
+                "model_type":"kimi_k31","text_config":{
+                    "model_type":"kimi_linear","quantization_config":{"format":"not-kimi"},
+                    "num_hidden_layers":2,"num_experts":4
+                }
             }))
             with self.assertRaisesRegex(ValueError,"expected Kimi MXFP4"):
                 KimiFrozenBaseTeacher.from_local_checkpoint(
