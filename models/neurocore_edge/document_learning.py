@@ -81,6 +81,11 @@ def _load_indexed_documents(documents_dir: Path) -> list[dict[str, Any]]:
             "source_sha256": source_hash,
             "text_sha256": digest,
             "source_label": str(manifest.get("source_label") or "local-document")[:200],
+            "source_url": manifest.get("source_url"),
+            "license_id": str(manifest.get("license_id") or "unreviewed"),
+            "license_terms_url": manifest.get("license_terms_url"),
+            "training_rights_confirmed": manifest.get("training_rights_confirmed") is True,
+            "personal_data_reviewed": manifest.get("personal_data_reviewed") is True,
             "text": text,
         })
     if not documents:
@@ -127,6 +132,8 @@ def _split_documents(
                         "id": hashlib.sha256(
                             f'{document["document_id"]}:{index}:{sha256_bytes(chunk.encode("utf-8"))}'.encode("utf-8")
                         ).hexdigest()[:32],
+                        "prompt": "नीचे दिए गए स्रोत-अंश को ध्यान से पढ़कर उसके तथ्यों को सही रूप में प्रस्तुत करें। अंश से बाहर की जानकारी न जोड़ें।",
+                        "response": chunk,
                         "text": chunk,
                         "document_id": document["document_id"],
                         "source_sha256": document["source_sha256"],
@@ -154,6 +161,8 @@ def _split_documents(
                 "id": hashlib.sha256(
                     f'{document["document_id"]}:{index}:{sha256_bytes(chunk.encode("utf-8"))}'.encode("utf-8")
                 ).hexdigest()[:32],
+                "prompt": "नीचे दिए गए स्रोत-अंश को ध्यान से पढ़कर उसके तथ्यों को सही रूप में प्रस्तुत करें। अंश से बाहर की जानकारी न जोड़ें।",
+                "response": chunk,
                 "text": chunk,
                 "document_id": document["document_id"],
                 "source_sha256": document["source_sha256"],
@@ -199,6 +208,17 @@ def build_document_training_corpus(
         raise ValueError("chunk_chars must be in [512, 12000]")
 
     documents = _load_indexed_documents(Path(documents_dir))
+    ineligible = [
+        row["document_id"] for row in documents
+        if not row["training_rights_confirmed"]
+        or not row["personal_data_reviewed"]
+        or row["license_id"] in {"", "unreviewed", "unknown"}
+    ]
+    if ineligible:
+        raise PermissionError(
+            "documents lack per-source license/rights/privacy approval: "
+            + ", ".join(ineligible[:10])
+        )
     train_rows, validation_rows, split_audit = _split_documents(
         documents, validation_fraction=validation_fraction, chunk_chars=chunk_chars
     )
@@ -212,6 +232,11 @@ def build_document_training_corpus(
             "source_sha256": row["source_sha256"],
             "extracted_text_sha256": row["text_sha256"],
             "source_label": row["source_label"],
+            "source_url": row["source_url"],
+            "license_id": row["license_id"],
+            "license_terms_url": row["license_terms_url"],
+            "training_rights_confirmed": row["training_rights_confirmed"],
+            "personal_data_reviewed": row["personal_data_reviewed"],
         }
         for row in sorted(documents, key=lambda item: item["document_id"])
     ]
