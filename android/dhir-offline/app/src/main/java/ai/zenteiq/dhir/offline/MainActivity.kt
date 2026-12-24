@@ -449,7 +449,7 @@ class MainActivity : AppCompatActivity() {
                     val text = DatasetTextExtractor.extract(this@MainActivity, Uri.parse(downloaded.sourceUrl), downloaded.contentType, downloaded.bytes)
                     if (text.isBlank()) throw IllegalArgumentException("Unsupported/empty extraction; PDF or Parquet/Arrow needs parser/conversion first")
                     val result = documentLearningStore.ingest(downloaded.fileName, downloaded.bytes, text, DocumentLearningStore.SourceMetadata(downloaded.sourceUrl, licenseInput.text.toString().trim().ifBlank { "unreviewed" }, null, rights.isChecked, privacy.isChecked))
-                    lastDocumentLearningStatus = "Downloaded/imported: " + result.documentId + " • " + result.characterCount + " chars
+                    lastDocumentLearningStatus = "Downloaded/imported: " + result.documentId + " • " + result.characterCount + " chars"
                     setStatus("Dataset imported • provenance saved • weights unchanged", null)
                     Toast.makeText(this@MainActivity, "Dataset imported. Open status/export to prepare training corpus.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) { setStatus("Dataset download/import failed: " + (e.message ?: "unknown"), null) }
@@ -983,7 +983,7 @@ class MainActivity : AppCompatActivity() {
                         val text = DatasetTextExtractor.extract(this@MainActivity, uri, mime, bytes)
                         if (requestCode == REQUEST_DATASET) {
                             val result = documentLearningStore.ingest(name, bytes, text)
-                            lastDocumentLearningStatus = "Imported: " + result.documentId + " • " + result.characterCount + " chars
+                            lastDocumentLearningStatus = "Imported: " + result.documentId + " • " + result.characterCount + " chars"
                             setStatus("Document indexed • retrieval chat में • model weights unchanged", null)
                             Toast.makeText(this@MainActivity, "Document corpus में सुरक्षित। वास्तविक training अभी अलग चरण है।", Toast.LENGTH_LONG).show()
                         } else {
