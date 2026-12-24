@@ -6,60 +6,113 @@ import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-/** Local extracted documents in the manifest layout consumed by NeuroCore's Python pipeline. */
+/** Local extracted documents in the exact manifest layout consumed by NeuroCore's Python pipeline. */
 class DocumentLearningStore(private val root: File) {
     val documentsDir: File get() = File(root, "documents")
 
-    data class ImportResult(val documentId: String, val sourceSha256: String, val extractedTextSha256: String, val characterCount: Int, val manifestFile: File)
-    data class Summary(val documentCount: Int, val readableDocumentCount: Int, val extractedCharacters: Long, val modelWeightsUpdated: Boolean = false)
+    data class SourceMetadata(
+        val sourceUrl: String? = null,
+        val licenseId: String = "unreviewed",
+        val licenseTermsUrl: String? = null,
+        val trainingRightsConfirmed: Boolean = false,
+        val personalDataReviewed: Boolean = false
+    )
 
-    fun ingest(documentName: String, sourceBytes: ByteArray, extractedText: String): ImportResult {
+    data class ImportResult(
+        val documentId: String,
+        val sourceSha256: String,
+        val extractedTextSha256: String,
+        val characterCount: Int,
+        val manifestFile: File,
+        val trainingEligible: Boolean
+    )
+
+    data class Summary(
+        val documentCount: Int,
+        val readableDocumentCount: Int,
+        val trainingEligibleCount: Int,
+        val extractedCharacters: Long,
+        val modelWeightsUpdated: Boolean = false
+    )
+
+    fun ingest(
+        documentName: String,
+        sourceBytes: ByteArray,
+        extractedText: String,
+        metadata: SourceMetadata = SourceMetadata()
+    ): ImportResult {
         require(documentName.isNotBlank()) { "document name is required" }
         require(sourceBytes.isNotEmpty()) { "source file is empty" }
         require(extractedText.isNotBlank()) { "document has no extractable text" }
+        require(metadata.licenseId.isNotBlank()) { "license identifier is required" }
+        require(metadata.sourceUrl == null || metadata.sourceUrl.startsWith("https://")) {
+            "source URL must use HTTPS"
+        }
+        require(metadata.licenseTermsUrl == null || metadata.licenseTermsUrl.startsWith("https://")) {
+            "license terms URL must use HTTPS"
+        }
         val sourceSha = sha256(sourceBytes)
         val normalizedName = documentName.take(200)
         val textBytes = extractedText.toByteArray(Charsets.UTF_8)
         val textSha = sha256(textBytes)
-        val documentId = sha256("\${normalizedName}:\${sourceSha}:\${textSha}".toByteArray(Charsets.UTF_8)).take(32)
+        val documentId = sha256("$normalizedName:$sourceSha:$textSha".toByteArray(Charsets.UTF_8)).take(32)
         val directory = File(documentsDir, documentId)
         if (!directory.exists() && !directory.mkdirs()) throw IllegalStateException("cannot create local document folder")
         writeAtomic(File(directory, "extracted.txt"), textBytes)
         val manifest = """
             {
-              "document_id": \${jsonString(documentId)},
-              "source_label": \${jsonString(normalizedName)},
-              "source_sha256": \${jsonString(sourceSha)},
-              "extracted_text_sha256": \${jsonString(textSha)},
+              "document_id": ${jsonString(documentId)},
+              "source_label": ${jsonString(normalizedName)},
+              "source_sha256": ${jsonString(sourceSha)},
+              "extracted_text_sha256": ${jsonString(textSha)},
               "extracted_text_file": "extracted.txt",
-              "chunk_count": \${(extractedText.length + 1799) / 1800},
-              "extracted_at": \${System.currentTimeMillis() / 1000.0},
+              "chunk_count": ${(extractedText.length + 1799) / 1800},
+              "extracted_at": ${System.currentTimeMillis() / 1000.0},
               "status": "INGESTED_LOCAL_ONLY",
               "raw_source_uploaded": false,
-              "model_weights_updated": false
+              "model_weights_updated": false,
+              "source_url": ${metadata.sourceUrl?.let { jsonString(it) } ?: "null"},
+              "license_id": ${jsonString(metadata.licenseId)},
+              "license_terms_url": ${metadata.licenseTermsUrl?.let { jsonString(it) } ?: "null"},
+              "training_rights_confirmed": ${metadata.trainingRightsConfirmed},
+              "personal_data_reviewed": ${metadata.personalDataReviewed}
             }
         """.trimIndent().plus("\n").toByteArray(Charsets.UTF_8)
         val manifestFile = File(directory, "manifest.json")
         writeAtomic(manifestFile, manifest)
-        return ImportResult(documentId, sourceSha, textSha, extractedText.length, manifestFile)
+        return ImportResult(
+            documentId, sourceSha, textSha, extractedText.length, manifestFile,
+            metadata.trainingRightsConfirmed && metadata.personalDataReviewed
+        )
     }
 
     fun summary(): Summary {
         val directories = documentsDir.listFiles()?.filter { it.isDirectory } ?: emptyList()
         var readable = 0
+        var eligible = 0
         var chars = 0L
         directories.forEach { directory ->
             val text = File(directory, "extracted.txt")
-            if (text.isFile && File(directory, "manifest.json").isFile) {
+            val manifestFile = File(directory, "manifest.json")
+            if (text.isFile && manifestFile.isFile) {
                 val length = text.length()
                 if (length >= 80L) readable++
                 chars += length
+                val manifest = runCatching { org.json.JSONObject(manifestFile.readText(Charsets.UTF_8)) }.getOrNull()
+                if (length >= 80L &&
+                    manifest?.optBoolean("training_rights_confirmed", false) == true &&
+                    manifest.optBoolean("personal_data_reviewed", false) &&
+                    manifest.optString("license_id").isNotBlank() &&
+                    manifest.optString("license_id") != "unreviewed"
+                ) eligible++
             }
         }
-        return Summary(directories.count { File(it, "manifest.json").isFile }, readable, chars, false)
+        return Summary(
+            directories.count { File(it, "manifest.json").isFile }, readable, eligible, chars, false
+        )
     }
 
-    /** Exports extracted text + manifests; excludes original binaries, chats and model weights. */
+    /** Exports extracted text and provenance; excludes original binary files, chats and weights. */
     fun exportZip(output: OutputStream) {
         val directories = documentsDir.listFiles()?.filter {
             it.isDirectory && File(it, "manifest.json").isFile && File(it, "extracted.txt").isFile
@@ -68,17 +121,24 @@ class DocumentLearningStore(private val root: File) {
         ZipOutputStream(output.buffered()).use { zip ->
             val guide = """
                 NeuroCore local document training bundle
-                Extract this ZIP. It contains a documents/ folder.
+
+                This ZIP contains documents/<id>/manifest.json and extracted.txt.
+                Review each source's ownership, license and personal-data status.
                 Run from models/neurocore_edge:
+
                 python document_learning.py --documents-dir /path/to/documents --output-dir ./user_document_corpus --confirm-training-consent --confirm-rights --confirm-personal-data-reviewed --confirm-local-only --max-optimizer-steps 8
-                Inspect dataset_manifest.json and training_approval.json.
-                Actual dense training is separate. Importing/exporting documents does NOT update weights.
-                Use only documents you own or have permission to use; remove personal data first.
+
+                Inspect dataset_manifest.json, training_approval.json, and all hashes.
+                Then use train_document_dense.py on a suitable CPU/GPU training host.
+                Android document import/export does NOT update model weights.
+                Parquet/Arrow datasets must first be converted to text/JSONL/CSV.
             """.trimIndent().plus("\n")
-            zip.putNextEntry(ZipEntry("TRAINING_README.txt")); zip.write(guide.toByteArray(Charsets.UTF_8)); zip.closeEntry()
+            zip.putNextEntry(ZipEntry("TRAINING_README.txt"))
+            zip.write(guide.toByteArray(Charsets.UTF_8))
+            zip.closeEntry()
             directories.forEach { directory ->
                 listOf("manifest.json", "extracted.txt").forEach { name ->
-                    zip.putNextEntry(ZipEntry("documents/\${directory.name}/$name"))
+                    zip.putNextEntry(ZipEntry("documents/${directory.name}/$name"))
                     File(directory, name).inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
@@ -90,20 +150,26 @@ class DocumentLearningStore(private val root: File) {
     private fun writeAtomic(target: File, bytes: ByteArray) {
         val temporary = File(target.parentFile, target.name + ".tmp")
         temporary.writeBytes(bytes)
-        if (target.exists() && !target.delete()) { temporary.delete(); throw IllegalStateException("cannot replace local document file") }
-        if (!temporary.renameTo(target)) { temporary.copyTo(target, overwrite = true); temporary.delete() }
+        if (target.exists() && !target.delete()) {
+            temporary.delete()
+            throw IllegalStateException("cannot replace local document file")
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
     }
 
     private fun jsonString(value: String): String = buildString {
         append('"')
         value.forEach { char ->
             when (char) {
-                '"' -> append("\\\\\"")
-                '\\\\' -> append("\\\\\\\\")
-                '\n' -> append("\\\\n")
-                '\r' -> append("\\\\r")
-                '\t' -> append("\\\\t")
-                else -> if (char.code < 0x20) append("\\\\u%04x".format(char.code)) else append(char)
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (char.code < 0x20) append("\\u%04x".format(char.code)) else append(char)
             }
         }
         append('"')
