@@ -74,7 +74,10 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 def neurocore_default_target_config() -> dict[str, Any]:
     """Keep the canonical reference dimensions in sync with NeuroCoreEdgeConfig."""
-    from modeling_neurocore_edge import NeuroCoreEdgeConfig
+    try:
+        from .neurocore_edge_config import NeuroCoreEdgeConfig
+    except ImportError:
+        from neurocore_edge_config import NeuroCoreEdgeConfig
 
     cfg = NeuroCoreEdgeConfig()
     return {
