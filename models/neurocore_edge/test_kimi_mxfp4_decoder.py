@@ -17,11 +17,12 @@ def make_safetensors(path, tensors):
     path.write_bytes(struct.pack("<Q",len(encoded))+encoded+payload)
 
 def make_config(path):
-    path.write_text(json.dumps({"quantization_config":{
+    path.write_text(json.dumps({"model_type":"kimi_k31","text_config":{
+        "model_type":"kimi_linear","quantization_config":{
         "quant_method":"compressed-tensors","format":"mxfp4-pack-quantized",
         "config_groups":{"group_0":{"format":"mxfp4-pack-quantized","weights":{
             "num_bits":4,"group_size":32,"scale_dtype":"torch.uint8"}}}
-    }}),encoding="utf-8")
+    }}}),encoding="utf-8")
 
 class KimiMxfp4DecoderTests(unittest.TestCase):
     def test_all_e2m1_codes_match_golden_values(self):
