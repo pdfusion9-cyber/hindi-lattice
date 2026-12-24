@@ -98,12 +98,15 @@ class DocumentLearningStore(private val root: File) {
                 val length = text.length()
                 if (length >= 80L) readable++
                 chars += length
-                val manifest = runCatching { org.json.JSONObject(manifestFile.readText(Charsets.UTF_8)) }.getOrNull()
-                if (length >= 80L &&
-                    manifest?.optBoolean("training_rights_confirmed", false) == true &&
-                    manifest.optBoolean("personal_data_reviewed", false) &&
-                    manifest.optString("license_id").isNotBlank() &&
-                    manifest.optString("license_id") != "unreviewed"
+                val manifestText = runCatching { manifestFile.readText(Charsets.UTF_8) }.getOrDefault("")
+                val rightsConfirmed = Regex("""(?m)^\\s*"training_rights_confirmed"\\s*:\\s*true\\s*,?\\s*$""")
+                    .containsMatchIn(manifestText)
+                val privacyReviewed = Regex("""(?m)^\\s*"personal_data_reviewed"\\s*:\\s*true\\s*,?\\s*$""")
+                    .containsMatchIn(manifestText)
+                val licenseId = Regex("""(?m)^\\s*"license_id"\\s*:\\s*"([^"]*)"\\s*,?\\s*$""")
+                    .find(manifestText)?.groupValues?.getOrNull(1).orEmpty()
+                if (length >= 80L && rightsConfirmed && privacyReviewed &&
+                    licenseId.isNotBlank() && licenseId != "unreviewed" && licenseId != "unknown"
                 ) eligible++
             }
         }
