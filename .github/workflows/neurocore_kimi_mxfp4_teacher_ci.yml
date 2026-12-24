@@ -37,7 +37,9 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install CPU test dependencies
-        run: python -m pip install --disable-pip-version-check numpy torch safetensors
+        run: |
+          python -m pip install --disable-pip-version-check numpy safetensors
+          python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
       - name: Compile modules
         working-directory: models/neurocore_edge
         run: python -m py_compile open_model_weight_reader.py kimi_mxfp4_decoder.py test_kimi_mxfp4_decoder.py kimi_base_teacher.py test_kimi_base_teacher.py teacher_base_distillation.py
