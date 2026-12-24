@@ -1,0 +1,49 @@
+name: NeuroCore Kimi MXFP4 decoder and teacher bridge tests
+
+on:
+  push:
+    branches:
+      - feat/neurocore-document-learning-app-integration-20261224
+    paths:
+      - "models/neurocore_edge/kimi_mxfp4_decoder.py"
+      - "models/neurocore_edge/test_kimi_mxfp4_decoder.py"
+      - "models/neurocore_edge/kimi_base_teacher.py"
+      - "models/neurocore_edge/test_kimi_base_teacher.py"
+      - "models/neurocore_edge/teacher_base_distillation.py"
+      - ".github/workflows/neurocore_kimi_mxfp4_teacher_ci.yml"
+  pull_request:
+    paths:
+      - "models/neurocore_edge/kimi_mxfp4_decoder.py"
+      - "models/neurocore_edge/test_kimi_mxfp4_decoder.py"
+      - "models/neurocore_edge/kimi_base_teacher.py"
+      - "models/neurocore_edge/test_kimi_base_teacher.py"
+      - "models/neurocore_edge/teacher_base_distillation.py"
+      - ".github/workflows/neurocore_kimi_mxfp4_teacher_ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  decoder-and-teacher-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU test dependencies
+        run: python -m pip install --disable-pip-version-check numpy torch safetensors
+      - name: Compile modules
+        working-directory: models/neurocore_edge
+        run: python -m py_compile open_model_weight_reader.py kimi_mxfp4_decoder.py test_kimi_mxfp4_decoder.py kimi_base_teacher.py test_kimi_base_teacher.py teacher_base_distillation.py
+      - name: Run decoder golden tests and frozen teacher adapter tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_kimi_mxfp4_decoder.py test_kimi_base_teacher.py
+      - name: Run existing base distillation regression tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_teacher_base_distillation.py
