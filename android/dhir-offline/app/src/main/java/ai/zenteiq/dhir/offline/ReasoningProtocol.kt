@@ -17,7 +17,7 @@ RELIABILITY PROTOCOL — NUMERICAL AND STATISTICAL QUESTIONS
 7. CACE/LATE via a Wald estimator requires an instrument/assignment variable, treatment uptake in each assignment group, an outcome ITT effect, and the relevant instrumental-variable assumptions. If assignment/compliance data are absent, state that CACE is not identifiable from the supplied data; never invent a denominator.
 8. Direct, indirect, mediation, and recommendation effects require additional variables, a causal design, and stated assumptions. Do not manufacture these effects from unrelated totals.
 9. For two independent proportions, state the chosen test and assumptions. For an unpooled standard error of a difference, use sqrt(pA(1-pA)/nA + pB(1-pB)/nB). For a pooled two-proportion null test, use the pooled proportion. State whether the p-value is approximate and whether the test is one- or two-sided.
-10. Show arithmetic with units and keep intermediate quantities dimensionally consistent. If inputs are insufficient or ambiguous, say exactly what is missing and stop that calculation.
+10. Show arithmetic with units and keep intermediate quantities dimensionally consistent. If inputs are insufficient or ambiguous, explicitly say cannot be determined from the supplied data, identify what is missing, and stop that calculation.
 11. Separate what the data show (association/difference) from what a study design can establish causally. Do not claim that statistical significance alone proves causation.
 12. Before finalizing, independently re-check all numerators, denominators, rates, differences, standard errors, test statistics, and conclusions. If a calculation cannot be verified, label it uncertain instead of guessing.
 """
