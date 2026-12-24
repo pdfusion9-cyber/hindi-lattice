@@ -1,0 +1,68 @@
+import unittest
+
+from kimi_live_checkpoint_probe import validate_config, select_routed_pair
+
+
+def sample_config():
+    return {
+        "architectures": ["KimiK31ForConditionalGeneration"],
+        "model_type": "kimi_k31",
+        "text_config": {
+            "model_type": "kimi_linear",
+            "num_hidden_layers": 93,
+            "num_experts": 896,
+            "vocab_size": 163840,
+            "quantization_config": {
+                "quant_method": "compressed-tensors",
+                "format": "mxfp4-pack-quantized",
+                "config_groups": {
+                    "group_0": {
+                        "format": "mxfp4-pack-quantized",
+                        "weights": {
+                            "num_bits": 4,
+                            "group_size": 32,
+                            "scale_dtype": "torch.uint8",
+                        },
+                    }
+                },
+            },
+        },
+    }
+
+
+class LiveKimiProbeTests(unittest.TestCase):
+    def test_validates_official_nested_kimi_config(self):
+        result = validate_config(sample_config())
+        self.assertEqual(result["root_model_type"], "kimi_k31")
+        self.assertEqual(result["text_model_type"], "kimi_linear")
+        self.assertEqual(result["layers"], 93)
+        self.assertEqual(result["experts"], 896)
+        self.assertEqual(result["group_size"], 32)
+
+    def test_rejects_wrong_revision_architecture_shape(self):
+        config = sample_config()
+        config["text_config"]["num_experts"] = 8
+        with self.assertRaisesRegex(ValueError, "expert count"):
+            validate_config(config)
+
+    def test_selects_paired_routed_expert_and_skips_shared(self):
+        weight_map = {
+            "model.layers.1.shared_experts.0.gate_proj.weight_packed": "model-00001-of-00096.safetensors",
+            "model.layers.1.shared_experts.0.gate_proj.weight_scale": "model-00001-of-00096.safetensors",
+            "model.layers.1.experts.7.gate_proj.weight_packed": "model-00001-of-00096.safetensors",
+            "model.layers.1.experts.7.gate_proj.weight_scale": "model-00001-of-00096.safetensors",
+        }
+        packed, scale, shard = select_routed_pair(weight_map)
+        self.assertEqual(packed, "model.layers.1.experts.7.gate_proj.weight_packed")
+        self.assertEqual(scale, "model.layers.1.experts.7.gate_proj.weight_scale")
+        self.assertEqual(shard, "model-00001-of-00096.safetensors")
+
+    def test_rejects_missing_scale_pair(self):
+        with self.assertRaisesRegex(ValueError, "no non-shared routed-expert"):
+            select_routed_pair({
+                "model.layers.1.experts.7.gate_proj.weight_packed": "model-00001-of-00096.safetensors"
+            })
+
+
+if __name__ == "__main__":
+    unittest.main()
