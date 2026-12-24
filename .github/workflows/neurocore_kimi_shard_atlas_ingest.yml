@@ -1,0 +1,40 @@
+name: NeuroCore Kimi shard Atlas ingestion tests
+
+on:
+  push:
+    branches:
+      - feat/neurocore-document-learning-app-integration-20261224
+    paths:
+      - "models/neurocore_edge/kimi_shard_atlas_ingest.py"
+      - "models/neurocore_edge/test_kimi_shard_atlas_ingest.py"
+      - "models/neurocore_edge/KIMI_SHARD_ATLAS_INGEST.md"
+      - ".github/workflows/neurocore_kimi_shard_atlas_ingest.yml"
+  pull_request:
+    paths:
+      - "models/neurocore_edge/kimi_shard_atlas_ingest.py"
+      - "models/neurocore_edge/test_kimi_shard_atlas_ingest.py"
+      - "models/neurocore_edge/KIMI_SHARD_ATLAS_INGEST.md"
+      - ".github/workflows/neurocore_kimi_shard_atlas_ingest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  resumable-atlas-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile reader and Atlas ingestor
+        working-directory: models/neurocore_edge
+        run: python -m py_compile open_model_weight_reader.py kimi_shard_atlas_ingest.py test_kimi_shard_atlas_ingest.py
+      - name: Test synthetic shards, resume, workers and mutation guard
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_kimi_shard_atlas_ingest.py
