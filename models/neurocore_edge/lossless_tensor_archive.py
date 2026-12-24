@@ -239,38 +239,61 @@ def _decompress_segment(
     *,
     chunk_bytes: int,
 ) -> dict[str, Any]:
+    """Decompress one segment with a hard output bound.
+
+    The manifest's raw_bytes is treated as an untrusted upper bound. Each zlib
+    call is limited to at most chunk_bytes (plus a one-byte overflow probe),
+    so a tiny compression bomb cannot allocate an arbitrarily large buffer.
+    """
+    if isinstance(chunk_bytes, bool) or not isinstance(chunk_bytes, int) or chunk_bytes <= 0:
+        raise ValueError("chunk_bytes must be a positive integer")
+    expected = row.get("raw_bytes")
+    if isinstance(expected, bool) or not isinstance(expected, int) or expected < 0:
+        raise ValueError("invalid declared raw segment size")
     name = row.get("archive_file")
     if not isinstance(name, str) or Path(name).name != name:
         raise ValueError("invalid compressed segment filename")
     src_path = archive / name
     if not src_path.is_file():
         raise FileNotFoundError(src_path)
+
     digest = hashlib.sha256()
     total = 0
     decompressor = zlib.decompressobj()
     with src_path.open("rb") as src:
         while True:
-            packed = src.read(chunk_bytes)
-            if not packed:
+            pending = src.read(chunk_bytes)
+            if not pending:
                 break
-            raw = decompressor.decompress(packed)
-            if raw:
-                total += len(raw)
-                digest.update(raw)
-                if output is not None:
-                    output.write(raw)
-        tail = decompressor.flush()
-        if tail:
-            total += len(tail)
-            digest.update(tail)
-            if output is not None:
-                output.write(tail)
-    if not decompressor.eof or decompressor.unused_data:
-        raise ValueError(f"invalid/trailing zlib stream: {name}")
-    if total != row.get("raw_bytes") or digest.hexdigest() != row.get("sha256"):
+            while pending:
+                # Ask for at most one byte beyond the declared remaining size:
+                # that byte proves an expansion/manifest-size violation.
+                allowance = max(1, min(chunk_bytes, expected - total + 1))
+                raw = decompressor.decompress(pending, allowance)
+                next_pending = decompressor.unconsumed_tail
+                if raw:
+                    if total + len(raw) > expected:
+                        raise ValueError(f"decompressed segment exceeds declared raw size: {row.get('name')}")
+                    total += len(raw)
+                    digest.update(raw)
+                    if output is not None:
+                        output.write(raw)
+                if decompressor.eof:
+                    if decompressor.unused_data or next_pending or src.read(1):
+                        raise ValueError(f"invalid/trailing zlib stream: {name}")
+                    pending = b""
+                    break
+                if next_pending == pending and not raw:
+                    raise ValueError(f"zlib decompression made no progress: {name}")
+                pending = next_pending
+
+    # No unbounded flush(): a complete zlib stream reaches eof through the
+    # bounded decompress calls above. Missing eof means the archive is truncated.
+    if not decompressor.eof:
+        raise ValueError(f"truncated zlib stream: {name}")
+    if total != expected or digest.hexdigest() != row.get("sha256"):
         raise ValueError(f"segment integrity mismatch: {row.get('name')}")
     return {"raw_bytes": total, "sha256": digest.hexdigest()}
-
 
 def restore_shard(
     archive_dir: str | Path,
