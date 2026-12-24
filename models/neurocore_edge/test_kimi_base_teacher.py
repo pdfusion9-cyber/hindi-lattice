@@ -15,10 +15,11 @@ class TinyModel(torch.nn.Module):
     def __init__(self):
         super().__init__()
         self.p=torch.nn.Parameter(torch.ones(1))
+        self.config=type("Config",(),{"is_encoder_decoder":True})()
     def get_input_embeddings(self):
         return None
     def generate(self,**kwargs):
-        return torch.tensor([[1,2,3,4,5]])
+        return torch.tensor([[4,5]])
 
 class KimiBaseTeacherTests(unittest.TestCase):
     def test_pinned_revision_required(self):
@@ -30,6 +31,11 @@ class KimiBaseTeacherTests(unittest.TestCase):
         teacher=KimiFrozenBaseTeacher(KimiBaseTeacherSpec(),model,TinyTokenizer())
         self.assertFalse(model.p.requires_grad)
         self.assertEqual(teacher.generate("hi"),"teacher output")
+
+    def test_seq2seq_output_is_not_sliced_by_encoder_prompt_length(self):
+        model=TinyModel()
+        teacher=KimiFrozenBaseTeacher(KimiBaseTeacherSpec(),model,TinyTokenizer())
+        self.assertEqual(teacher.generate("a prompt with many tokens"),"teacher output")
 
     def test_local_loader_requires_license_and_remote_code_review(self):
         with TemporaryDirectory() as tmp:
