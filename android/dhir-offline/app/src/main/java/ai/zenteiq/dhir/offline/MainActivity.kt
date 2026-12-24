@@ -1008,6 +1008,7 @@ class MainActivity : AppCompatActivity() {
         private const val REQUEST_VOICE = 1201
         private const val REQUEST_DOCUMENT = 1202
         private const val REQUEST_DATASET = 1203
+        private const val REQUEST_SCREEN_RECORD = 1204
         private const val PREFS = "dhir_offline_chat"
         private const val ACTIVE_CHAT_KEY = "active_chat_id"
         private const val ACTIVE_TITLE_KEY = "active_chat_title"
