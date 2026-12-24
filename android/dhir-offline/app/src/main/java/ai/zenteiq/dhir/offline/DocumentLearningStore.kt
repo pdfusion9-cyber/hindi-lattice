@@ -10,21 +10,8 @@ import java.util.zip.ZipOutputStream
 class DocumentLearningStore(private val root: File) {
     val documentsDir: File get() = File(root, "documents")
 
-    data class ImportResult(
-        val documentId: String,
-        val sourceSha256: String,
-        val extractedTextSha256: String,
-        val characterCount: Int,
-        val manifestFile: File
-    )
-
-    data class Summary(
-        val documentCount: Int,
-        val readableDocumentCount: Int,
-        val extractedCharacters: Long,
-        val sourceBytes: Long,
-        val modelWeightsUpdated: Boolean = false
-    )
+    data class ImportResult(val documentId: String, val sourceSha256: String, val extractedTextSha256: String, val characterCount: Int, val manifestFile: File)
+    data class Summary(val documentCount: Int, val readableDocumentCount: Int, val extractedCharacters: Long, val modelWeightsUpdated: Boolean = false)
 
     fun ingest(documentName: String, sourceBytes: ByteArray, extractedText: String): ImportResult {
         require(documentName.isNotBlank()) { "document name is required" }
@@ -34,22 +21,19 @@ class DocumentLearningStore(private val root: File) {
         val normalizedName = documentName.take(200)
         val textBytes = extractedText.toByteArray(Charsets.UTF_8)
         val textSha = sha256(textBytes)
-        val documentId = sha256("${normalizedName}:${sourceSha}:${textSha}".toByteArray(Charsets.UTF_8)).take(32)
+        val documentId = sha256("\${normalizedName}:\${sourceSha}:\${textSha}".toByteArray(Charsets.UTF_8)).take(32)
         val directory = File(documentsDir, documentId)
-        if (!directory.exists() && !directory.mkdirs()) {
-            throw IllegalStateException("cannot create local document folder")
-        }
-        val textFile = File(directory, "extracted.txt")
-        writeAtomic(textFile, textBytes)
+        if (!directory.exists() && !directory.mkdirs()) throw IllegalStateException("cannot create local document folder")
+        writeAtomic(File(directory, "extracted.txt"), textBytes)
         val manifest = """
             {
-              "document_id": ${jsonString(documentId)},
-              "source_label": ${jsonString(normalizedName)},
-              "source_sha256": ${jsonString(sourceSha)},
-              "extracted_text_sha256": ${jsonString(textSha)},
+              "document_id": \${jsonString(documentId)},
+              "source_label": \${jsonString(normalizedName)},
+              "source_sha256": \${jsonString(sourceSha)},
+              "extracted_text_sha256": \${jsonString(textSha)},
               "extracted_text_file": "extracted.txt",
-              "chunk_count": ${(extractedText.length + 1799) / 1800},
-              "extracted_at": ${System.currentTimeMillis() / 1000.0},
+              "chunk_count": \${(extractedText.length + 1799) / 1800},
+              "extracted_at": \${System.currentTimeMillis() / 1000.0},
               "status": "INGESTED_LOCAL_ONLY",
               "raw_source_uploaded": false,
               "model_weights_updated": false
@@ -66,23 +50,16 @@ class DocumentLearningStore(private val root: File) {
         var chars = 0L
         directories.forEach { directory ->
             val text = File(directory, "extracted.txt")
-            val manifest = File(directory, "manifest.json")
-            if (text.isFile && manifest.isFile) {
+            if (text.isFile && File(directory, "manifest.json").isFile) {
                 val length = text.length()
                 if (length >= 80L) readable++
                 chars += length
             }
         }
-        return Summary(
-            documentCount = directories.count { File(it, "manifest.json").isFile },
-            readableDocumentCount = readable,
-            extractedCharacters = chars,
-            sourceBytes = chars,
-            modelWeightsUpdated = false
-        )
+        return Summary(directories.count { File(it, "manifest.json").isFile }, readable, chars, false)
     }
 
-    /** ZIP contains documents/<id>/manifest.json and extracted.txt; excludes binary originals, chats and weights. */
+    /** Exports extracted text + manifests; excludes original binaries, chats and model weights. */
     fun exportZip(output: OutputStream) {
         val directories = documentsDir.listFiles()?.filter {
             it.isDirectory && File(it, "manifest.json").isFile && File(it, "extracted.txt").isFile
@@ -91,25 +68,18 @@ class DocumentLearningStore(private val root: File) {
         ZipOutputStream(output.buffered()).use { zip ->
             val guide = """
                 NeuroCore local document training bundle
-
                 Extract this ZIP. It contains a documents/ folder.
-                In a checkout of the NeuroCore repository, run from models/neurocore_edge:
-
+                Run from models/neurocore_edge:
                 python document_learning.py --documents-dir /path/to/documents --output-dir ./user_document_corpus --confirm-training-consent --confirm-rights --confirm-personal-data-reviewed --confirm-local-only --max-optimizer-steps 8
-
                 Inspect dataset_manifest.json and training_approval.json.
-                Actual dense training is a separate operation. Importing or exporting
-                documents does NOT update model weights. Use only documents you own
-                or have permission to use, and remove personal data before training.
+                Actual dense training is separate. Importing/exporting documents does NOT update weights.
+                Use only documents you own or have permission to use; remove personal data first.
             """.trimIndent().plus("\n")
-            zip.putNextEntry(ZipEntry("TRAINING_README.txt"))
-            zip.write(guide.toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("TRAINING_README.txt")); zip.write(guide.toByteArray(Charsets.UTF_8)); zip.closeEntry()
             directories.forEach { directory ->
                 listOf("manifest.json", "extracted.txt").forEach { name ->
-                    val file = File(directory, name)
-                    zip.putNextEntry(ZipEntry("documents/${directory.name}/$name"))
-                    file.inputStream().use { input -> input.copyTo(zip) }
+                    zip.putNextEntry(ZipEntry("documents/\${directory.name}/$name"))
+                    File(directory, name).inputStream().use { it.copyTo(zip) }
                     zip.closeEntry()
                 }
             }
@@ -120,14 +90,8 @@ class DocumentLearningStore(private val root: File) {
     private fun writeAtomic(target: File, bytes: ByteArray) {
         val temporary = File(target.parentFile, target.name + ".tmp")
         temporary.writeBytes(bytes)
-        if (target.exists() && !target.delete()) {
-            temporary.delete()
-            throw IllegalStateException("cannot replace local document file")
-        }
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
-            temporary.delete()
-        }
+        if (target.exists() && !target.delete()) { temporary.delete(); throw IllegalStateException("cannot replace local document file") }
+        if (!temporary.renameTo(target)) { temporary.copyTo(target, overwrite = true); temporary.delete() }
     }
 
     private fun jsonString(value: String): String = buildString {
