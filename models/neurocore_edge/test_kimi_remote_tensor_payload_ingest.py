@@ -57,7 +57,9 @@ class KimiRemoteTensorPayloadTests(unittest.TestCase):
             def fake_range(url, start, end, token, total):
                 calls.append((start, end, total))
                 source = b"0123456789abcdef"
-                return source[start:end + 1]
+                if total != 109 or start < 100 or end >= 116:
+                    raise AssertionError("unexpected fake shard byte range")
+                return source[start - 100:end - 99]
 
             output = root / "store"
             state = root / "state.sqlite3"
