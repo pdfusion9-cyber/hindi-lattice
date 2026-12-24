@@ -54,6 +54,30 @@ class DocumentLearningStoreTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun summaryCountsApprovedTrainingDocumentsWithoutAndroidJsonRuntime() {
+        val root = temporaryDirectory("dhir-doc-approved-")
+        try {
+            val store = DocumentLearningStore(root)
+            val metadata = DocumentLearningStore.SourceMetadata(
+                sourceUrl = "https://example.org/dataset.txt",
+                licenseId = "CC-BY-4.0",
+                trainingRightsConfirmed = true,
+                personalDataReviewed = true
+            )
+            store.ingest(
+                "approved.txt",
+                "source bytes".toByteArray(),
+                "Approved educational text for training. ".repeat(8),
+                metadata
+            )
+            val summary = store.summary()
+            assertEquals(1, summary.documentCount)
+            assertEquals(1, summary.readableDocumentCount)
+            assertEquals(1, summary.trainingEligibleCount)
+            assertFalse(summary.modelWeightsUpdated)
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun emptyOrUnextractableDocumentsAreRejected() {
         val store = DocumentLearningStore(temporaryDirectory("dhir-doc-store-"))
         try {
