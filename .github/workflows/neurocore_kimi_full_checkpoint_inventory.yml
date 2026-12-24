@@ -96,12 +96,12 @@ jobs:
           HF_HUB_DISABLE_XET: "1"
           HF_HUB_ETAG_TIMEOUT: "60"
         run: |
-          python models/neurocore_edge/kimi_remote_tensor_payload_ingest.py \\
-            --tensor-manifest artifacts/kimi-inventory-merged/kimi-all-tensors.jsonl \\
-            --shard-manifest artifacts/kimi-inventory-merged/kimi-all-shards.json \\
-            --state-db artifacts/kimi-payload-probe/state.sqlite3 \\
-            --output-dir artifacts/kimi-payload-probe \\
-            --chunk-mib 1 \\
+          python models/neurocore_edge/kimi_remote_tensor_payload_ingest.py \
+            --tensor-manifest artifacts/kimi-inventory-merged/kimi-all-tensors.jsonl \
+            --shard-manifest artifacts/kimi-inventory-merged/kimi-all-shards.json \
+            --state-db artifacts/kimi-payload-probe/state.sqlite3 \
+            --output-dir artifacts/kimi-payload-probe \
+            --chunk-mib 1 \
             --max-new-chunks 1
       - name: Upload bounded payload probe and resume state
         uses: actions/upload-artifact@v4
