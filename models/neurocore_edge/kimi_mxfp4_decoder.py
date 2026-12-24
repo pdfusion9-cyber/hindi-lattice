@@ -82,7 +82,11 @@ def _read_tensor(path: Path, key: str) -> tuple[dict[str, Any], int, int, int]:
 
 def validate_kimi_mxfp4_config(config_path: Path) -> dict[str, Any]:
     config = json.loads(Path(config_path).read_text(encoding="utf-8"))
-    qconfig = config.get("quantization_config")
+    text_config = config.get("text_config") or {}
+    if not isinstance(text_config, dict):
+        raise ValueError("config.json text_config must be an object")
+    qconfig = config.get("quantization_config") or text_config.get("quantization_config")
+    config_scope = "root" if config.get("quantization_config") else "text_config"
     if not isinstance(qconfig, dict):
         raise ValueError("config.json has no quantization_config object")
     if qconfig.get("quant_method") != "compressed-tensors":
@@ -111,6 +115,9 @@ def validate_kimi_mxfp4_config(config_path: Path) -> dict[str, Any]:
         "num_bits": 4,
         "scale_dtype": "torch.uint8",
         "validated_groups": matching,
+        "config_scope": config_scope,
+        "model_type": config.get("model_type"),
+        "text_model_type": text_config.get("model_type"),
     }
 
 
