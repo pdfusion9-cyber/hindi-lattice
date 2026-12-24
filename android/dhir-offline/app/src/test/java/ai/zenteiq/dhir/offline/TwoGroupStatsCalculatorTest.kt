@@ -46,6 +46,15 @@ class TwoGroupStatsCalculatorTest {
         assertTrue(report.contains("800"))
     }
 
+    @Test fun hindiTwoGroupPromptProducesVerifiedReportWithoutCausalEstimates() {
+        val audit = TwoGroupStatsCalculator.auditFromPrompt(hindiPrompt)!!
+        assertTrue(audit.report.contains("62.50%"))
+        assertTrue(audit.report.contains("55.00%"))
+        assertTrue(audit.report.contains("7.50"))
+        assertTrue(audit.report.contains("ITT effect"))
+        assertTrue(audit.report.contains("Wald/CACE"))
+    }
+
     @Test fun malformedCountsAreRejected() {
         val malformed = hindiPrompt.replace("400 मरीज, ठीक हुए 250", "400 मरीज, ठीक हुए 450")
         assertNull(TwoGroupStatsCalculator.auditFromPrompt(malformed))
