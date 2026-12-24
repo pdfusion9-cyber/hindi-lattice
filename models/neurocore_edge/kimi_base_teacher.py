@@ -71,13 +71,18 @@ class KimiFrozenBaseTeacher:
         if not config_path.is_file():
             raise FileNotFoundError(f"local Kimi config.json missing: {config_path}")
         config = json.loads(config_path.read_text(encoding="utf-8"))
-        qconfig = config.get("quantization_config") or {}
+        text_config = config.get("text_config") or {}
+        if not isinstance(text_config, dict):
+            raise ValueError("local Kimi config text_config must be an object")
+        qconfig = config.get("quantization_config") or text_config.get("quantization_config") or {}
         if qconfig.get("format") != "mxfp4-pack-quantized":
             raise ValueError("local checkpoint config does not describe the expected Kimi MXFP4 format")
-        if int(config.get("num_hidden_layers", 0)) != 93:
+        if int(text_config.get("num_hidden_layers", config.get("num_hidden_layers", 0))) != 93:
             raise ValueError("local checkpoint architecture does not match pinned Kimi K3.1 Pro metadata")
-        if int(config.get("num_experts", 0)) != 896:
+        if int(text_config.get("num_experts", config.get("num_experts", 0))) != 896:
             raise ValueError("local checkpoint expert count does not match pinned Kimi K3.1 Pro metadata")
+        if config.get("model_type") != "kimi_k31" or text_config.get("model_type") != "kimi_linear":
+            raise ValueError("local checkpoint model_type does not match Kimi K3.1 Pro")
 
         from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
