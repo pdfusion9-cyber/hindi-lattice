@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "status": "pending",
+  "teacher": {
+    "provider": "moonshot_openplatform",
+    "model": "kimi-k3.1-pro",
+    "api_base": "https://api.moonshot.ai/v1"
+  },
+  "purpose": "distill_neurocore_student",
+  "written_permission": {
+    "granted": false,
+    "authorization_id": null,
+    "grantor": null,
+    "effective_at": null,
+    "expires_at": null,
+    "evidence_reference": null,
+    "evidence_sha256": null,
+    "student_distribution_allowed": false
+  },
+  "notes": [
+    "Default-deny template. Do not change status to approved without written permission from Moonshot AI.",
+    "Permission must expressly cover use of Kimi API outputs to train/distill a separate NeuroCore model.",
+    "Student-model distribution is a separate scope and must be expressly granted before shipping an APK."
+  ]
+}
