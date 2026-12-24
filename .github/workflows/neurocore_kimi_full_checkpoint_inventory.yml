@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -44,13 +44,13 @@ jobs:
         run: |
           python models/neurocore_edge/kimi_checkpoint_inventory.py \
             --mode worker \
-            --worker-index \${{ matrix.worker }} \
+            --worker-index ${{ matrix.worker }} \
             --worker-count 20 \
             --output-dir artifacts/kimi-inventory
       - name: Upload worker metadata inventory
         uses: actions/upload-artifact@v4
         with:
-          name: kimi-header-inventory-\${{ matrix.worker }}
+          name: kimi-header-inventory-${{ matrix.worker }}
           path: artifacts/kimi-inventory/
           if-no-files-found: error
           retention-days: 14
@@ -62,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
