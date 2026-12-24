@@ -1,0 +1,90 @@
+name: NeuroCore Kimi full checkpoint header inventory
+
+on:
+  push:
+    branches:
+      - feat/neurocore-document-learning-app-integration-20261224
+    paths:
+      - "models/neurocore_edge/kimi_checkpoint_inventory.py"
+      - "models/neurocore_edge/test_kimi_checkpoint_inventory.py"
+      - ".github/workflows/neurocore_kimi_full_checkpoint_inventory.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-shard-headers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install metadata-only inventory dependencies
+        run: python -m pip install --disable-pip-version-check requests huggingface_hub
+      - name: Compile and validate inventory reader
+        working-directory: models/neurocore_edge
+        run: |
+          python -m py_compile open_model_weight_reader.py kimi_checkpoint_inventory.py test_kimi_checkpoint_inventory.py
+          python -m unittest -v test_kimi_checkpoint_inventory.py
+      - name: Validate assigned pinned Kimi Safetensors headers
+        env:
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+        run: |
+          python models/neurocore_edge/kimi_checkpoint_inventory.py \
+            --mode worker \
+            --worker-index \${{ matrix.worker }} \
+            --worker-count 20 \
+            --output-dir artifacts/kimi-inventory
+      - name: Upload worker metadata inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: kimi-header-inventory-\${{ matrix.worker }}
+          path: artifacts/kimi-inventory/
+          if-no-files-found: error
+          retention-days: 14
+
+  merge-inventory:
+    needs: inspect-shard-headers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download all 20 worker metadata manifests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kimi-header-inventory-*
+          path: artifacts/kimi-inventory-parts
+          merge-multiple: true
+      - name: Compile and merge complete checkpoint inventory
+        run: |
+          python -m pip install --disable-pip-version-check requests huggingface_hub
+          python models/neurocore_edge/kimi_checkpoint_inventory.py \
+            --mode merge \
+            --worker-count 20 \
+            --input-dir artifacts/kimi-inventory-parts \
+            --output-dir artifacts/kimi-inventory-merged
+      - name: Upload complete checkpoint metadata inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-checkpoint-inventory
+          path: artifacts/kimi-inventory-merged/
+          if-no-files-found: error
+          retention-days: 30
