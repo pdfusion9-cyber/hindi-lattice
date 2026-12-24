@@ -3,12 +3,14 @@ package ai.zenteiq.dhir.offline
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipInputStream
+import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test
 
 class DocumentLearningStoreTest {
+    private fun temporaryDirectory(prefix: String): File = Files.createTempDirectory(prefix).toFile()
     @Test fun importWritesPipelineCompatibleHashesAndManifest() {
-        val root = createTempDir(prefix = "dhir-doc-store-")
+        val root = temporaryDirectory("dhir-doc-store-")
         try {
             val store = DocumentLearningStore(root)
             val source = "my local PDF bytes".toByteArray()
@@ -29,7 +31,7 @@ class DocumentLearningStoreTest {
     }
 
     @Test fun exportIncludesExtractedTextAndTrainingInstructionsOnly() {
-        val root = createTempDir(prefix = "dhir-doc-export-")
+        val root = temporaryDirectory("dhir-doc-export-")
         try {
             val store = DocumentLearningStore(root)
             store.ingest("a.txt", "original bytes".toByteArray(), "This document has useful extracted training text. ".repeat(12))
@@ -53,7 +55,7 @@ class DocumentLearningStoreTest {
     }
 
     @Test fun emptyOrUnextractableDocumentsAreRejected() {
-        val store = DocumentLearningStore(createTempDir(prefix = "dhir-doc-store-"))
+        val store = DocumentLearningStore(temporaryDirectory("dhir-doc-store-"))
         try {
             store.ingest("empty.txt", byteArrayOf(1), "")
             fail("empty extracted text must be rejected")
