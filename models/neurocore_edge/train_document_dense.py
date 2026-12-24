@@ -267,8 +267,8 @@ def train_document_corpus(
         row = rows[(target_step - 1) % len(rows)]
         batch = encode_prompt_response(
             tokenizer,
-            "Continue reading and accurately reproduce the following source passage without adding unsupported facts:\n\n" + row["text"],
-            row["text"],
+            row["prompt"],
+            row["response"],
             max_sequence_length=max_sequence_length,
         )
         loss = training_step(backbone, optimizer, batch)
