@@ -64,7 +64,8 @@ $draft"""
         } else {
             "Before the final answer, recheck every number against the source data, including units and denominators. " +
                 "Compute ITT/ATT/CACE/direct effects only when the required design and variables are supplied. " +
-                "For missing data, say 'cannot be determined from the supplied data'; never invent an estimate."
+                "For missing data, say 'cannot be determined'; never invent an estimate. " +
+                "Use the phrase 'cannot be determined from the supplied data' in the final answer when appropriate."
         }
 
     private fun isHindi(text: String): Boolean =
