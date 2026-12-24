@@ -59,6 +59,13 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
             raise ValueError(f"{path}:{line_number}: invalid or duplicate row id")
         if not isinstance(text, str) or len(text.strip()) < 80:
             raise ValueError(f"{path}:{line_number}: text must be at least 80 characters")
+        prompt, response = row.get("prompt"), row.get("response")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError(f"{path}:{line_number}: non-empty prompt is required")
+        if not isinstance(response, str) or len(response.strip()) < 80:
+            raise ValueError(f"{path}:{line_number}: response must be at least 80 characters")
+        if response != text:
+            raise ValueError(f"{path}:{line_number}: response/text mismatch")
         for key in ("document_id", "source_sha256", "extracted_text_sha256"):
             if not isinstance(row.get(key), str) or not row[key]:
                 raise ValueError(f"{path}:{line_number}: provenance field {key} is required")
