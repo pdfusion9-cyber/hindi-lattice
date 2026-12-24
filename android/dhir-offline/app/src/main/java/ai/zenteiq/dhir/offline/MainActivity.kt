@@ -385,7 +385,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestScreenRecording() {
-        Toast.makeText(this, "Screen recording requires Android capture permission and a foreground recording service. This build currently offers the capture-permission UI only.", Toast.LENGTH_LONG).show()
         val manager = getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
         startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_SCREEN_RECORD)
     }
@@ -1009,7 +1008,6 @@ class MainActivity : AppCompatActivity() {
         private const val REQUEST_VOICE = 1201
         private const val REQUEST_DOCUMENT = 1202
         private const val REQUEST_DATASET = 1203
-        private const val REQUEST_SCREEN_RECORD = 1204\n        private const val REQUEST_DATASET = 1203\n        private const val REQUEST_SCREEN_RECORD = 1204
         private const val PREFS = "dhir_offline_chat"
         private const val ACTIVE_CHAT_KEY = "active_chat_id"
         private const val ACTIVE_TITLE_KEY = "active_chat_title"
