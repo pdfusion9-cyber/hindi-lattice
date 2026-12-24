@@ -38,6 +38,10 @@ class DocumentLearningCorpusTests(unittest.TestCase):
             "extracted_text_sha256": text_sha,
             "extracted_text_file": "extracted.txt",
             "status": "INGESTED_LOCAL_ONLY",
+            "license_id": "CC-BY-4.0",
+            "license_terms_url": "https://creativecommons.org/licenses/by/4.0/",
+            "training_rights_confirmed": True,
+            "personal_data_reviewed": True,
         }
         (directory / "manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False), encoding="utf-8"
@@ -97,6 +101,30 @@ class DocumentLearningCorpusTests(unittest.TestCase):
         self.assertFalse(approval["public_redistribution_allowed"])
         self.assertEqual(approval["maximum_optimizer_steps"], 3)
         self.assertTrue(all("source_sha256" in row for row in train + validation))
+
+
+    def test_rejects_document_without_per_source_rights(self):
+        self.write_document("notes.txt", self.long_text("A"))
+        manifest = next(self.documents.glob("*/manifest.json"))
+        row = json.loads(manifest.read_text())
+        row["training_rights_confirmed"] = False
+        manifest.write_text(json.dumps(row), encoding="utf-8")
+        with self.assertRaises(PermissionError):
+            build_document_training_corpus(
+                self.documents, self.output,
+                training_consent=True, rights_confirmed=True,
+                personal_data_reviewed=True, local_only=True,
+            )
+
+    def test_rows_include_fixed_instruction_and_response(self):
+        self.write_document("book-a.txt", self.long_text("A"))
+        self.write_document("book-b.txt", self.long_text("B"))
+        build_document_training_corpus(
+            self.documents, self.output, training_consent=True,
+            rights_confirmed=True, personal_data_reviewed=True, local_only=True,
+        )
+        rows = [json.loads(line) for line in (self.output / "train.jsonl").read_text().splitlines()]
+        self.assertTrue(all(row["prompt"] and row["response"] == row["text"] for row in rows))
 
     def test_single_document_uses_disjoint_chunks(self):
         docs = [{
