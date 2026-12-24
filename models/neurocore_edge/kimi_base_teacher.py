@@ -129,7 +129,13 @@ class KimiFrozenBaseTeacher:
                 **encoded, max_new_tokens=max_new_tokens, do_sample=False,
                 use_cache=True,
             )
-        # Seq2Seq generate() returns decoder tokens only; causal generation returns\n        # prompt + continuation. Slice only the causal path.\n        if bool(getattr(getattr(self.model, "config", None), "is_encoder_decoder", False)):\n            generated_ids = generated[0]\n        else:\n            generated_ids = generated[0, encoded["input_ids"].shape[1]:]\n        return self.tokenizer.decode(generated_ids, skip_special_tokens=True).strip()
+        # Seq2Seq generate() returns decoder tokens only; causal generation returns
+        # prompt + continuation. Slice only the causal path.
+        if bool(getattr(getattr(self.model, "config", None), "is_encoder_decoder", False)):
+            generated_ids = generated[0]
+        else:
+            generated_ids = generated[0, encoded["input_ids"].shape[1]:]
+        return self.tokenizer.decode(generated_ids, skip_special_tokens=True).strip()
 
 
 def build_kimi_neurocore_base_distiller(
