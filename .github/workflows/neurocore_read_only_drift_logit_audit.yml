@@ -4,7 +4,6 @@ name: NeuroCore read-only weight drift and paired logit audit
   push:
     branches:
       - feat/neurocore-commercial-readiness-audit-20261218
-      - feat/neurocore-document-learning-app-integration-20261224
     paths:
       - "models/neurocore_edge/audit_weight_drift.py"
       - "models/neurocore_edge/test_audit_weight_drift.py"
