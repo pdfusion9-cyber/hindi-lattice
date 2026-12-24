@@ -51,6 +51,30 @@ class TernaryPackingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _pack_trits_2d(torch.tensor([[0, 1, 2]], dtype=torch.int8))
 
+    def test_pure_ternary_has_no_residual_tensors_and_reports_storage(self):
+        source = torch.randn(17, 513)
+        packed = PackedTernaryWeight.from_tensor(
+            source, group_size=256, row_chunk=5, use_residuals=False
+        )
+        restored = packed.unpack(dtype=torch.float32)
+        self.assertEqual(tuple(restored.shape), tuple(source.shape))
+        self.assertIsNone(packed.residuals)
+        self.assertIsNone(packed.residual_scales)
+        self.assertEqual(packed.residual_bytes, 0)
+        self.assertEqual(packed.residual_scale_bytes, 0)
+        self.assertFalse(packed.use_residuals)
+        self.assertTrue(torch.isfinite(restored).all())
+        self.assertLess(packed.effective_bits_per_weight, 2.0)
+        self.assertGreater(packed.effective_bits_per_weight, 1.58)
+
+    def test_pure_ternary_embedding_lookup(self):
+        source = nn.Embedding(64, 32)
+        packed = PackedTernaryEmbedding.from_embedding(source, group_size=32, use_residuals=False)
+        out = packed(torch.tensor([[0, 3, 63]]))
+        self.assertEqual(tuple(out.shape), (1, 3, 32))
+        self.assertTrue(torch.isfinite(out).all())
+        self.assertIsNone(packed.packed_weight.residuals)
+
     def test_weight_pack_unpack_and_shape(self):
         source = torch.randn(31, 512)
         packed = PackedTernaryWeight.from_tensor(source, group_size=256, row_chunk=7)
