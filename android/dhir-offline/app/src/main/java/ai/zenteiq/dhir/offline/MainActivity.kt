@@ -42,6 +42,8 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import ai.zenteiq.dhir.offline.TestTimeCompute
+import android.content.ContentValues
+import android.provider.MediaStore
 
 class MainActivity : AppCompatActivity() {
     private lateinit var statusView: TextView
@@ -62,6 +64,8 @@ class MainActivity : AppCompatActivity() {
     private var activeChatTitle: String = "Dhīr Chat"
     private var systemPrompt: String = DEFAULT_SYSTEM_PROMPT
     private val chatSessions = mutableListOf<ChatSession>()
+    private val documentLearningStore by lazy { DocumentLearningStore(File(filesDir, "neurocore_document_learning")) }
+    private var lastDocumentLearningStatus = "No document imported yet"
 
     private val messages = mutableListOf<ChatMessage>()
     private fun memoryFor(chatId: String = activeChatId) =
@@ -392,7 +396,7 @@ class MainActivity : AppCompatActivity() {
     private fun showLearningOptions() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Dhīr — सीखें / Dataset")
-            .setItems(arrayOf("Dataset / दस्तावेज़ import", "Training status", "Memory और बातचीत")) { _, which ->
+            .setItems(arrayOf("Dataset / दस्तावेज़ import", "Training status और export", "Memory और बातचीत", "Internet से dataset download")) { _, which ->
                 when (which) {
                     0 -> {
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -402,10 +406,54 @@ class MainActivity : AppCompatActivity() {
                         }
                         startActivityForResult(intent, REQUEST_DATASET)
                     }
-                    1 -> Toast.makeText(this, "Import / retrieval is not model fine-tuning. Native on-device optimizer is not yet integrated.", Toast.LENGTH_LONG).show()
+                    1 -> showDocumentTrainingStatus()
                     2 -> showChatHistory()
+                    3 -> showDatasetDownload()
                 }
             }.show()
+    }
+
+    private fun showDocumentTrainingStatus() {
+        val summary = documentLearningStore.summary()
+        val message = "Local docs: ${summary.documentCount}\nReadable: ${summary.readableDocumentCount}\nTraining eligible: ${summary.trainingEligibleCount}\nExtracted chars: ${summary.extractedCharacters}\nChat retrieval: enabled\nWeights updated: NO\nAndroid optimizer: not integrated\n\n" + lastDocumentLearningStatus
+        android.app.AlertDialog.Builder(this).setTitle("Document learning status").setMessage(message)
+            .setNegativeButton("Close", null).setPositiveButton("Export corpus ZIP") { _, _ -> exportDocumentTrainingBundle() }.show()
+    }
+
+    private fun exportDocumentTrainingBundle() {
+        if (documentLearningStore.summary().readableDocumentCount == 0) { Toast.makeText(this, "Import a readable document first.", Toast.LENGTH_LONG).show(); return }
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "NeuroCore-documents-" + System.currentTimeMillis() + ".zip")
+            put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+            put(MediaStore.Downloads.RELATIVE_PATH, "Download/NeuroCore")
+        }
+        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        if (uri == null) { Toast.makeText(this, "ZIP output failed.", Toast.LENGTH_LONG).show(); return }
+        try {
+            contentResolver.openOutputStream(uri)?.use { documentLearningStore.exportZip(it) } ?: throw IllegalStateException("ZIP output stream unavailable")
+            Toast.makeText(this, "Training corpus exported to Downloads/NeuroCore.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) { contentResolver.delete(uri, null, null); Toast.makeText(this, "Export failed: " + (error.message ?: "unknown"), Toast.LENGTH_LONG).show() }
+    }
+
+    private fun showDatasetDownload() {
+        val urlInput = EditText(this).apply { hint = "HTTPS direct dataset file URL"; setTextColor(Color.BLACK) }
+        val licenseInput = EditText(this).apply { hint = "License ID (CC-BY-4.0 / Apache-2.0)"; setTextColor(Color.BLACK) }
+        val rights = android.widget.CheckBox(this).apply { text = "I verified training rights/license"; setTextColor(Color.BLACK) }
+        val privacy = android.widget.CheckBox(this).apply { text = "I reviewed personal/sensitive data"; setTextColor(Color.BLACK) }
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(6)); addView(urlInput); addView(licenseInput); addView(rights); addView(privacy) }
+        android.app.AlertDialog.Builder(this).setTitle("Download dataset (HTTPS, max 128 MiB)").setView(layout)
+            .setNegativeButton("Cancel", null).setPositiveButton("Download & import") { _, _ -> lifecycleScope.launch {
+                try {
+                    setStatus("Downloading dataset over HTTPS…", -1)
+                    val downloaded = withContext(Dispatchers.IO) { DatasetDownloader.download(urlInput.text.toString().trim()) }
+                    val text = DatasetTextExtractor.extract(this@MainActivity, Uri.parse(downloaded.sourceUrl), downloaded.contentType, downloaded.bytes)
+                    if (text.isBlank()) throw IllegalArgumentException("Unsupported/empty extraction; PDF or Parquet/Arrow needs parser/conversion first")
+                    val result = documentLearningStore.ingest(downloaded.fileName, downloaded.bytes, text, DocumentLearningStore.SourceMetadata(downloaded.sourceUrl, licenseInput.text.toString().trim().ifBlank { "unreviewed" }, null, rights.isChecked, privacy.isChecked))
+                    lastDocumentLearningStatus = "Downloaded/imported: " + result.documentId + " • " + result.characterCount + " chars
+                    setStatus("Dataset imported • provenance saved • weights unchanged", null)
+                    Toast.makeText(this@MainActivity, "Dataset imported. Open status/export to prepare training corpus.", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) { setStatus("Dataset download/import failed: " + (e.message ?: "unknown"), null) }
+            } }.show()
     }
 
     private fun startModel() {
@@ -529,8 +577,12 @@ class MainActivity : AppCompatActivity() {
         if (prompt.isBlank() || generationJob?.isActive == true) return
         if (addUserMessage) addMessage(prompt, true)
         val recalled = memoryFor(activeChatId).recallContext(prompt)
-        val promptWithMemory = if (recalled.isBlank()) prompt else
-            "Relevant archived conversation memory (verbatim excerpts; use when applicable):\n$recalled\n\nCurrent request:\n$prompt"
+        val documentRecall = LocalDatasetLibrary.recall(documentLearningStore.documentsDir, prompt, maxChars = 7000)
+        val promptWithMemory = buildString {
+            if (recalled.isNotBlank()) append("Relevant archived conversation memory (verbatim excerpts; use when applicable):\n$recalled\n\n")
+            if (documentRecall.isNotBlank()) append("Relevant local document excerpts; answer only from evidence, do not invent facts, say if evidence is insufficient:\n$documentRecall\n\n")
+            append("Current request:\n$prompt")
+        }
         val assistantIndex = messages.size
         messages.add(ChatMessage("", false))
         adapter.notifyItemInserted(assistantIndex)
@@ -930,11 +982,10 @@ class MainActivity : AppCompatActivity() {
                         val mime = contentResolver.getType(uri) ?: "application/octet-stream"
                         val text = DatasetTextExtractor.extract(this@MainActivity, uri, mime, bytes)
                         if (requestCode == REQUEST_DATASET) {
-                            val dir = File(filesDir, "datasets/imported").apply { mkdirs() }
-                            val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(90)
-                            File(dir, System.currentTimeMillis().toString() + "-" + safe).writeBytes(bytes)
-                            if (text.isNotBlank()) File(dir, System.currentTimeMillis().toString() + "-" + safe + ".txt").writeText(text)
-                            setStatus("Dataset local library में import हुआ; retrieval के लिए उपलब्ध। Model weights अभी train नहीं हुए।", null)
+                            val result = documentLearningStore.ingest(name, bytes, text)
+                            lastDocumentLearningStatus = "Imported: " + result.documentId + " • " + result.characterCount + " chars
+                            setStatus("Document indexed • retrieval chat में • model weights unchanged", null)
+                            Toast.makeText(this@MainActivity, "Document corpus में सुरक्षित। वास्तविक training अभी अलग चरण है।", Toast.LENGTH_LONG).show()
                         } else {
                             promptInput.append("\n\nDocument context (" + name + "):\n" + text.take(MAX_ATTACHMENT_CHARS))
                         }
