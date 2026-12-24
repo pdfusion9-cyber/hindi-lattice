@@ -78,6 +78,32 @@ class DocumentLearningStoreTest {
         } finally { root.deleteRecursively() }
     }
 
+
+    @Test fun summaryDoesNotCountDocumentsWithoutPerSourceRightsAndPrivacyReview() {
+        val root = temporaryDirectory("dhir-doc-rejected-")
+        try {
+            val store = DocumentLearningStore(root)
+            val rightsMissing = DocumentLearningStore.SourceMetadata(
+                licenseId = "CC-BY-4.0",
+                trainingRightsConfirmed = false,
+                personalDataReviewed = true
+            )
+            val privacyMissing = DocumentLearningStore.SourceMetadata(
+                licenseId = "CC-BY-4.0",
+                trainingRightsConfirmed = true,
+                personalDataReviewed = false
+            )
+            val text = "Educational source text for review. ".repeat(12)
+            store.ingest("rights-missing.txt", "source-a".toByteArray(), text, rightsMissing)
+            store.ingest("privacy-missing.txt", "source-b".toByteArray(), text, privacyMissing)
+            val summary = store.summary()
+            assertEquals(2, summary.documentCount)
+            assertEquals(2, summary.readableDocumentCount)
+            assertEquals(0, summary.trainingEligibleCount)
+            assertFalse(summary.modelWeightsUpdated)
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun emptyOrUnextractableDocumentsAreRejected() {
         val store = DocumentLearningStore(temporaryDirectory("dhir-doc-store-"))
         try {
