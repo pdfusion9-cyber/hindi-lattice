@@ -17,7 +17,7 @@ class RemoteProbeTests(unittest.TestCase):
         calls=[]
         def fake(req,timeout=60):
             calls.append(req.headers["Range"])
-            a,b=map(int,req.headers["Range"].split("-"))
+            a,b=map(int,req.headers["Range"].removeprefix("bytes=").split("-"))
             return Response(payload[a:b+1])
         with patch("urllib.request.urlopen",side_effect=fake):
             report=probe_safetensors_header("https://example.test/model.safetensors")
