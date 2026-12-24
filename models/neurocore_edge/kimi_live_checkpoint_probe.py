@@ -172,8 +172,15 @@ def fetch_group(repo_id: str, filename: str, key: str, meta: dict[str, Any],
     }
 
 
-def decode_full_tensor_rows(packed: bytes, scales: bytes, packed_shape: list[int], scale_shape: list[int]) -> dict[str, Any]:
-    """Decode one complete packed tensor row-by-row and hash decoded F32 without retaining it."""
+def decode_full_tensor_rows(
+    packed: bytes,
+    scales: bytes,
+    packed_shape: list[int],
+    scale_shape: list[int],
+    *,
+    decoded_output: str | Path | None = None,
+) -> dict[str, Any]:
+    """Decode row-by-row and optionally persist the exact little-endian FP32 bytes."""
     import math
 
     if not packed_shape or len(packed_shape) < 2 or not scale_shape:
@@ -198,21 +205,43 @@ def decode_full_tensor_rows(packed: bytes, scales: bytes, packed_shape: list[int
     value_count = 0
     minimum = float("inf")
     maximum = float("-inf")
-    for row in range(rows):
-        packed_row = packed[row * packed_row_bytes:(row + 1) * packed_row_bytes]
-        scale_row = scales[row * scale_row_bytes:(row + 1) * scale_row_bytes]
-        for group_index, scale_code in enumerate(scale_row):
-            start = group_index * 16
-            values = decode_mxfp4_group(packed_row[start:start + 16], scale_code)
-            encoded = struct.pack("<32f", *values)
-            decoded_hash.update(encoded)
-            value_count += len(values)
-            minimum = min(minimum, min(values))
-            maximum = max(maximum, max(values))
+    destination = Path(decoded_output).expanduser().resolve() if decoded_output is not None else None
+    temporary = destination.with_name(destination.name + ".tmp") if destination is not None else None
+    out = None
+    if temporary is not None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        out = temporary.open("wb")
+    try:
+        for row in range(rows):
+            packed_row = packed[row * packed_row_bytes:(row + 1) * packed_row_bytes]
+            scale_row = scales[row * scale_row_bytes:(row + 1) * scale_row_bytes]
+            for group_index, scale_code in enumerate(scale_row):
+                offset = group_index * 16
+                values = decode_mxfp4_group(packed_row[offset:offset + 16], scale_code)
+                encoded = struct.pack("<32f", *values)
+                decoded_hash.update(encoded)
+                if out is not None:
+                    out.write(encoded)
+                value_count += len(values)
+                minimum = min(minimum, min(values))
+                maximum = max(maximum, max(values))
+        expected_values = rows * logical_columns
+        if value_count != expected_values:
+            raise ValueError(f"decoded value count mismatch: {value_count} != {expected_values}")
+        if out is not None and temporary is not None and destination is not None:
+            out.flush()
+            os.fsync(out.fileno())
+            out.close()
+            out = None
+            if temporary.stat().st_size != value_count * 4:
+                raise ValueError("persisted decoded tensor byte count mismatch")
+            os.replace(temporary, destination)
+    finally:
+        if out is not None:
+            out.close()
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
-    expected_values = rows * logical_columns
-    if value_count != expected_values:
-        raise ValueError(f"decoded value count mismatch: {value_count} != {expected_values}")
     return {
         "rows_decoded": rows,
         "groups_decoded": rows * scale_row_bytes,
@@ -225,10 +254,10 @@ def decode_full_tensor_rows(packed: bytes, scales: bytes, packed_shape: list[int
         "packed_payload_sha256": packed_hash,
         "scale_payload_sha256": scale_hash,
         "decoded_tensor_sha256": decoded_hash.hexdigest(),
+        "decoded_tensor_file": str(destination) if destination is not None else None,
     }
 
-
-def run(output: Path, token: str | None = None) -> dict[str, Any]:
+def run(output: Path, token: str | None = None, decoded_output: Path | None = None) -> dict[str, Any]:
     api = HfApi(token=token)
     info = api.model_info(MODEL_ID, revision=REVISION, files_metadata=True)
     if info.sha != REVISION:
@@ -292,7 +321,7 @@ def run(output: Path, token: str | None = None) -> dict[str, Any]:
     )
     if packed_total != packed_file_size or scale_total != scale_file_size:
         raise ValueError("shard size changed during tensor read")
-    full_decode = decode_full_tensor_rows(packed_byte, scale_byte, packed_shape, scale_shape)
+    full_decode = decode_full_tensor_rows(packed_byte, scale_byte, packed_shape, scale_shape, decoded_output=decoded_output)
     first_group = decode_mxfp4_group(packed_byte[:16], scale_byte[0])
 
     report = {
@@ -339,8 +368,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("artifacts/kimi-real-tensor-probe.json"))
     parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
+    parser.add_argument("--decoded-output", type=Path, default=None, help="persist decoded little-endian FP32 tensor bytes")
     args = parser.parse_args()
-    report = run(args.output, args.token)
+    report = run(args.output, args.token, args.decoded_output)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 

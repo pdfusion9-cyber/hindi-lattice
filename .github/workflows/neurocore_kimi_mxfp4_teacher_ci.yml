@@ -28,6 +28,8 @@ on:
       - "models/neurocore_edge/kimi_live_checkpoint_probe.py"
       - "models/neurocore_edge/test_kimi_live_checkpoint_probe.py"
       - "models/neurocore_edge/teacher_base_distillation.py"
+      - "models/neurocore_edge/neurocore_shared_tensor_atlas.py"
+      - "models/neurocore_edge/test_neurocore_shared_tensor_atlas.py"
       - ".github/workflows/neurocore_kimi_mxfp4_teacher_ci.yml"
   workflow_dispatch:
 
@@ -82,12 +84,56 @@ jobs:
         env:
           HF_HUB_DISABLE_XET: "1"
           HF_HUB_ETAG_TIMEOUT: "60"
-        run: python kimi_live_checkpoint_probe.py --output ../../artifacts/kimi-real-tensor-probe.json
-      - name: Upload real checkpoint probe report
-        if: always()
+        run: python kimi_live_checkpoint_probe.py --output ../../artifacts/kimi-real-tensor-probe.json --decoded-output ../../artifacts/kimi-real-tensor-decoded.f32
+      - name: Register decoded tensor in Shared Tensor Atlas
+        working-directory: models/neurocore_edge
+        run: |
+          python neurocore_shared_tensor_atlas.py \
+            --report ../../artifacts/kimi-real-tensor-probe.json \
+            --decoded-tensor ../../artifacts/kimi-real-tensor-decoded.f32 \
+            --atlas-dir ../../artifacts/neurocore-shared-tensor-atlas \
+            > ../../artifacts/kimi-atlas-registration.json
+      - name: Verify decoded binary and Atlas provenance
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("artifacts/kimi-real-tensor-probe.json").read_text())
+          registered = json.loads(Path("artifacts/kimi-atlas-registration.json").read_text())
+          source_blob = Path("artifacts/kimi-real-tensor-decoded.f32")
+          expected = report["tensor_pair"]["full_tensor_decode"]
+          source_digest = hashlib.sha256(source_blob.read_bytes()).hexdigest()
+          assert source_blob.stat().st_size == expected["decoded_bytes"]
+          assert source_digest == expected["decoded_tensor_sha256"]
+          assert registered["status"] == "SOURCE_ATOM_REGISTERED_MAPPING_REQUIRES_DISTILLATION"
+          assert registered["decoded_sha256"] == source_digest
+          assert registered["raw_tensor_transfer_allowed"] is False
+          assert registered["neurocore_parameters_modified"] is False
+          atlas_blob = Path(registered["blob_path"])
+          assert atlas_blob.is_file()
+          assert atlas_blob.stat().st_size == source_blob.stat().st_size
+          assert hashlib.sha256(atlas_blob.read_bytes()).hexdigest() == source_digest
+          assert Path(registered["record_path"]).is_file()
+          assert Path(registered["database_path"]).is_file()
+          print(json.dumps({
+              "status": "DECODED_BLOB_AND_ATLAS_REGISTRATION_VERIFIED",
+              "decoded_bytes": source_blob.stat().st_size,
+              "decoded_sha256": source_digest,
+              "atlas_atom_id": registered["atom_id"],
+              "mapping_status": registered["mapping"]["status"],
+          }, indent=2))
+          PY
+      - name: Upload decoded tensor and populated Shared Tensor Atlas
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-real-tensor-probe
-          path: artifacts/kimi-real-tensor-probe.json
-          if-no-files-found: warn
-          retention-days: 14
+          name: neurocore-kimi-decoded-tensor-atlas
+          path: |
+            artifacts/kimi-real-tensor-probe.json
+            artifacts/kimi-real-tensor-decoded.f32
+            artifacts/kimi-atlas-registration.json
+            artifacts/neurocore-shared-tensor-atlas/
+          if-no-files-found: error
+          retention-days: 30

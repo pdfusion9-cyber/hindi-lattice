@@ -1,6 +1,11 @@
+import hashlib
+import struct
+import tempfile
 import unittest
+from pathlib import Path
 
-from kimi_live_checkpoint_probe import validate_config, select_routed_pair
+from kimi_live_checkpoint_probe import validate_config, select_routed_pair, decode_full_tensor_rows
+from kimi_mxfp4_decoder import decode_mxfp4_group
 
 
 def sample_config():
@@ -56,6 +61,28 @@ class LiveKimiProbeTests(unittest.TestCase):
         self.assertEqual(packed, "model.layers.1.experts.7.gate_proj.weight_packed")
         self.assertEqual(scale, "model.layers.1.experts.7.gate_proj.weight_scale")
         self.assertEqual(shard, "model-00001-of-00096.safetensors")
+
+    def test_decode_persists_fp32_tensor_and_checks_digest(self):
+        packed = bytes([0x10] * 32)
+        scales = bytes([127, 127])
+        expected_values = (
+            decode_mxfp4_group(packed[:16], 127)
+            + decode_mxfp4_group(packed[16:], 127)
+        )
+        expected_blob = struct.pack("<64f", *expected_values)
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "decoded.f32"
+            report = decode_full_tensor_rows(
+                packed, scales, [2, 16], [2, 1], decoded_output=output
+            )
+            self.assertEqual(output.read_bytes(), expected_blob)
+            self.assertEqual(output.stat().st_size, 256)
+            self.assertEqual(report["decoded_bytes"], 256)
+            self.assertEqual(
+                report["decoded_tensor_sha256"],
+                hashlib.sha256(expected_blob).hexdigest(),
+            )
+            self.assertEqual(report["decoded_tensor_file"], str(output.resolve()))
 
     def test_rejects_missing_scale_pair(self):
         with self.assertRaisesRegex(ValueError, "no non-shared routed-expert"):
