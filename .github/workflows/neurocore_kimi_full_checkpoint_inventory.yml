@@ -7,6 +7,8 @@ on:
     paths:
       - "models/neurocore_edge/kimi_checkpoint_inventory.py"
       - "models/neurocore_edge/test_kimi_checkpoint_inventory.py"
+      - "models/neurocore_edge/kimi_remote_tensor_payload_ingest.py"
+      - "models/neurocore_edge/test_kimi_remote_tensor_payload_ingest.py"
       - ".github/workflows/neurocore_kimi_full_checkpoint_inventory.yml"
   workflow_dispatch:
 
@@ -35,8 +37,8 @@ jobs:
       - name: Compile and validate inventory reader
         working-directory: models/neurocore_edge
         run: |
-          python -m py_compile open_model_weight_reader.py kimi_checkpoint_inventory.py test_kimi_checkpoint_inventory.py
-          python -m unittest -v test_kimi_checkpoint_inventory.py
+          python -m py_compile open_model_weight_reader.py kimi_checkpoint_inventory.py test_kimi_checkpoint_inventory.py kimi_remote_tensor_payload_ingest.py test_kimi_remote_tensor_payload_ingest.py
+          python -m unittest -v test_kimi_checkpoint_inventory.py test_kimi_remote_tensor_payload_ingest.py
       - name: Validate assigned pinned Kimi Safetensors headers
         env:
           HF_HUB_DISABLE_XET: "1"
@@ -88,3 +90,23 @@ jobs:
           path: artifacts/kimi-inventory-merged/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Fetch exactly one bounded Kimi tensor payload chunk
+        env:
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+        run: |
+          python models/neurocore_edge/kimi_remote_tensor_payload_ingest.py \\
+            --tensor-manifest artifacts/kimi-inventory-merged/kimi-all-tensors.jsonl \\
+            --shard-manifest artifacts/kimi-inventory-merged/kimi-all-shards.json \\
+            --state-db artifacts/kimi-payload-probe/state.sqlite3 \\
+            --output-dir artifacts/kimi-payload-probe \\
+            --chunk-mib 1 \\
+            --max-new-chunks 1
+      - name: Upload bounded payload probe and resume state
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-bounded-payload-probe
+          path: artifacts/kimi-payload-probe/
+          if-no-files-found: error
+          retention-days: 14
