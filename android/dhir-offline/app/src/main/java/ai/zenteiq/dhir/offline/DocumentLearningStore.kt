@@ -99,11 +99,11 @@ class DocumentLearningStore(private val root: File) {
                 if (length >= 80L) readable++
                 chars += length
                 val manifestText = runCatching { manifestFile.readText(Charsets.UTF_8) }.getOrDefault("")
-                val rightsConfirmed = Regex("""(?m)^\\s*"training_rights_confirmed"\\s*:\\s*true\\s*,?\\s*$""")
+                val rightsConfirmed = Regex("""(?m)^\s*"training_rights_confirmed"\s*:\s*true\s*,?\s*$""")
                     .containsMatchIn(manifestText)
-                val privacyReviewed = Regex("""(?m)^\\s*"personal_data_reviewed"\\s*:\\s*true\\s*,?\\s*$""")
+                val privacyReviewed = Regex("""(?m)^\s*"personal_data_reviewed"\s*:\s*true\s*,?\s*$""")
                     .containsMatchIn(manifestText)
-                val licenseId = Regex("""(?m)^\\s*"license_id"\\s*:\\s*"([^"]*)"\\s*,?\\s*$""")
+                val licenseId = Regex("""(?m)^\s*"license_id"\s*:\s*"([^"]*)"\s*,?\s*$""")
                     .find(manifestText)?.groupValues?.getOrNull(1).orEmpty()
                 if (length >= 80L && rightsConfirmed && privacyReviewed &&
                     licenseId.isNotBlank() && licenseId != "unreviewed" && licenseId != "unknown"
