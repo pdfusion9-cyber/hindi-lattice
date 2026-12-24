@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
+import android.media.projection.MediaProjectionManager
 import android.speech.RecognizerIntent
 import android.view.WindowManager
 import android.view.Gravity
@@ -890,9 +891,10 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
-                        type = "text/*"
+                        type = if (which == 1) "text/*" else "*/*"
+                        if (which == 2) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "text/markdown", "application/json", "text/csv", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
                     }
-                    startActivityForResult(intent, REQUEST_DOCUMENT)
+                    startActivityForResult(intent, if (which == 1) REQUEST_DOCUMENT else REQUEST_DATASET)
                 }
             }.show()
     }
@@ -942,7 +944,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-            REQUEST_SCREEN_RECORD -> setStatus("Screen capture permission मिली; video recording service अभी verify नहीं है।", null)
+            REQUEST_SCREEN_RECORD -> {
+                val serviceIntent = Intent(this, DhirScreenRecordingService::class.java).apply {
+                    putExtra(DhirScreenRecordingService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(DhirScreenRecordingService.EXTRA_RESULT_DATA, data)
+                }
+                androidx.core.content.ContextCompat.startForegroundService(this, serviceIntent)
+                setStatus("Screen recording service start requested.", null)
+            }
         }
     }
 
