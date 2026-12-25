@@ -2,14 +2,16 @@ name: NeuroCore Kimi MXFP4 global lossless benchmark
 
 on:
   workflow_dispatch:
-    inputs:
-      experts:
-        description: "Expert IDs to benchmark (space-separated in command, default 0-19)"
-        required: false
-        default: "0-19"
   push:
     branches:
+      - main
       - feat/neurocore-canonical-basis-factorization-20261225
+    paths:
+      - "models/neurocore_edge/kimi_mxfp4_global_lossless_benchmark.py"
+      - "models/neurocore_edge/kimi_live_checkpoint_probe.py"
+      - "models/neurocore_edge/test_kimi_mxfp4_global_lossless_benchmark.py"
+      - ".github/workflows/neurocore_kimi_mxfp4_global_lossless_benchmark.yml"
+  pull_request:
     paths:
       - "models/neurocore_edge/kimi_mxfp4_global_lossless_benchmark.py"
       - "models/neurocore_edge/kimi_live_checkpoint_probe.py"
