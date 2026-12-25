@@ -92,6 +92,7 @@ def evaluate_vector_codec(
     *,
     coefficient_precision: str = "fp16",
     dictionary_payload: bytes | None = None,
+    atom_id_sequence_lengths: Sequence[tuple[str, int]] | None = None,
 ) -> dict:
     """Measure a fully accounted shared-dictionary vector stream on holdout tiles.
 
@@ -203,16 +204,43 @@ def evaluate_vector_codec(
     maximum_error = float(np.max(np.abs(error)))
 
     id_raw = ids.tobytes()
+    id_section = id_raw
+    id_archive_report = None
+    if atom_id_sequence_lengths is not None:
+        from benchmark_hierarchical_atom_ids import encode_atom_id_archive
+
+        sequence_lengths = list(atom_id_sequence_lengths)
+        if sum(int(count) for _, count in sequence_lengths) != tile_count:
+            raise ValueError("atom-ID sequence lengths must sum to the holdout tile count")
+        id_sequences = {}
+        cursor = 0
+        for name, count in sequence_lengths:
+            if not isinstance(name, str) or not name or name in id_sequences:
+                raise ValueError("atom-ID sequence names must be unique non-empty strings")
+            if type(count) is not int or count < 1:
+                raise ValueError("atom-ID sequence tile counts must be positive integers")
+            end = cursor + count
+            id_sequences[name] = tuple(int(value) for value in ids[cursor:end].reshape(-1))
+            cursor = end
+        id_archive_report = encode_atom_id_archive(id_sequences, len(atoms))
+        id_section = id_archive_report["serialized_selected_section"]
+
     residual_scale_raw = b"".join(all_scales)
     residual_count_raw = np.concatenate(all_counts).tobytes()
     residual_position_raw = b"".join(all_positions)
     residual_value_raw = b"".join(all_values)
     payload = (
+        dictionary_section + id_section + coefficient_scale_raw + coefficient_code_raw
+        + residual_scale_raw + residual_count_raw
+        + residual_position_raw + residual_value_raw
+    )
+    direct_payload = (
         dictionary_section + id_raw + coefficient_scale_raw + coefficient_code_raw
         + residual_scale_raw + residual_count_raw
         + residual_position_raw + residual_value_raw
     )
     compressed_size = len(zlib.compress(payload, 9))
+    direct_compressed_size = len(zlib.compress(direct_payload, 9))
     value_count = int(test.size)
     return {
         "atom_dim": dim,
@@ -227,6 +255,21 @@ def evaluate_vector_codec(
         "max_abs_error": maximum_error,
         "dictionary_section_bytes": len(dictionary_section),
         "atom_id_bytes": len(id_raw),
+        "atom_id_archive_section_bytes": len(id_section),
+        "atom_id_archive": None if id_archive_report is None else {
+            "codec_selected": id_archive_report["codec_selected"],
+            "hierarchical_selected": id_archive_report["hierarchical_selected"],
+            "baseline_serialized_bytes": id_archive_report["baseline"]["serialized_section_bytes"],
+            "selected_serialized_bytes": id_archive_report["hierarchical_candidate"]["serialized_section_bytes"],
+            "serialized_savings_bytes": id_archive_report["savings"]["serialized_bytes"],
+            "baseline_zlib_bytes": id_archive_report["baseline"]["zlib_section_bytes"],
+            "selected_zlib_bytes": id_archive_report["hierarchical_candidate"]["zlib_section_bytes"],
+            "levels": id_archive_report["hierarchical_candidate"]["levels"],
+            "pattern_group_widths": id_archive_report["hierarchical_candidate"]["group_widths"],
+        },
+        "direct_id_uncompressed_stream_bytes": len(direct_payload),
+        "direct_id_zlib_archive_bytes": direct_compressed_size,
+        "zlib_savings_vs_direct_atom_ids_bytes": direct_compressed_size - compressed_size,
         "coefficient_scale_bytes": len(coefficient_scale_raw),
         "coefficient_value_bytes": len(coefficient_code_raw),
         "residual_scale_bytes": len(residual_scale_raw),
