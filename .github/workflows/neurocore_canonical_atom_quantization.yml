@@ -28,9 +28,12 @@ jobs:
       - name: Run bit-packed quantizer tests
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_canonical_atom_quantization.py
-      - name: Compile NeuroCore quantization and NCBAF3 archive modules
+      - name: Compile NeuroCore quantization, hierarchical pattern and archive modules
         working-directory: models/neurocore_edge
-        run: python -m py_compile canonical_atom_quantization.py test_canonical_atom_quantization.py canonical_atom_lazy_runtime.py test_canonical_atom_lazy_runtime.py benchmark_kimi_lazy_atom_archive.py
+        run: python -m py_compile canonical_atom_quantization.py test_canonical_atom_quantization.py hierarchical_block_patterns.py test_hierarchical_block_patterns.py canonical_atom_lazy_runtime.py test_canonical_atom_lazy_runtime.py benchmark_kimi_lazy_atom_archive.py
+      - name: Run hierarchical block pattern codec tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_hierarchical_block_patterns.py
       - name: Run NCBAF3 archive integration tests
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_canonical_atom_lazy_runtime.py
