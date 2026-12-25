@@ -59,7 +59,7 @@ def build_tuning_holdout_indices(
 def select_full_validation_finalists(
     tuning_results: list[dict[str, Any]],
     *,
-    thresholds: tuple[float, ...] = (0.01, 0.05, 0.10, 0.20, 0.40),
+    thresholds: tuple[float, ...] = (0.01, 0.05, 0.10, 0.20, 0.30, 0.40, 0.60),
 ) -> list[tuple[int, str, int, str, int]]:
     """Pick size/quality Pareto probes from tuning only; callers validate them on full holdout."""
     if not tuning_results:
@@ -134,9 +134,25 @@ def aggregate_samples(
     output_path: Path,
     max_training_tiles: int = 100_000,
     atom_counts: tuple[int, ...] = (128, 256),
+    dictionary_precisions: tuple[str, ...] = ("int4",),
+    term_counts: tuple[int, ...] = (1, 2, 4, 8),
+    coefficient_precisions: tuple[str, ...] = ("int8", "fp16"),
+    residual_keeps: tuple[int, ...] = (0, 4, 8, 16, 24, 32),
     iterations: int = 6,
     seed: int = 20261225,
 ) -> dict[str, Any]:
+    if not atom_counts or len(set(atom_counts)) != len(atom_counts) or any(type(x) is not int or x < 1 or x > 256 for x in atom_counts):
+        raise SampleAggregateError("atom_counts must be unique integers in 1..256")
+    allowed_precisions = {"fp16", "int8", "int6", "int4"}
+    if not dictionary_precisions or len(set(dictionary_precisions)) != len(dictionary_precisions) or not set(dictionary_precisions) <= allowed_precisions:
+        raise SampleAggregateError("dictionary_precisions contains an unsupported or duplicate precision")
+    if not coefficient_precisions or len(set(coefficient_precisions)) != len(coefficient_precisions) or not set(coefficient_precisions) <= {"fp16", "int8"}:
+        raise SampleAggregateError("coefficient_precisions must be unique fp16/int8 values")
+    if not term_counts or len(set(term_counts)) != len(term_counts) or any(type(x) is not int or x < 1 or x > 64 for x in term_counts):
+        raise SampleAggregateError("term_counts must be unique integers in 1..64")
+    if not residual_keeps or len(set(residual_keeps)) != len(residual_keeps) or any(type(x) is not int or x < 0 or x > ATOM_DIM for x in residual_keeps):
+        raise SampleAggregateError(f"residual_keeps must be unique integers in 0..{ATOM_DIM}")
+
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     if plan.get("schema") != "neurocore.kimi.full_weight_sampling_plan.v1":
         raise SampleAggregateError("unsupported sampling plan")
@@ -273,7 +289,7 @@ def aggregate_samples(
             train, atom_count=atom_count, iterations=iterations, seed=seed + atom_count
         ).astype(np.float32)
 
-        for precision in ("fp16", "int8", "int6", "int4"):
+        for precision in dictionary_precisions:
             dict_raw, decoded_atoms, remap, meta = encode_dictionary(centers, precision)
             decoded_bank = np.asarray(decode_dictionary(
                 dict_raw, len(decoded_atoms), ATOM_DIM, {
@@ -292,9 +308,9 @@ def aggregate_samples(
                 "dictionary_bits_per_weight_equivalent": len(dict_raw) * 8 / (len(decoded_bank) * ATOM_DIM),
             })
 
-            for terms in (1, 2, 4):
-                for coefficient_precision in ("fp16", "int8"):
-                    for residual_keep in (4, 16):
+            for terms in term_counts:
+                for coefficient_precision in coefficient_precisions:
+                    for residual_keep in residual_keeps:
                         measured = evaluate_vector_codec(
                             tune_holdout, decoded_bank, terms=terms,
                             residual_keep=residual_keep,
@@ -374,6 +390,13 @@ def aggregate_samples(
         "worker_artifacts": manifests,
         "dictionary_storage": dictionary_results,
         "tuning_codec_results": tuning_codec_results,
+        "codec_sweep": {
+            "atom_counts": list(atom_counts),
+            "dictionary_precisions": list(dictionary_precisions),
+            "term_counts": list(term_counts),
+            "coefficient_precisions": list(coefficient_precisions),
+            "residual_keeps": list(residual_keeps),
+        },
         "tuning_candidate_count": len(tuning_codec_results),
         "full_holdout_validation_count": len(codec_results),
         "finalist_selection": "min-size, min-RMSE, and minimum-size candidates below 1%, 5%, 10%, 20%, and 40% tuning RMSE thresholds",
@@ -406,6 +429,10 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--max-training-tiles", type=int, default=100_000)
     parser.add_argument("--atom-counts", type=lambda value: tuple(int(x) for x in value.split(",")), default=(128, 256))
+    parser.add_argument("--dictionary-precisions", type=lambda value: tuple(value.split(",")), default=("int4",))
+    parser.add_argument("--term-counts", type=lambda value: tuple(int(x) for x in value.split(",")), default=(1, 2, 4, 8))
+    parser.add_argument("--coefficient-precisions", type=lambda value: tuple(value.split(",")), default=("int8", "fp16"))
+    parser.add_argument("--residual-keeps", type=lambda value: tuple(int(x) for x in value.split(",")), default=(0, 4, 8, 16, 24, 32))
     parser.add_argument("--iterations", type=int, default=6)
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
@@ -413,7 +440,9 @@ def main() -> int:
     report = aggregate_samples(
         args.plan, shard_paths, output_path=args.output,
         max_training_tiles=args.max_training_tiles,
-        atom_counts=args.atom_counts, iterations=args.iterations, seed=args.seed,
+        atom_counts=args.atom_counts, dictionary_precisions=args.dictionary_precisions,
+        term_counts=args.term_counts, coefficient_precisions=args.coefficient_precisions,
+        residual_keeps=args.residual_keeps, iterations=args.iterations, seed=args.seed,
     )
     print(json.dumps({
         "status": report["status"],
