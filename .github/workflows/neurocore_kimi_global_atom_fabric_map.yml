@@ -1,0 +1,63 @@
+name: NeuroCore Kimi Global Atom Fabric Map
+
+on:
+  push:
+    branches:
+      - main
+      - feat/neurocore-canonical-basis-factorization-20261225
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install metadata-map dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Compile map and tests
+        run: |
+          python -m py_compile models/neurocore_edge/kimi_global_atom_fabric.py models/neurocore_edge/test_kimi_global_atom_fabric.py models/neurocore_edge/kimi_live_checkpoint_probe.py
+      - name: Run map and bounded-buffer tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_kimi_global_atom_fabric.py
+
+  full-map:
+    needs: unit-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install map dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Build pinned complete Kimi tensor map
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_HOME: \${{ github.workspace }}/.hf-cache
+        run: python kimi_global_atom_fabric.py --output ../../artifacts/kimi-full-global-atom-map.json
+      - name: Upload full tensor map
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-global-atom-map
+          path: artifacts/kimi-full-global-atom-map.json
+          if-no-files-found: error
+          retention-days: 30
