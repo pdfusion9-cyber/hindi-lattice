@@ -60,20 +60,20 @@ jobs:
         run: >-
           python models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py
           --artifact artifacts/source-atlas
-          --output artifacts/kimi-ncaf3-sparse-dense-adaptive-benchmark.json
-          --archive-dir artifacts/kimi-ncaf3-sparse-dense-adaptive
+          --output artifacts/kimi-ncaf3-adaptive-threshold-sweep-benchmark.json
+          --archive-dir artifacts/kimi-ncaf3-adaptive-threshold-sweep
           --samples-per-expert 1500
           --atom-counts 256,512,1024
           --terms 1,2,3
           --residual-keeps 8,16,24,32
           --residual-modes sparse_int8,dense_int4,adaptive_int4
-          --adaptive-target-rmse 0.06
+          --adaptive-target-rmses 0.06,0.08,0.10,0.12,0.15
       - name: Upload reproducible benchmark report and archives
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-ncaf3-sparse-dense-adaptive-int4-comparison
+          name: neurocore-kimi-ncaf3-adaptive-int4-threshold-sweep
           path: |
-            artifacts/kimi-ncaf3-sparse-dense-adaptive-benchmark.json
-            artifacts/kimi-ncaf3-sparse-dense-adaptive/*.ncaf3
+            artifacts/kimi-ncaf3-adaptive-threshold-sweep-benchmark.json
+            artifacts/kimi-ncaf3-adaptive-threshold-sweep/*.ncaf3
           if-no-files-found: error
           retention-days: 14
