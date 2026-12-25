@@ -1,0 +1,26 @@
+name: NeuroCore canonical basis atom factorization tests
+on:
+  push:
+    branches:
+      - feat/neurocore-canonical-basis-factorization-20261225
+    paths:
+      - models/neurocore_edge/canonical_basis_factorization.py
+      - models/neurocore_edge/test_canonical_basis_factorization.py
+      - models/neurocore_edge/CANONICAL_BASIS_ATOM_FACTORIZATION.md
+      - .github/workflows/neurocore_canonical_basis_factorization.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cpu-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m py_compile models/neurocore_edge/canonical_basis_factorization.py models/neurocore_edge/test_canonical_basis_factorization.py
+      - run: cd models/neurocore_edge && python -m unittest -v test_canonical_basis_factorization.py
