@@ -1,20 +1,58 @@
-"""Tests for multi-term tuning and full-holdout validation selection."""
+"""Regression tests for deterministic multi-term holdout tuning and finalists."""
 from __future__ import annotations
 
 import unittest
-from unittest.mock import patch
 
-import numpy as np
-
-from aggregate_kimi_weight_samples import aggregate_worker_archives
+from aggregate_kimi_weight_samples import (
+    SampleAggregateError,
+    build_tuning_holdout_indices,
+    select_full_validation_finalists,
+)
 
 
 class MultiTermHoldoutSweepTests(unittest.TestCase):
-    def test_aggregate_reports_tuning_and_full_validation_splits(self):
-        # The full integration fixture is created by the existing sample archive
-        # helpers in this module's parent CI tests; this test guards the report
-        # schema and threshold-finalist policy through a tiny mocked codec fit.
-        self.assertTrue(callable(aggregate_worker_archives))
+    def test_tuning_subset_preserves_sequence_boundaries(self):
+        indices, lengths = build_tuning_holdout_indices([
+            ("L0-E0-w1", 10),
+            ("L1-E3-w2", 3),
+            ("L2-E8-w3", 1),
+        ], max_tiles_per_sequence=4)
+        self.assertEqual(indices.tolist(), [0, 3, 6, 9, 10, 11, 12, 13])
+        self.assertEqual(lengths, [
+            ("L0-E0-w1", 4),
+            ("L1-E3-w2", 3),
+            ("L2-E8-w3", 1),
+        ])
+
+    def test_tuning_subset_rejects_duplicate_names_and_invalid_lengths(self):
+        with self.assertRaises(SampleAggregateError):
+            build_tuning_holdout_indices([("same", 2), ("same", 3)])
+        with self.assertRaises(SampleAggregateError):
+            build_tuning_holdout_indices([("empty", 0)])
+
+    def test_finalists_include_smallest_and_best_quality_and_threshold_fronts(self):
+        base = {
+            "base_atom_count": 128,
+            "dictionary_precision": "int8",
+            "terms_per_tile": 2,
+            "coefficient_precision": "fp16",
+            "residual_keep": 4,
+        }
+        results = [
+            {**base, "zlib_archive_bytes": 100, "relative_rmse": 0.30},
+            {**base, "terms_per_tile": 4, "zlib_archive_bytes": 150, "relative_rmse": 0.02},
+            {**base, "dictionary_precision": "int4", "zlib_archive_bytes": 120, "relative_rmse": 0.08},
+            {**base, "coefficient_precision": "int8", "zlib_archive_bytes": 110, "relative_rmse": 0.50},
+        ]
+        finalists = select_full_validation_finalists(results)
+        self.assertEqual(finalists[0], (128, "int8", 2, "fp16", 4))
+        self.assertIn((128, "int8", 4, "fp16", 4), finalists)
+        self.assertIn((128, "int4", 2, "fp16", 4), finalists)
+        self.assertIn((128, "int8", 2, "int8", 4), finalists)
+        self.assertLessEqual(len(finalists), 7)
+
+    def test_empty_tuning_results_return_no_finalists(self):
+        self.assertEqual(select_full_validation_finalists([]), [])
 
 
 if __name__ == "__main__":
