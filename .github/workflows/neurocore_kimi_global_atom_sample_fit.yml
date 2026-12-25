@@ -171,3 +171,20 @@ jobs:
           path: artifacts/kimi-global-canonical-atom-sample-report.json
           if-no-files-found: error
           retention-days: 30
+
+  hierarchical-pattern-codec-tests:
+    needs: sample-and-fit-tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile pattern codec and tests
+        run: |
+          python -m py_compile models/neurocore_edge/hierarchical_block_patterns.py models/neurocore_edge/test_hierarchical_block_patterns.py
+      - name: Run hierarchical pattern round-trip and savings tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_hierarchical_block_patterns.py
