@@ -29,6 +29,15 @@ from canonical_basis_factorization import (
     _unpack_f16,
     _numel,
 )
+from canonical_atom_quantization import (
+    QuantizationError,
+    bits_for,
+    decode_coefficients,
+    decode_dictionary,
+    encode_coefficients,
+    encode_dictionary,
+    packed_size,
+)
 
 MAGIC = b"NCBAF3\0\0"
 VERSION = 3
@@ -39,8 +48,26 @@ class LazyAtomArchiveError(ValueError):
     """Invalid chunked canonical atom archive."""
 
 
-def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int,
-                  atom_dim: int) -> bytes:
+def _coefficient_section_lengths(precision: str, count: int, terms: int) -> tuple[int, int]:
+    """Return stored scale/code bytes for a coefficient vector."""
+    if type(terms) is not int or terms < 1 or count % terms:
+        raise LazyAtomArchiveError("coefficient count must be divisible by terms")
+    if precision == "fp16":
+        return 0, count * 2
+    bits = bits_for(precision)
+    if bits is None:
+        raise LazyAtomArchiveError("unsupported coefficient precision")
+    return terms * 2, packed_size(count, bits)
+
+
+def _tensor_chunk(
+    tensor: TensorCodes,
+    id_width: int,
+    pos_width: int,
+    atom_dim: int,
+    atom_id_remap: tuple[int, ...],
+    coefficient_precision: str,
+) -> tuple[bytes, int, int]:
     if len(tensor.atom_ids) != len(tensor.coefficients):
         raise LazyAtomArchiveError("atom ID/coefficient inventory mismatch")
     if len(tensor.residual_scales) < 1:
@@ -95,19 +122,40 @@ def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int,
     else:
         raise LazyAtomArchiveError("unsupported residual mode")
     try:
-        return b"".join((
-            b"".join(int(value).to_bytes(id_width, "little") for value in tensor.atom_ids),
-            _pack_f16(tensor.coefficients),
+        if any(type(value) is not int or not 0 <= value < len(atom_id_remap)
+               for value in tensor.atom_ids):
+            raise LazyAtomArchiveError("tensor references an atom outside the original dictionary")
+        mapped_ids = tuple(atom_id_remap[value] for value in tensor.atom_ids)
+        coefficient_scales, coefficient_codes, _ = encode_coefficients(
+            tensor.coefficients, tensor.terms, coefficient_precision
+        )
+        scale_bytes, code_bytes = _coefficient_section_lengths(
+            coefficient_precision, len(tensor.coefficients), tensor.terms
+        )
+        if len(coefficient_scales) != scale_bytes or len(coefficient_codes) != code_bytes:
+            raise LazyAtomArchiveError("encoded coefficient sections have inconsistent byte lengths")
+        raw = b"".join((
+            b"".join(int(value).to_bytes(id_width, "little") for value in mapped_ids),
+            coefficient_scales,
+            coefficient_codes,
             _pack_f16(tensor.residual_scales),
             *residual_sections,
         ))
+        return raw, scale_bytes, code_bytes
+    except QuantizationError as exc:
+        raise LazyAtomArchiveError("coefficient quantization failed") from exc
     except (OverflowError, struct.error) as exc:
         raise LazyAtomArchiveError("tensor code cannot be serialized") from exc
 
 def write_lazy_archive(
-    model: ModelAtomPack, path: str | Path, compression_level: int = 6
+    model: ModelAtomPack,
+    path: str | Path,
+    compression_level: int = 6,
+    dictionary_precision: str = "fp16",
+    coefficient_precision: str = "fp16",
 ) -> dict[str, Any]:
-    """Write a single global dictionary plus independently compressed tensors."""
+    # NCBAF3 stores optional packed INT4/INT6/INT8 dictionary and coefficient
+    # data. Missing precision fields on older archives continue to mean FP16.
     if not isinstance(model, ModelAtomPack):
         raise TypeError("model must be a ModelAtomPack")
     if not 0 <= compression_level <= 9:
@@ -117,9 +165,15 @@ def write_lazy_archive(
     if any(len(atom) != model.atom_dim for atom in model.atoms):
         raise LazyAtomArchiveError("global atom dimensions are inconsistent")
 
-    atom_raw = _pack_f16(value for atom in model.atoms for value in atom)
+    try:
+        atom_raw, stored_atoms, atom_id_remap, dictionary_meta = encode_dictionary(
+            model.atoms, dictionary_precision
+        )
+        bits_for(coefficient_precision)
+    except QuantizationError as exc:
+        raise LazyAtomArchiveError("dictionary/coefficient quantization failed") from exc
     atom_z = zlib.compress(atom_raw, compression_level)
-    atom_id_width = _id_width(len(model.atoms))
+    atom_id_width = _id_width(len(stored_atoms))
     pos_width = _position_width(model.atom_dim)
 
     chunks: list[tuple[str, bytes, bytes, dict[str, Any]]] = []
@@ -130,7 +184,10 @@ def write_lazy_archive(
         seen_names.add(name)
         tensor = model.tensors[name]
         _numel(tensor.shape)
-        raw = _tensor_chunk(tensor, atom_id_width, pos_width, model.atom_dim)
+        raw, coefficient_scale_bytes, coefficient_code_bytes = _tensor_chunk(
+            tensor, atom_id_width, pos_width, model.atom_dim,
+            atom_id_remap, coefficient_precision,
+        )
         compressed = zlib.compress(raw, compression_level)
         tile_count = (_numel(tensor.shape) + model.atom_dim - 1) // model.atom_dim
         if len(tensor.atom_ids) != tile_count * tensor.terms:
@@ -157,6 +214,8 @@ def write_lazy_archive(
             "residual_mode": tensor.residual_mode,
             "dense_residual_bytes": len(tensor.dense_residual_values),
             "id_count": len(tensor.atom_ids),
+            "coefficient_scale_bytes": coefficient_scale_bytes,
+            "coefficient_code_bytes": coefficient_code_bytes,
             "scale_count": len(tensor.residual_scales),
             "residual_total": len(tensor.residual_positions),
             "raw_bytes": len(raw),
@@ -169,9 +228,15 @@ def write_lazy_archive(
         "format": "neurocore-model-global-canonical-atoms-lazy",
         "version": VERSION,
         "atom_dim": model.atom_dim,
-        "atom_count": len(model.atoms),
+        "atom_count": len(stored_atoms),
         "atom_id_width": atom_id_width,
         "position_width": pos_width,
+        "dictionary_precision": dictionary_precision,
+        "dictionary_scale_bytes": dictionary_meta["dictionary_scale_bytes"],
+        "dictionary_code_bytes": dictionary_meta["dictionary_code_bytes"],
+        "dictionary_original_atom_count": len(model.atoms),
+        "dictionary_deduplicated_atoms": dictionary_meta["dictionary_deduplicated_atoms"],
+        "coefficient_precision": coefficient_precision,
         "dictionary_offset": 0,
         "dictionary_raw_bytes": len(atom_raw),
         "dictionary_compressed_bytes": len(atom_z),
@@ -221,8 +286,18 @@ def write_lazy_archive(
         "path": str(destination),
         "archive_bytes": destination.stat().st_size,
         "dictionary_bytes": len(atom_z),
+        "dictionary_raw_bytes": len(atom_raw),
+        "dictionary_precision": dictionary_precision,
+        "dictionary_scale_bytes": dictionary_meta["dictionary_scale_bytes"],
+        "dictionary_code_bytes": dictionary_meta["dictionary_code_bytes"],
+        "dictionary_original_atoms": len(model.atoms),
+        "dictionary_stored_atoms": len(stored_atoms),
+        "dictionary_deduplicated_atoms": dictionary_meta["dictionary_deduplicated_atoms"],
+        "coefficient_precision": coefficient_precision,
+        "coefficient_scale_bytes": sum(record["coefficient_scale_bytes"] for _, _, _, record in chunks),
+        "coefficient_code_bytes": sum(record["coefficient_code_bytes"] for _, _, _, record in chunks),
         "tensor_count": len(chunks),
-        "global_unique_atoms": len(model.atoms),
+        "global_unique_atoms": len(stored_atoms),
         "source_code_payload_bytes": sum(len(raw) for _, raw, _, _ in chunks),
         "exact_archive_roundtrip": True,
         "format": "NCBAF3",
@@ -313,13 +388,22 @@ class LazyModelAtomArchive:
                 dictionary_offset = int(header["dictionary_offset"])
                 dictionary_raw_bytes = int(header["dictionary_raw_bytes"])
                 dictionary_compressed_bytes = int(header["dictionary_compressed_bytes"])
+                dictionary_precision = header.get("dictionary_precision", "fp16")
+                dictionary_scale_bytes = int(header.get("dictionary_scale_bytes", 0))
+                dictionary_code_bytes = int(header.get("dictionary_code_bytes", dictionary_raw_bytes))
+                coefficient_precision = header.get("coefficient_precision", "fp16")
                 records = header["tensors"]
             except (KeyError, TypeError, ValueError) as exc:
                 raise LazyAtomArchiveError("invalid NCBAF3 dictionary metadata") from exc
+            try:
+                bits_for(dictionary_precision)
+                bits_for(coefficient_precision)
+            except QuantizationError as exc:
+                raise LazyAtomArchiveError("unsupported NCBAF3 quantization precision") from exc
             if (atom_dim < 1 or atom_count < 1 or id_width != _id_width(atom_count)
                     or pos_width != _position_width(atom_dim)
                     or dictionary_offset != 12 + header_length
-                    or dictionary_raw_bytes != atom_dim * atom_count * 2
+                    or dictionary_raw_bytes != dictionary_scale_bytes + dictionary_code_bytes
                     or dictionary_compressed_bytes < 1
                     or not isinstance(records, list) or not records):
                 raise LazyAtomArchiveError("invalid NCBAF3 dimensions or dictionary range")
@@ -337,11 +421,22 @@ class LazyModelAtomArchive:
             if (len(dictionary_raw) != dictionary_raw_bytes
                     or _sha(dictionary_raw) != header.get("dictionary_sha256")):
                 raise LazyAtomArchiveError("NCBAF3 dictionary size or digest mismatch")
-            values = _unpack_f16(dictionary_raw)
-            atoms = tuple(tuple(values[i * atom_dim:(i + 1) * atom_dim])
-                          for i in range(atom_count))
-            if len({_pack_f16(atom) for atom in atoms}) != atom_count:
-                raise LazyAtomArchiveError("NCBAF3 dictionary has duplicate canonical atoms")
+            try:
+                atoms = decode_dictionary(
+                    dictionary_raw,
+                    atom_count,
+                    atom_dim,
+                    {
+                        "dictionary_precision": dictionary_precision,
+                        "dictionary_scale_bytes": dictionary_scale_bytes,
+                        "dictionary_code_bytes": dictionary_code_bytes,
+                    },
+                )
+            except QuantizationError as exc:
+                raise LazyAtomArchiveError("invalid quantized NCBAF3 dictionary") from exc
+            if (dictionary_precision == "fp16"
+                    and len({_pack_f16(atom) for atom in atoms}) != atom_count):
+                raise LazyAtomArchiveError("NCBAF3 FP16 dictionary has duplicate canonical atoms")
 
         seen: set[str] = set()
         spans: list[tuple[int, int]] = []
@@ -351,6 +446,8 @@ class LazyModelAtomArchive:
                 shape = tuple(record["shape"])
                 terms = int(record["terms"])
                 id_count = int(record["id_count"])
+                coefficient_scale_bytes = int(record.get("coefficient_scale_bytes", 0))
+                coefficient_code_bytes = int(record.get("coefficient_code_bytes", id_count * 2))
                 scale_count = int(record["scale_count"])
                 residual_total = int(record["residual_total"])
                 residual_mode = record.get("residual_mode", "sparse_int8")
@@ -367,7 +464,19 @@ class LazyModelAtomArchive:
             seen.add(name)
             count = _numel(shape)
             tile_count = (count + atom_dim - 1) // atom_dim
-            common_raw_bytes = id_count * id_width + id_count * 2 + scale_count * 2
+            try:
+                expected_coeff_scale_bytes, expected_coeff_code_bytes = _coefficient_section_lengths(
+                    coefficient_precision, id_count, terms
+                )
+            except (LazyAtomArchiveError, QuantizationError) as exc:
+                raise LazyAtomArchiveError(f"{name}: invalid coefficient quantization metadata") from exc
+            if (coefficient_scale_bytes != expected_coeff_scale_bytes
+                    or coefficient_code_bytes != expected_coeff_code_bytes):
+                raise LazyAtomArchiveError(f"{name}: coefficient section byte counts mismatch")
+            common_raw_bytes = (
+                id_count * id_width + coefficient_scale_bytes
+                + coefficient_code_bytes + scale_count * 2
+            )
             if residual_mode == "sparse_int8":
                 expected_raw_bytes = (
                     common_raw_bytes + scale_count
@@ -464,7 +573,23 @@ class LazyModelAtomArchive:
             return _unpack_f16(section)
 
         ids = read_ids(id_count, id_width)
-        coefficients = read_f16(id_count)
+        coefficient_scale_bytes = int(record.get("coefficient_scale_bytes", 0))
+        coefficient_code_bytes = int(record.get("coefficient_code_bytes", id_count * 2))
+        coefficient_scale_raw = raw[position:position + coefficient_scale_bytes]
+        if len(coefficient_scale_raw) != coefficient_scale_bytes:
+            raise LazyAtomArchiveError(f"{name}: truncated coefficient scale section")
+        position += coefficient_scale_bytes
+        coefficient_code_raw = raw[position:position + coefficient_code_bytes]
+        if len(coefficient_code_raw) != coefficient_code_bytes:
+            raise LazyAtomArchiveError(f"{name}: truncated coefficient code section")
+        position += coefficient_code_bytes
+        try:
+            coefficients = decode_coefficients(
+                coefficient_scale_raw, coefficient_code_raw, id_count,
+                int(record["terms"]), self.header.get("coefficient_precision", "fp16"),
+            )
+        except QuantizationError as exc:
+            raise LazyAtomArchiveError(f"{name}: invalid quantized coefficients") from exc
         scales = read_f16(scale_count)
         residual_mode = record.get("residual_mode", "sparse_int8")
         dense_residual_bytes = int(record.get("dense_residual_bytes", 0))
