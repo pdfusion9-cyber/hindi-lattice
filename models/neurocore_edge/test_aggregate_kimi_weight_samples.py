@@ -76,6 +76,11 @@ class CodecSweepArgumentTests(unittest.TestCase):
         with self.assertRaisesRegex(SampleAggregateError, "term_counts"):
             aggregate_samples(Path("missing-plan.json"), [], output_path=Path("out.json"), term_counts=(65,))
 
+    def test_rejects_unsupported_dense_residual_bits(self):
+        from aggregate_kimi_weight_samples import aggregate_samples
+        with self.assertRaisesRegex(SampleAggregateError, "dense_residual_bits"):
+            aggregate_samples(Path("missing-plan.json"), [], output_path=Path("out.json"), dense_residual_bits=(5,))
+
 
 if __name__=="__main__":
     unittest.main()

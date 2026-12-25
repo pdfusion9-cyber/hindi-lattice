@@ -93,6 +93,8 @@ def evaluate_vector_codec(
     coefficient_precision: str = "fp16",
     dictionary_payload: bytes | None = None,
     atom_id_sequence_lengths: Sequence[tuple[str, int]] | None = None,
+    residual_encoding: str = "sparse_topk_int8",
+    residual_bits: int = 4,
 ) -> dict:
     """Measure a fully accounted shared-dictionary vector stream on holdout tiles.
 
@@ -101,7 +103,7 @@ def evaluate_vector_codec(
     with their requested precision before residual selection, so reconstruction
     error matches the bytes represented by the stream.
     """
-    from canonical_atom_quantization import encode_coefficients
+    from canonical_atom_quantization import encode_coefficients, pack_signed
 
     test = np.asarray(test, dtype=np.float32)
     atoms = np.asarray(centers, dtype=np.float32)
@@ -113,6 +115,13 @@ def evaluate_vector_codec(
         raise ValueError("terms must be an integer in 1..64")
     if type(residual_keep) is not int or residual_keep < 0 or residual_keep > test.shape[1]:
         raise ValueError("residual_keep must be within the tile dimension")
+    if residual_encoding not in ("sparse_topk_int8", "dense_block_quantized"):
+        raise ValueError("unsupported residual encoding")
+    if residual_encoding == "dense_block_quantized":
+        if residual_keep != 0:
+            raise ValueError("dense block residuals require residual_keep=0")
+        if type(residual_bits) is not int or residual_bits not in (2, 3, 4, 6, 8):
+            raise ValueError("dense residual_bits must be one of 2, 3, 4, 6, or 8")
     if not np.isfinite(test).all() or not np.isfinite(atoms).all():
         raise ValueError("test tiles and dictionary atoms must be finite")
     if len(atoms) > 256:
@@ -157,6 +166,7 @@ def evaluate_vector_codec(
 
     reconstructed = np.empty_like(test, dtype=np.float32)
     all_scales, all_counts, all_positions, all_values = [], [], [], []
+    dense_code_parts = []
     for start in range(0, tile_count, 4096):
         block = test[start:start + 4096]
         stop = start + len(block)
@@ -171,7 +181,7 @@ def evaluate_vector_codec(
             output += contribution
             residual -= contribution
 
-        if residual_keep:
+        if residual_encoding == "sparse_topk_int8" and residual_keep:
             positions = np.argsort(np.abs(residual), axis=1)[:, -residual_keep:]
             selected_values = np.take_along_axis(residual, positions, axis=1)
             max_abs = np.max(np.abs(selected_values), axis=1)
@@ -191,6 +201,21 @@ def evaluate_vector_codec(
                 all_positions.append(positions[row, present].astype(np.uint8))
                 all_values.append(quantized[row, present].view(np.uint8))
             all_counts.append(np.count_nonzero(quantized, axis=1).astype(np.uint8))
+        elif residual_encoding == "dense_block_quantized":
+            # One FP16 scale per 32-value tile plus a fixed-width packed stream.
+            qmax = (1 << (residual_bits - 1)) - 1
+            max_abs = np.max(np.abs(residual), axis=1)
+            scales = (max_abs / float(qmax)).astype(np.float16).astype(np.float32)
+            underflow = (max_abs > 0.0) & (scales == 0.0)
+            scales[underflow] = 5.960464477539063e-08
+            quantized = np.zeros_like(residual, dtype=np.int8)
+            nonzero = scales > 0.0
+            quantized[nonzero] = np.clip(
+                np.rint(residual[nonzero] / scales[nonzero, None]),
+                -qmax, qmax
+            ).astype(np.int8)
+            output += quantized.astype(np.float32) * scales[:, None]
+            dense_code_parts.append(quantized.reshape(-1))
         else:
             scales = np.zeros(len(block), dtype=np.float32)
             all_counts.append(np.zeros(len(block), dtype=np.uint8))
@@ -230,9 +255,15 @@ def evaluate_vector_codec(
         hierarchical_id_selected = bool(id_archive_report["hierarchical_selected"])
 
     residual_scale_raw = b"".join(all_scales)
-    residual_count_raw = np.concatenate(all_counts).tobytes()
-    residual_position_raw = b"".join(all_positions)
-    residual_value_raw = b"".join(all_values)
+    if residual_encoding == "dense_block_quantized":
+        residual_count_raw = b""
+        residual_position_raw = b""
+        dense_codes = np.concatenate(dense_code_parts).astype(int).tolist()
+        residual_value_raw = pack_signed(dense_codes, residual_bits)
+    else:
+        residual_count_raw = np.concatenate(all_counts).tobytes()
+        residual_position_raw = b"".join(all_positions)
+        residual_value_raw = b"".join(all_values)
     selected_payload = (
         dictionary_section + id_section + coefficient_scale_raw + coefficient_code_raw
         + residual_scale_raw + residual_count_raw
@@ -265,6 +296,8 @@ def evaluate_vector_codec(
         "atom_count": int(len(atoms)),
         "terms_per_tile": terms,
         "residual_keep": residual_keep,
+        "residual_encoding": residual_encoding,
+        "residual_bits": residual_bits if residual_encoding == "dense_block_quantized" else 8,
         "coefficient_precision": coefficient_precision,
         "test_weight_values": value_count,
         "mse": mse,

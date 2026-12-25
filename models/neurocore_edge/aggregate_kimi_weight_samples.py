@@ -60,7 +60,7 @@ def select_full_validation_finalists(
     tuning_results: list[dict[str, Any]],
     *,
     thresholds: tuple[float, ...] = (0.01, 0.05, 0.10, 0.20, 0.30, 0.40, 0.60),
-) -> list[tuple[int, str, int, str, int]]:
+) -> list[tuple[int, str, int, str, int, str, int]]:
     """Pick size/quality Pareto probes from tuning only; callers validate them on full holdout."""
     if not tuning_results:
         return []
@@ -68,20 +68,22 @@ def select_full_validation_finalists(
         if not isinstance(threshold, (int, float)) or not math.isfinite(float(threshold)) or threshold < 0:
             raise SampleAggregateError("finalist RMSE thresholds must be finite and nonnegative")
 
-    def key_for(item: dict[str, Any]) -> tuple[int, str, int, str, int]:
+    def key_for(item: dict[str, Any]) -> tuple[int, str, int, str, int, str, int]:
         return (
             int(item["base_atom_count"]),
             str(item["dictionary_precision"]),
             int(item["terms_per_tile"]),
             str(item["coefficient_precision"]),
             int(item["residual_keep"]),
+            str(item.get("residual_encoding", "sparse_topk_int8")),
+            int(item.get("residual_bits", 8)),
         )
 
     by_size = sorted(
         tuning_results,
         key=lambda item: (int(item["zlib_archive_bytes"]), float(item["relative_rmse"])),
     )
-    finalists: list[tuple[int, str, int, str, int]] = []
+    finalists: list[tuple[int, str, int, str, int, str, int]] = []
 
     def add(item: dict[str, Any]) -> None:
         candidate = key_for(item)
@@ -100,6 +102,13 @@ def select_full_validation_finalists(
     # complete holdout, even when one falls outside the quality thresholds.
     for precision in sorted({str(item["coefficient_precision"]) for item in tuning_results}):
         eligible = [item for item in by_size if str(item["coefficient_precision"]) == precision]
+        if eligible:
+            add(eligible[0])
+    # Retain at least the smallest candidate for each residual representation.
+    for encoding in sorted({str(item.get("residual_encoding", "sparse_topk_int8"))
+                             for item in tuning_results}):
+        eligible = [item for item in by_size
+                    if str(item.get("residual_encoding", "sparse_topk_int8")) == encoding]
         if eligible:
             add(eligible[0])
     return finalists
@@ -138,6 +147,7 @@ def aggregate_samples(
     term_counts: tuple[int, ...] = (1, 2, 4, 8),
     coefficient_precisions: tuple[str, ...] = ("int8", "fp16"),
     residual_keeps: tuple[int, ...] = (0, 4, 8, 16, 24, 32),
+    dense_residual_bits: tuple[int, ...] = (2, 3, 4),
     iterations: int = 6,
     seed: int = 20261225,
 ) -> dict[str, Any]:
@@ -152,6 +162,9 @@ def aggregate_samples(
         raise SampleAggregateError("term_counts must be unique integers in 1..64")
     if not residual_keeps or len(set(residual_keeps)) != len(residual_keeps) or any(type(x) is not int or x < 0 or x > ATOM_DIM for x in residual_keeps):
         raise SampleAggregateError(f"residual_keeps must be unique integers in 0..{ATOM_DIM}")
+    if (not dense_residual_bits or len(set(dense_residual_bits)) != len(dense_residual_bits)
+            or any(type(x) is not int or x not in (2, 3, 4, 6, 8) for x in dense_residual_bits)):
+        raise SampleAggregateError("dense_residual_bits must be unique values from 2, 3, 4, 6, or 8")
 
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     if plan.get("schema") != "neurocore.kimi.full_weight_sampling_plan.v1":
@@ -331,11 +344,36 @@ def aggregate_samples(
                             "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
                         })
 
+            for terms in term_counts:
+                for coefficient_precision in coefficient_precisions:
+                    for residual_bits in dense_residual_bits:
+                        measured = evaluate_vector_codec(
+                            tune_holdout, decoded_bank, terms=terms,
+                            residual_keep=0, coefficient_precision=coefficient_precision,
+                            dictionary_payload=dict_raw,
+                            atom_id_sequence_lengths=tune_sequence_lengths,
+                            residual_encoding="dense_block_quantized",
+                            residual_bits=residual_bits,
+                        )
+                        tuning_codec_results.append({
+                            "base_atom_count": atom_count,
+                            "dictionary_precision": precision,
+                            "terms_per_tile": terms,
+                            "coefficient_precision": coefficient_precision,
+                            "residual_keep": 0,
+                            **measured,
+                            "holdout_signal_rms": tuning_signal_rms,
+                            "relative_rmse": float(measured["rmse"] / max(tuning_signal_rms, 1e-30)),
+                            "dictionary_bytes": len(dict_raw),
+                            "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
+                        })
+
     # Select a small, diverse set of finalists by size and quality thresholds.
     # Then run each finalist on every holdout tile (not just tuning rows).
     candidate_keys = select_full_validation_finalists(tuning_codec_results)
 
-    for atom_count, precision, terms, coefficient_precision, residual_keep in candidate_keys:
+    for (atom_count, precision, terms, coefficient_precision, residual_keep,
+         residual_encoding, residual_bits) in candidate_keys:
         dict_raw, decoded_bank = dictionary_payloads[(atom_count, precision)]
         measured = evaluate_vector_codec(
             holdout, decoded_bank, terms=terms,
@@ -343,6 +381,8 @@ def aggregate_samples(
             coefficient_precision=coefficient_precision,
             dictionary_payload=dict_raw,
             atom_id_sequence_lengths=holdout_sequence_lengths,
+            residual_encoding=residual_encoding,
+            residual_bits=residual_bits,
         )
         full_validation_results.append({
             "base_atom_count": atom_count,
@@ -396,10 +436,11 @@ def aggregate_samples(
             "term_counts": list(term_counts),
             "coefficient_precisions": list(coefficient_precisions),
             "residual_keeps": list(residual_keeps),
+            "dense_residual_bits": list(dense_residual_bits),
         },
         "tuning_candidate_count": len(tuning_codec_results),
         "full_holdout_validation_count": len(codec_results),
-        "finalist_selection": "min-size, min-RMSE, and minimum-size candidates below 1%, 5%, 10%, 20%, and 40% tuning RMSE thresholds",
+        "finalist_selection": "min-size, min-RMSE, and minimum-size candidates below 1%, 5%, 10%, 20%, 30%, 40%, and 60% tuning RMSE thresholds, plus coefficient and residual encoding diversity",
         "holdout_codec_results": codec_results,
         "targets": {
             "compression_ratio_target": 10000,
@@ -433,6 +474,7 @@ def main() -> int:
     parser.add_argument("--term-counts", type=lambda value: tuple(int(x) for x in value.split(",")), default=(1, 2, 4, 8))
     parser.add_argument("--coefficient-precisions", type=lambda value: tuple(value.split(",")), default=("int8", "fp16"))
     parser.add_argument("--residual-keeps", type=lambda value: tuple(int(x) for x in value.split(",")), default=(0, 4, 8, 16, 24, 32))
+    parser.add_argument("--dense-residual-bits", type=lambda value: tuple(int(x) for x in value.split(",")), default=(2, 3, 4))
     parser.add_argument("--iterations", type=int, default=6)
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
@@ -442,7 +484,8 @@ def main() -> int:
         max_training_tiles=args.max_training_tiles,
         atom_counts=args.atom_counts, dictionary_precisions=args.dictionary_precisions,
         term_counts=args.term_counts, coefficient_precisions=args.coefficient_precisions,
-        residual_keeps=args.residual_keeps, iterations=args.iterations, seed=args.seed,
+        residual_keeps=args.residual_keeps, dense_residual_bits=args.dense_residual_bits,
+        iterations=args.iterations, seed=args.seed,
     )
     print(json.dumps({
         "status": report["status"],

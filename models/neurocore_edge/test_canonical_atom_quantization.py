@@ -11,7 +11,7 @@ from canonical_atom_quantization import (
 
 class TestCanonicalAtomQuantization(unittest.TestCase):
     def test_signed_bitpacking_roundtrip_all_widths(self):
-        for bits in (4, 6, 8):
+        for bits in (2, 3, 4, 6, 8):
             qmax = (1 << (bits - 1)) - 1
             values = (-qmax, -7, -1, 0, 1, 7, qmax)
             raw = pack_signed(values, bits)
@@ -19,7 +19,7 @@ class TestCanonicalAtomQuantization(unittest.TestCase):
             self.assertEqual(unpack_signed(raw, len(values), bits), values)
 
     def test_reserved_negative_code_rejected(self):
-        for bits in (4, 6, 8):
+        for bits in (2, 3, 4, 6, 8):
             data = pack_signed((0,), bits)
             mask = (1 << bits) - 1
             data = bytes([data[0] | (1 << (bits - 1))])

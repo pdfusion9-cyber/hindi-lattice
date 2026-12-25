@@ -45,11 +45,28 @@ class MultiTermHoldoutSweepTests(unittest.TestCase):
             {**base, "coefficient_precision": "int8", "zlib_archive_bytes": 110, "relative_rmse": 0.50},
         ]
         finalists = select_full_validation_finalists(results)
-        self.assertEqual(finalists[0], (128, "int8", 2, "fp16", 4))
-        self.assertIn((128, "int8", 4, "fp16", 4), finalists)
-        self.assertIn((128, "int4", 2, "fp16", 4), finalists)
-        self.assertIn((128, "int8", 2, "int8", 4), finalists)
+        self.assertEqual(finalists[0], (128, "int8", 2, "fp16", 4, "sparse_topk_int8", 8))
+        self.assertIn((128, "int8", 4, "fp16", 4, "sparse_topk_int8", 8), finalists)
+        self.assertIn((128, "int4", 2, "fp16", 4, "sparse_topk_int8", 8), finalists)
+        self.assertIn((128, "int8", 2, "int8", 4, "sparse_topk_int8", 8), finalists)
         self.assertLessEqual(len(finalists), 7)
+
+    def test_finalists_preserve_dense_residual_encoding(self):
+        base = {
+            "base_atom_count": 128,
+            "dictionary_precision": "int4",
+            "terms_per_tile": 2,
+            "coefficient_precision": "int8",
+            "residual_keep": 0,
+            "residual_encoding": "dense_block_quantized",
+            "residual_bits": 3,
+        }
+        results = [
+            {**base, "zlib_archive_bytes": 200, "relative_rmse": 0.03},
+            {**base, "residual_bits": 4, "zlib_archive_bytes": 230, "relative_rmse": 0.01},
+        ]
+        finalists = select_full_validation_finalists(results)
+        self.assertIn((128, "int4", 2, "int8", 0, "dense_block_quantized", 3), finalists)
 
     def test_empty_tuning_results_return_no_finalists(self):
         self.assertEqual(select_full_validation_finalists([]), [])

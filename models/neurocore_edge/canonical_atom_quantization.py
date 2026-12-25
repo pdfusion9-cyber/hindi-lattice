@@ -52,14 +52,14 @@ def _scale(value: float) -> float:
 
 
 def packed_size(count: int, bits: int) -> int:
-    if type(count) is not int or count < 0 or bits not in (4, 6, 8):
+    if type(count) is not int or count < 0 or bits not in (2, 3, 4, 6, 8):
         raise QuantizationError("invalid packed value count or bit width")
     return (count * bits + 7) // 8
 
 
 def pack_signed(values: Sequence[int], bits: int) -> bytes:
-    if bits not in (4, 6, 8):
-        raise QuantizationError("only INT4, INT6, and INT8 are supported")
+    if bits not in (2, 3, 4, 6, 8):
+        raise QuantizationError("only 2, 3, 4, 6, and 8-bit signed packing is supported")
     qmax = (1 << (bits - 1)) - 1
     mask = (1 << bits) - 1
     accumulator = 0
