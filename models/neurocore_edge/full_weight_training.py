@@ -978,8 +978,12 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         validate_resume_approval_transition(previous_approval_id, approval)
         # The optimizer slots and data/model fingerprints must match. Approval ID
         # may change only through the explicit supersedes_approval_id transition.
+        # The new approval explicitly supersedes the one-step pilot and raises
+        # only the total-step ceiling. All model, data, tokenizer and optimizer
+        # identity fields remain locked to the source checkpoint.
         resume_metadata = {
-            key: value for key, value in metadata.items() if key != "approval_id"
+            key: value for key, value in metadata.items()
+            if key not in ("approval_id", "optimizer_steps_authorized_max")
         }
         completed_before = restore_optimizer_state(
             optimizer,
@@ -1065,6 +1069,8 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "training_row_ids_this_session": training_row_ids,
         "training_rows_skipped_overlength_this_session": training_skipped_overlength,
         "training_data_cursor_after_session": training_cursor,
+        "source_checkpoint_step_count": completed_before,
+        "owner_approval_transition_verified": bool(checkpoint_state is not None),
         "held_out_validation_loss": validation_metrics["loss"],
         "held_out_validation_examples_total": validation_metrics["examples_total"],
         "held_out_validation_examples_evaluated": validation_metrics["examples_evaluated"],
