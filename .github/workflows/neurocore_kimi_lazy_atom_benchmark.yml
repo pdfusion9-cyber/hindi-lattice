@@ -1,4 +1,4 @@
-name: NeuroCore Kimi lazy global atom real-tensor benchmark
+name: NeuroCore Kimi 12-runner parallel prototype sweep
 on:
   push:
     branches:
@@ -26,9 +26,78 @@ permissions:
   contents: read
 
 jobs:
-  real-tensor-benchmark:
+  preflight:
+    name: Preflight compile and unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install benchmark dependencies
+        run: python -m pip install --disable-pip-version-check numpy
+      - name: Compile benchmark runtime
+        run: |
+          python -m py_compile \
+            models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py \
+            models/neurocore_edge/canonical_basis_factorization.py \
+            models/neurocore_edge/canonical_atom_lazy_runtime.py \
+            models/neurocore_edge/canonical_atom_sharing.py \
+            models/neurocore_edge/benchmark_kimi_canonical_atoms.py
+      - name: Run canonical atom unit tests
+        run: |
+          cd models/neurocore_edge
+          python -m unittest test_canonical_basis_factorization.py test_canonical_atom_lazy_runtime.py -v
+
+  prototype-sweep:
+    name: Kimi shard ${{ matrix.shard }} (atoms ${{ matrix.atoms }}, terms ${{ matrix.terms }})
+    needs: preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include:
+          - shard: a256_t1-2
+            atoms: 256
+            terms: "1,2"
+          - shard: a256_t3-4
+            atoms: 256
+            terms: "3,4"
+          - shard: a256_t5-6
+            atoms: 256
+            terms: "5,6"
+          - shard: a512_t1-2
+            atoms: 512
+            terms: "1,2"
+          - shard: a512_t3-4
+            atoms: 512
+            terms: "3,4"
+          - shard: a512_t5-6
+            atoms: 512
+            terms: "5,6"
+          - shard: a1024_t1-2
+            atoms: 1024
+            terms: "1,2"
+          - shard: a1024_t3-4
+            atoms: 1024
+            terms: "3,4"
+          - shard: a1024_t5-6
+            atoms: 1024
+            terms: "5,6"
+          - shard: a2048_t1-2
+            atoms: 2048
+            terms: "1,2"
+          - shard: a2048_t3-4
+            atoms: 2048
+            terms: "3,4"
+          - shard: a2048_t5-6
+            atoms: 2048
+            terms: "5,6"
     env:
       OPENBLAS_NUM_THREADS: "4"
       OMP_NUM_THREADS: "4"
@@ -43,12 +112,14 @@ jobs:
       - name: Install benchmark dependencies
         run: python -m pip install --disable-pip-version-check numpy
       - name: Compile benchmark runtime
-        run: python -m py_compile models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py models/neurocore_edge/canonical_basis_factorization.py models/neurocore_edge/canonical_atom_lazy_runtime.py models/neurocore_edge/canonical_atom_sharing.py models/neurocore_edge/benchmark_kimi_canonical_atoms.py
-      - name: Run canonical atom unit tests
         run: |
-          cd models/neurocore_edge
-          python -m unittest test_canonical_basis_factorization.py test_canonical_atom_lazy_runtime.py -v
-      - name: Download verified 20-expert atlas artifact
+          python -m py_compile \
+            models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py \
+            models/neurocore_edge/canonical_basis_factorization.py \
+            models/neurocore_edge/canonical_atom_lazy_runtime.py \
+            models/neurocore_edge/canonical_atom_sharing.py \
+            models/neurocore_edge/benchmark_kimi_canonical_atoms.py
+      - name: Download verified 20-expert Kimi atlas
         uses: actions/download-artifact@v4
         with:
           name: neurocore-kimi-20-expert-decoded-atlas
@@ -56,24 +127,202 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 51722347081
           github-token: ${{ github.token }}
-      - name: Run sparse INT8, dense INT4 and adaptive INT4 NCBAF3 Kimi holdout comparison
+      - name: Run all implemented residual prototypes for this shard
         run: >-
           python models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py
           --artifact artifacts/source-atlas
-          --output artifacts/kimi-ncaf3-adaptive-threshold-sweep-benchmark.json
-          --archive-dir artifacts/kimi-ncaf3-adaptive-threshold-sweep
+          --output artifacts/reports/${{ matrix.shard }}.json
+          --archive-dir artifacts/archives/${{ matrix.shard }}
           --samples-per-expert 1500
-          --atom-counts 256,512,1024
-          --terms 1,2,3,4,5,6
-          --residual-keeps 8,16,24,32
+          --atom-counts ${{ matrix.atoms }}
+          --terms '${{ matrix.terms }}'
+          --residual-keeps 0,4,8,16,24,32
           --residual-modes sparse_int8,dense_int4,adaptive_int4
-          --adaptive-target-rmses 0.06,0.08,0.10,0.12,0.15
-      - name: Upload reproducible benchmark report and archives
+          --adaptive-target-rmses 0.02,0.04,0.06,0.08,0.10,0.12,0.15
+      - name: Keep representative archives from every tested shard
+        run: |
+          python - <<'PY'
+          import json
+          import shutil
+          from pathlib import Path
+
+          report_path = Path("artifacts/reports/${{ matrix.shard }}.json")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          rows = report["ncaf3_configurations"]
+          if len(rows) != 28:
+              raise SystemExit(f"expected 28 configurations, got {len(rows)}")
+
+          chosen = {}
+          chosen["smallest_archive"] = min(rows, key=lambda row: row["archive_bytes"])
+          chosen["lowest_relative_rmse"] = min(rows, key=lambda row: row["relative_rmse"])
+          for target in (0.01, 0.02, 0.03, 0.05, 0.08, 0.10, 0.15):
+              feasible = [row for row in rows if row["relative_rmse"] <= target]
+              if feasible:
+                  chosen[f"smallest_at_rmse_{target:.2f}"] = min(
+                      feasible, key=lambda row: row["archive_bytes"]
+                  )
+
+          output_dir = Path("artifacts/selected/${{ matrix.shard }}")
+          output_dir.mkdir(parents=True, exist_ok=True)
+          seen = set()
+          for row in chosen.values():
+              source = Path(row["archive_path"])
+              if source.name not in seen:
+                  shutil.copy2(source, output_dir / source.name)
+                  seen.add(source.name)
+          print(f"retained {len(seen)} representative archives from {len(rows)} tested configurations")
+          PY
+      - name: Upload shard report and representative archives
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-ncaf3-adaptive-int4-threshold-sweep
+          name: neurocore-ncaf3-prototype-shard-${{ matrix.shard }}
           path: |
-            artifacts/kimi-ncaf3-adaptive-threshold-sweep-benchmark.json
-            artifacts/kimi-ncaf3-adaptive-threshold-sweep/*.ncaf3
+            artifacts/reports/${{ matrix.shard }}.json
+            artifacts/selected/${{ matrix.shard }}/*.ncaf3
           if-no-files-found: error
           retention-days: 14
+
+  aggregate:
+    name: Aggregate all prototype results
+    needs: prototype-sweep
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download successful shard artifacts
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-ncaf3-prototype-shard-*
+          path: artifacts/shards
+          merge-multiple: true
+      - name: Rank configurations and write combined report
+        if: always()
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          root = Path("artifacts/shards")
+          files = sorted(root.glob("*.json")) if root.exists() else []
+          reports = []
+          for path in files:
+              payload = json.loads(path.read_text(encoding="utf-8"))
+              reports.append((path.stem, payload))
+
+          rows = []
+          for shard, report in reports:
+              for row in report.get("ncaf3_configurations", []):
+                  item = dict(row)
+                  item["shard"] = shard
+                  rows.append(item)
+
+          expected_shards = 12
+          expected_configs = 336
+          by_size = sorted(rows, key=lambda row: row["archive_bytes"])
+          by_error = sorted(rows, key=lambda row: row["relative_rmse"])
+          best_at_error = {}
+          for target in (0.01, 0.02, 0.03, 0.05, 0.08, 0.10, 0.15):
+              feasible = [row for row in rows if row["relative_rmse"] <= target]
+              best_at_error[str(target)] = (
+                  min(feasible, key=lambda row: row["archive_bytes"]) if feasible else None
+              )
+
+          modes = {}
+          for mode in ("sparse_int8", "dense_int4", "adaptive_int4"):
+              candidates = [row for row in rows if row["residual_mode"] == mode]
+              modes[mode] = {
+                  "configuration_count": len(candidates),
+                  "smallest_archive": min(candidates, key=lambda row: row["archive_bytes"]) if candidates else None,
+                  "lowest_relative_rmse": min(candidates, key=lambda row: row["relative_rmse"]) if candidates else None,
+              }
+
+          adaptive_rows = [row for row in rows if row["residual_mode"] == "adaptive_int4"]
+          summary = {
+              "status": "COMPLETED" if len(reports) == expected_shards and len(rows) == expected_configs else "INCOMPLETE",
+              "expected_shards": expected_shards,
+              "completed_shards": len(reports),
+              "expected_configurations": expected_configs,
+              "completed_configurations": len(rows),
+              "atom_counts_tested": [256, 512, 1024, 2048],
+              "terms_tested": [1, 2, 3, 4, 5, 6],
+              "residual_modes_tested": ["sparse_int8", "dense_int4", "adaptive_int4"],
+              "sparse_residual_budgets_tested": [0, 4, 8, 16, 24, 32],
+              "adaptive_error_targets_tested": [0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.15],
+              "best_by_archive_size": by_size[:20],
+              "best_by_relative_rmse": by_error[:20],
+              "smallest_archive_meeting_rmse": best_at_error,
+              "best_by_residual_mode": modes,
+              "adaptive_tiles_sparse_total": sum(row.get("adaptive_sparse_tiles") or 0 for row in adaptive_rows),
+              "adaptive_tiles_dense_total": sum(row.get("adaptive_dense_tiles") or 0 for row in adaptive_rows),
+              "all_configurations": rows,
+              "source_scope": "20 selected Kimi Layer-1 W1 experts; sampled train/holdout tiles only, not the full checkpoint",
+              "quality_caveat": "Weight reconstruction RMSE only; no Kimi logits, perplexity, task quality, inference, training or distillation test.",
+          }
+
+          out = Path("artifacts/combined")
+          out.mkdir(parents=True, exist_ok=True)
+          report_path = out / "neurocore-ncaf3-12-runner-prototype-summary.json"
+          report_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+          md = [
+              "# NeuroCore NCBAF3 12-runner prototype sweep",
+              "",
+              f"- Status: **{summary['status']}**",
+              f"- Completed shards: **{len(reports)}/{expected_shards}**",
+              f"- Completed configurations: **{len(rows)}/{expected_configs}**",
+              "- Prototypes: Sparse INT8, Dense INT4, Adaptive INT4",
+              "- Dictionaries: 256, 512, 1024, 2048 atoms",
+              "- Terms: 1–6; sparse budgets: 0, 4, 8, 16, 24, 32; adaptive targets: 2%, 4%, 6%, 8%, 10%, 12%, 15%",
+              "",
+              "## Smallest archives",
+              "",
+              "| Atoms | Terms | Mode | Bytes | Relative RMSE | Shard |",
+              "|---:|---:|---|---:|---:|---|",
+          ]
+          for row in by_size[:15]:
+              md.append(
+                  f"| {row['global_dictionary_atoms']} | {row['terms_per_tile']} | {row['residual_mode']} | "
+                  f"{row['archive_bytes']} | {row['relative_rmse']:.6%} | {row['shard']} |"
+              )
+          md += [
+              "",
+              "## Best archive under each global RMSE limit",
+              "",
+              "| RMSE limit | Atoms | Terms | Mode | Bytes | Actual RMSE |",
+              "|---:|---:|---:|---|---:|---:|",
+          ]
+          for target, row in best_at_error.items():
+              if row:
+                  md.append(
+                      f"| {float(target):.0%} | {row['global_dictionary_atoms']} | {row['terms_per_tile']} | "
+                      f"{row['residual_mode']} | {row['archive_bytes']} | {row['relative_rmse']:.6%} |"
+                  )
+              else:
+                  md.append(f"| {float(target):.0%} | — | — | — | — | no configuration |")
+          md += [
+              "",
+              "This report evaluates only sampled tiles from 20 selected Layer-1 W1 expert tensors. It does not establish full-checkpoint compression or model-level quality.",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
+              handle.write("\n".join(md) + "\n")
+          print(f"wrote {report_path}; {len(reports)} shards and {len(rows)} configurations")
+
+          if len(reports) != expected_shards or len(rows) != expected_configs:
+              raise SystemExit(2)
+          PY
+      - name: Upload combined sweep report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-ncaf3-12-runner-combined-report
+          path: artifacts/combined/neurocore-ncaf3-12-runner-prototype-summary.json
+          if-no-files-found: warn
+          retention-days: 30
