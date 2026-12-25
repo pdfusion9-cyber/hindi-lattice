@@ -1,5 +1,7 @@
 import unittest
 
+import numpy as np
+
 from canonical_atom_quantization import (
     QuantizationError, bits_for, pack_signed, unpack_signed,
     encode_dictionary, decode_dictionary, encode_coefficients, decode_coefficients,
@@ -40,6 +42,18 @@ class TestCanonicalAtomQuantization(unittest.TestCase):
         _, _, remap4, meta4 = encode_dictionary(atoms, "int4")
         self.assertGreaterEqual(meta4["dictionary_deduplicated_atoms"], 0)
         self.assertEqual(len(remap4), len(atoms))
+
+    def test_numpy_array_dictionary_input(self):
+        atoms = np.asarray([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.99, 0.0, 0.0, 0.0],
+        ], dtype=np.float32)
+        for precision in ("fp16", "int8", "int6", "int4"):
+            raw, decoded, remap, meta = encode_dictionary(atoms, precision)
+            self.assertEqual(decode_dictionary(raw, len(decoded), 4, meta), decoded)
+            self.assertEqual(len(remap), len(atoms))
+            self.assertGreater(len(raw), 0)
 
     def test_coefficient_quantization_roundtrip_and_storage(self):
         values = (0.75, -0.125, 0.5, 0.25, -0.25, 0.125)
