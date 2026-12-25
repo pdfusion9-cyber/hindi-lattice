@@ -91,7 +91,32 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Fetch exactly one bounded Kimi tensor payload chunk
+
+  fetch-bounded-payload-chunks:
+    needs: merge-inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install bounded payload dependencies
+        run: python -m pip install --disable-pip-version-check requests huggingface_hub
+      - name: Download verified checkpoint metadata inventory
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-full-checkpoint-inventory
+          path: artifacts/kimi-inventory-merged
+      - name: Fetch one bounded tensor payload chunk for this worker
         env:
           HF_HUB_DISABLE_XET: "1"
           HF_HUB_ETAG_TIMEOUT: "60"
@@ -99,14 +124,16 @@ jobs:
           python models/neurocore_edge/kimi_remote_tensor_payload_ingest.py \
             --tensor-manifest artifacts/kimi-inventory-merged/kimi-all-tensors.jsonl \
             --shard-manifest artifacts/kimi-inventory-merged/kimi-all-shards.json \
-            --state-db artifacts/kimi-payload-probe/state.sqlite3 \
-            --output-dir artifacts/kimi-payload-probe \
+            --state-db artifacts/kimi-payload-probe/worker-${{ matrix.worker }}/state.sqlite3 \
+            --output-dir artifacts/kimi-payload-probe/worker-${{ matrix.worker }} \
             --chunk-mib 1 \
+            --worker-count 20 \
+            --worker-index ${{ matrix.worker }} \
             --max-new-chunks 1
-      - name: Upload bounded payload probe and resume state
+      - name: Upload this worker's bounded payload and resume state
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-bounded-payload-probe
-          path: artifacts/kimi-payload-probe/
+          name: neurocore-kimi-payload-worker-${{ matrix.worker }}
+          path: artifacts/kimi-payload-probe/worker-${{ matrix.worker }}/
           if-no-files-found: error
           retention-days: 14
