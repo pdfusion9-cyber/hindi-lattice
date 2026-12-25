@@ -211,7 +211,7 @@ jobs:
           from pathlib import Path
 
           root = Path("artifacts/shards")
-          files = sorted(root.glob("*.json")) if root.exists() else []
+          files = sorted(root.rglob("*.json")) if root.exists() else []
           reports = []
           for path in files:
               payload = json.loads(path.read_text(encoding="utf-8"))
