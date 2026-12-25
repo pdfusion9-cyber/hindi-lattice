@@ -65,13 +65,28 @@ def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int) -> bytes:
         )
     elif tensor.residual_mode == "dense_int4":
         tile_count = len(tensor.residual_scales)
-        atom_dim = len(tensor.residual_positions) if False else 0
         if (len(tensor.residual_counts) != tile_count
                 or any(tensor.residual_counts)
                 or tensor.residual_positions or tensor.residual_values):
             raise LazyAtomArchiveError("dense int4 cannot carry sparse residual sections")
-        # The atom dimension is validated by the archive writer against tensor shape.
         residual_sections = (tensor.dense_residual_values,)
+    elif tensor.residual_mode == "adaptive_int4":
+        tile_count = len(tensor.residual_scales)
+        dense_tiles = sum(count == 255 for count in tensor.residual_counts)
+        if (len(tensor.residual_counts) != tile_count
+                or len(tensor.residual_positions) != len(tensor.residual_values)
+                or any(count > 32 for count in tensor.residual_counts if count != 255)
+                or sum(count for count in tensor.residual_counts if count != 255)
+                   != len(tensor.residual_positions)
+                or len(tensor.dense_residual_values) != dense_tiles * 16):
+            raise LazyAtomArchiveError("adaptive int4 residual inventory is inconsistent")
+        residual_sections = (
+            bytes(tensor.residual_counts),
+            b"".join(int(value).to_bytes(pos_width, "little")
+                     for value in tensor.residual_positions),
+            tensor.residual_values,
+            tensor.dense_residual_values,
+        )
     else:
         raise LazyAtomArchiveError("unsupported residual mode")
     try:
@@ -124,6 +139,10 @@ def write_lazy_archive(
             expected_dense_bytes = tile_count * ((model.atom_dim + 1) // 2)
             if len(tensor.dense_residual_values) != expected_dense_bytes:
                 raise LazyAtomArchiveError(f"{name}: dense int4 byte count disagrees with shape")
+        elif tensor.residual_mode == "adaptive_int4":
+            expected_dense_bytes = sum(count == 255 for count in tensor.residual_counts) * ((model.atom_dim + 1) // 2)
+            if len(tensor.dense_residual_values) != expected_dense_bytes:
+                raise LazyAtomArchiveError(f"{name}: adaptive int4 dense byte count disagrees with shape")
         elif tensor.residual_mode != "sparse_int8":
             raise LazyAtomArchiveError(f"{name}: unsupported residual mode")
         chunks.append((name, raw, compressed, {
