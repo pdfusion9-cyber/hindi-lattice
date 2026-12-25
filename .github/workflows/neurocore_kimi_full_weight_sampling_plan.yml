@@ -1,0 +1,68 @@
+name: NeuroCore Full Kimi Weight Sampling Plan
+
+on:
+  push:
+    branches:
+      - main
+      - feat/neurocore-canonical-basis-factorization-20261225
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sampling-plan-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile full weight sampling planner
+        run: |
+          python -m py_compile models/neurocore_edge/kimi_full_weight_sampling_plan.py models/neurocore_edge/test_kimi_full_weight_sampling_plan.py
+      - name: Run sampling plan and inventory integrity tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_kimi_full_weight_sampling_plan.py
+
+  full-inventory-plan:
+    needs: sampling-plan-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download verified metadata artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-full-model-map-and-ncmap
+          path: artifacts
+      - name: Build 12-worker full-model sampling plan
+        run: |
+          python models/neurocore_edge/kimi_full_weight_sampling_plan.py \
+            --input artifacts/kimi-full-global-atom-map.json \
+            --output artifacts/kimi-full-weight-sampling-plan.json \
+            --workers 12 \
+            --experts-per-layer 8 \
+            --sample-rows 4 \
+            --atom-dim 32 \
+            --chunk-bytes 8388608 \
+            --compression-target 10000 \
+            --hard-cap-bytes 1000000000
+      - name: Upload sampling plan and summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-weight-sampling-plan
+          path: artifacts/kimi-full-weight-sampling-plan.json
+          if-no-files-found: error
+          retention-days: 30
