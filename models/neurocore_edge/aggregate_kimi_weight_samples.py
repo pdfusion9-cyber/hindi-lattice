@@ -197,9 +197,12 @@ def aggregate_samples(
                 "dictionary_bytes": len(dict_raw),
                 "dictionary_bits_per_weight_equivalent": len(dict_raw) * 8 / (len(decoded_bank) * ATOM_DIM),
             })
-            # Evaluate the quantized dictionary with a consistent single-term,
-            # 4-coordinate residual configuration on the held-out real rows.
-            measured = evaluate_vector_codec(holdout, decoded_bank, terms=1, residual_keep=4)
+            # Evaluate this exact quantized dictionary representation and
+            # store its encoded bytes—not an FP16 substitute—in the stream.
+            measured = evaluate_vector_codec(
+                holdout, decoded_bank, terms=1, residual_keep=4,
+                coefficient_precision="fp16", dictionary_payload=dict_raw,
+            )
             codec_results.append({
                 "base_atom_count": atom_count,
                 "dictionary_precision": precision,
