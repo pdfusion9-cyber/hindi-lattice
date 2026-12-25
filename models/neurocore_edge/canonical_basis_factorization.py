@@ -18,6 +18,8 @@ from typing import Sequence
 
 MAGIC = b"NCBAF2\0\0"
 VERSION = 2
+NCBAF3_MAGIC = b"NCBAF3\0\0"
+NCBAF3_VERSION = 3
 MAX_HEADER = 16 * 1024 * 1024
 
 
