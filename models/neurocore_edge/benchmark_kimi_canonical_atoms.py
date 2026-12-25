@@ -84,86 +84,159 @@ def fit_spherical_kmeans(samples: np.ndarray, atom_count: int = 128,
     return centers
 
 
-def evaluate_vector_codec(test: np.ndarray, centers: np.ndarray,
-                          terms: int, residual_keep: int) -> dict:
-    dim = int(test.shape[1])
-    atoms = centers.astype(np.float16).astype(np.float32)
-    all_ids, all_coefficients, all_scales, all_counts = [], [], [], []
-    all_positions, all_values = [], []
-    reconstructed = np.empty_like(test, dtype=np.float32)
-    for start in range(0, len(test), 4096):
+def evaluate_vector_codec(
+    test: np.ndarray,
+    centers: np.ndarray,
+    terms: int,
+    residual_keep: int,
+    *,
+    coefficient_precision: str = "fp16",
+    dictionary_payload: bytes | None = None,
+) -> dict:
+    """Measure a fully accounted shared-dictionary vector stream on holdout tiles.
+
+    When dictionary_payload is supplied it is the exact encoded FP16/INT8/INT6/
+    INT4 dictionary section used by the tested decoder. Coefficients are encoded
+    with their requested precision before residual selection, so reconstruction
+    error matches the bytes represented by the stream.
+    """
+    from canonical_atom_quantization import encode_coefficients
+
+    test = np.asarray(test, dtype=np.float32)
+    atoms = np.asarray(centers, dtype=np.float32)
+    if test.ndim != 2 or atoms.ndim != 2 or test.shape[1] != atoms.shape[1]:
+        raise ValueError("test tiles and dictionary atoms must be rank-2 with matching dimensions")
+    if not len(test) or not len(atoms):
+        raise ValueError("test tiles and dictionary must be non-empty")
+    if type(terms) is not int or terms < 1 or terms > 64:
+        raise ValueError("terms must be an integer in 1..64")
+    if type(residual_keep) is not int or residual_keep < 0 or residual_keep > test.shape[1]:
+        raise ValueError("residual_keep must be within the tile dimension")
+    if not np.isfinite(test).all() or not np.isfinite(atoms).all():
+        raise ValueError("test tiles and dictionary atoms must be finite")
+    if len(atoms) > 256:
+        raise ValueError("this sample stream uses 8-bit IDs and supports at most 256 atoms")
+
+    # Keep the dictionary values exactly as the dictionary decoder returns them.
+    # Legacy callers without an encoded section retain the FP16 dictionary path.
+    if dictionary_payload is None:
+        atoms = atoms.astype(np.float16).astype(np.float32)
+        dictionary_section = atoms.astype("<f2").tobytes()
+    else:
+        if not isinstance(dictionary_payload, bytes) or not dictionary_payload:
+            raise ValueError("dictionary_payload must be non-empty bytes")
+        dictionary_section = dictionary_payload
+
+    atom_norms = np.sum(atoms.astype(np.float64) ** 2, axis=1).astype(np.float32)
+    if np.any(atom_norms <= 1e-20):
+        raise ValueError("dictionary contains zero or near-zero atoms")
+
+    tile_count, dim = test.shape
+    ids = np.empty((tile_count, terms), dtype=np.uint8)
+    raw_coefficients = np.empty((tile_count, terms), dtype=np.float32)
+
+    # Choose the matching atom sequence using full-precision working values.
+    for start in range(0, tile_count, 4096):
         block = test[start:start + 4096]
         residual = block.copy()
-        output = np.zeros_like(block)
-        ids, coefficients = [], []
-        for _ in range(terms):
+        stop = start + len(block)
+        for term in range(terms):
             similarities = residual @ atoms.T
-            selected = np.argmax(np.abs(similarities), axis=1)
-            coefficient = similarities[np.arange(len(block)), selected]
-            coefficient = coefficient.astype(np.float16).astype(np.float32)
-            output += coefficient[:, None] * atoms[selected]
+            scores = np.abs(similarities) / np.sqrt(atom_norms)[None, :]
+            selected = np.argmax(scores, axis=1)
+            coefficient = similarities[np.arange(len(block)), selected] / atom_norms[selected]
+            ids[start:stop, term] = selected.astype(np.uint8)
+            raw_coefficients[start:stop, term] = coefficient
             residual -= coefficient[:, None] * atoms[selected]
-            ids.append(selected.astype(np.uint8))
-            coefficients.append(coefficient.astype(np.float16))
+
+    coefficient_scale_raw, coefficient_code_raw, decoded_coefficients = encode_coefficients(
+        raw_coefficients.reshape(-1).tolist(), terms, coefficient_precision
+    )
+    decoded_coefficients = np.asarray(decoded_coefficients, dtype=np.float32).reshape(tile_count, terms)
+
+    reconstructed = np.empty_like(test, dtype=np.float32)
+    all_scales, all_counts, all_positions, all_values = [], [], [], []
+    for start in range(0, tile_count, 4096):
+        block = test[start:start + 4096]
+        stop = start + len(block)
+        block_ids = ids[start:stop]
+        block_coefficients = decoded_coefficients[start:stop]
+        residual = block.copy()
+        output = np.zeros_like(block)
+        for term in range(terms):
+            selected = block_ids[:, term].astype(np.int64)
+            coefficient = block_coefficients[:, term]
+            contribution = coefficient[:, None] * atoms[selected]
+            output += contribution
+            residual -= contribution
+
         if residual_keep:
             positions = np.argsort(np.abs(residual), axis=1)[:, -residual_keep:]
             selected_values = np.take_along_axis(residual, positions, axis=1)
             max_abs = np.max(np.abs(selected_values), axis=1)
             scales = (max_abs / 127.0).astype(np.float16).astype(np.float32)
+            underflow = (max_abs > 0.0) & (scales == 0.0)
+            scales[underflow] = 5.960464477539063e-08
             quantized = np.zeros_like(selected_values, dtype=np.int8)
-            nonzero = scales > 0
+            nonzero = scales > 0.0
             quantized[nonzero] = np.clip(
                 np.rint(selected_values[nonzero] / scales[nonzero, None]),
                 -127, 127
             ).astype(np.int8)
             rows = np.arange(len(block))[:, None]
             output[rows, positions] += quantized.astype(np.float32) * scales[:, None]
-        else:
-            positions = np.empty((len(block), 0), dtype=np.uint8)
-            scales = np.zeros(len(block), dtype=np.float16)
-            quantized = np.empty((len(block), 0), dtype=np.int8)
-        reconstructed[start:start + len(block)] = output
-        all_ids.append(np.stack(ids, axis=1))
-        all_coefficients.append(np.stack(coefficients, axis=1))
-        all_scales.append(scales.astype(np.float16))
-        all_counts.append(
-            np.count_nonzero(quantized, axis=1).astype(np.uint8)
-            if residual_keep else np.zeros(len(block), dtype=np.uint8)
-        )
-        if residual_keep:
             for row in range(len(block)):
                 present = quantized[row] != 0
                 all_positions.append(positions[row, present].astype(np.uint8))
                 all_values.append(quantized[row, present].view(np.uint8))
+            all_counts.append(np.count_nonzero(quantized, axis=1).astype(np.uint8))
+        else:
+            scales = np.zeros(len(block), dtype=np.float32)
+            all_counts.append(np.zeros(len(block), dtype=np.uint8))
+
+        all_scales.append(scales.astype("<f2").tobytes())
+        reconstructed[start:stop] = output
 
     error = test.astype(np.float64) - reconstructed.astype(np.float64)
     mse = float(np.mean(error * error))
     signal_rms = float(np.sqrt(np.mean(test.astype(np.float64) ** 2)))
     maximum_error = float(np.max(np.abs(error)))
-    ids = np.concatenate(all_ids).tobytes()
-    coefficients = np.concatenate(all_coefficients).astype("<f2").tobytes()
-    scales = np.concatenate(all_scales).astype("<f2").tobytes()
-    counts = np.concatenate(all_counts).tobytes()
-    positions = b"".join(all_positions)
-    values = b"".join(all_values)
+
+    id_raw = ids.tobytes()
+    residual_scale_raw = b"".join(all_scales)
+    residual_count_raw = np.concatenate(all_counts).tobytes()
+    residual_position_raw = b"".join(all_positions)
+    residual_value_raw = b"".join(all_values)
     payload = (
-        atoms.astype("<f2").tobytes() + ids + coefficients + scales
-        + counts + positions + values
+        dictionary_section + id_raw + coefficient_scale_raw + coefficient_code_raw
+        + residual_scale_raw + residual_count_raw
+        + residual_position_raw + residual_value_raw
     )
     compressed_size = len(zlib.compress(payload, 9))
     value_count = int(test.size)
     return {
         "atom_dim": dim,
         "atom_count": int(len(atoms)),
-        "terms_per_tile": int(terms),
-        "residual_keep": int(residual_keep),
+        "terms_per_tile": terms,
+        "residual_keep": residual_keep,
+        "coefficient_precision": coefficient_precision,
         "test_weight_values": value_count,
         "mse": mse,
         "rmse": math.sqrt(mse),
         "relative_rmse": math.sqrt(mse) / max(signal_rms, 1e-30),
         "max_abs_error": maximum_error,
+        "dictionary_section_bytes": len(dictionary_section),
+        "atom_id_bytes": len(id_raw),
+        "coefficient_scale_bytes": len(coefficient_scale_raw),
+        "coefficient_value_bytes": len(coefficient_code_raw),
+        "residual_scale_bytes": len(residual_scale_raw),
+        "residual_count_bytes": len(residual_count_raw),
+        "residual_position_bytes": len(residual_position_raw),
+        "residual_value_bytes": len(residual_value_raw),
+        "uncompressed_stream_bytes": len(payload),
         "zlib_archive_bytes": compressed_size,
         "zlib_bits_per_weight": compressed_size * 8.0 / value_count,
+        "archive_framing_and_tensor_metadata_included": False,
     }
 
 
