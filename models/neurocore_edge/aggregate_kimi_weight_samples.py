@@ -28,6 +28,75 @@ class SampleAggregateError(ValueError):
     """Sample archive, manifest, or training split is incomplete or corrupt."""
 
 
+def build_tuning_holdout_indices(
+    sequence_lengths: list[tuple[str, int]],
+    *,
+    max_tiles_per_sequence: int = 4,
+) -> tuple[np.ndarray, list[tuple[str, int]]]:
+    """Select evenly spaced tuning tiles while preserving each tensor boundary."""
+    if type(max_tiles_per_sequence) is not int or max_tiles_per_sequence < 1:
+        raise SampleAggregateError("max_tiles_per_sequence must be a positive integer")
+    seen_names: set[str] = set()
+    indices: list[int] = []
+    tuning_lengths: list[tuple[str, int]] = []
+    cursor = 0
+    for name, count in sequence_lengths:
+        if not isinstance(name, str) or not name or name in seen_names:
+            raise SampleAggregateError("holdout sequence names must be unique non-empty strings")
+        if type(count) is not int or count < 1:
+            raise SampleAggregateError("holdout sequence tile counts must be positive integers")
+        seen_names.add(name)
+        take = min(max_tiles_per_sequence, count)
+        local = np.linspace(0, count - 1, num=take, dtype=np.int64)
+        indices.extend((cursor + local).tolist())
+        tuning_lengths.append((name, take))
+        cursor += count
+    if not indices:
+        raise SampleAggregateError("holdout tuning subset cannot be empty")
+    return np.asarray(indices, dtype=np.int64), tuning_lengths
+
+
+def select_full_validation_finalists(
+    tuning_results: list[dict[str, Any]],
+    *,
+    thresholds: tuple[float, ...] = (0.01, 0.05, 0.10, 0.20, 0.40),
+) -> list[tuple[int, str, int, str, int]]:
+    """Pick size/quality Pareto probes from tuning only; callers validate them on full holdout."""
+    if not tuning_results:
+        return []
+    for threshold in thresholds:
+        if not isinstance(threshold, (int, float)) or not math.isfinite(float(threshold)) or threshold < 0:
+            raise SampleAggregateError("finalist RMSE thresholds must be finite and nonnegative")
+
+    def key_for(item: dict[str, Any]) -> tuple[int, str, int, str, int]:
+        return (
+            int(item["base_atom_count"]),
+            str(item["dictionary_precision"]),
+            int(item["terms_per_tile"]),
+            str(item["coefficient_precision"]),
+            int(item["residual_keep"]),
+        )
+
+    by_size = sorted(
+        tuning_results,
+        key=lambda item: (int(item["zlib_archive_bytes"]), float(item["relative_rmse"])),
+    )
+    finalists: list[tuple[int, str, int, str, int]] = []
+
+    def add(item: dict[str, Any]) -> None:
+        candidate = key_for(item)
+        if candidate not in finalists:
+            finalists.append(candidate)
+
+    add(by_size[0])
+    add(min(tuning_results, key=lambda item: float(item["relative_rmse"])))
+    for threshold in thresholds:
+        eligible = [item for item in by_size if float(item["relative_rmse"]) <= threshold]
+        if eligible:
+            add(eligible[0])
+    return finalists
+
+
 def _read_worker_archive(path: Path, expected_plan_sha: str) -> tuple[dict, bytes]:
     try:
         with zipfile.ZipFile(path) as archive:
@@ -180,16 +249,9 @@ def aggregate_samples(
     # Use an evenly spaced, per-tensor tuning subset so the first sweep is
     # bounded while retaining tensor/layer/expert coverage. Full holdout is
     # reserved for validating the selected finalists.
-    tune_indices: list[int] = []
-    tune_sequence_lengths: list[tuple[str, int]] = []
-    holdout_cursor = 0
-    for sequence_name, sequence_tiles in holdout_sequence_lengths:
-        take = min(4, sequence_tiles)
-        local = np.linspace(0, sequence_tiles - 1, num=take, dtype=np.int64)
-        tune_indices.extend((holdout_cursor + local).tolist())
-        tune_sequence_lengths.append((sequence_name, int(take)))
-        holdout_cursor += sequence_tiles
-    tune_indices_array = np.asarray(tune_indices, dtype=np.int64)
+    tune_indices_array, tune_sequence_lengths = build_tuning_holdout_indices(
+        holdout_sequence_lengths, max_tiles_per_sequence=4
+    )
     tune_holdout = holdout[tune_indices_array]
     tuning_signal_rms = float(np.sqrt(np.mean(tune_holdout.astype(np.float64) ** 2)))
 
@@ -247,30 +309,7 @@ def aggregate_samples(
 
     # Select a small, diverse set of finalists by size and quality thresholds.
     # Then run each finalist on every holdout tile (not just tuning rows).
-    tuning_by_size = sorted(
-        tuning_codec_results,
-        key=lambda item: (item["zlib_archive_bytes"], item["relative_rmse"]),
-    )
-    candidate_keys: list[tuple[int, str, int, str, int]] = []
-
-    def _add_candidate(item: dict[str, Any]) -> None:
-        key = (
-            int(item["base_atom_count"]),
-            str(item["dictionary_precision"]),
-            int(item["terms_per_tile"]),
-            str(item["coefficient_precision"]),
-            int(item["residual_keep"]),
-        )
-        if key not in candidate_keys:
-            candidate_keys.append(key)
-
-    if tuning_by_size:
-        _add_candidate(tuning_by_size[0])
-        _add_candidate(min(tuning_codec_results, key=lambda item: item["relative_rmse"]))
-        for threshold in (0.01, 0.05, 0.10, 0.20, 0.40):
-            eligible = [item for item in tuning_by_size if item["relative_rmse"] <= threshold]
-            if eligible:
-                _add_candidate(eligible[0])
+    candidate_keys = select_full_validation_finalists(tuning_codec_results)
 
     for atom_count, precision, terms, coefficient_precision, residual_keep in candidate_keys:
         dict_raw, decoded_bank = dictionary_payloads[(atom_count, precision)]
