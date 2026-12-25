@@ -58,16 +58,16 @@ jobs:
       - name: Fetch and decode assigned real MXFP4 rows
         working-directory: models/neurocore_edge
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python kimi_mxfp4_sample_worker.py \
             --plan ../../artifacts/kimi-full-weight-sampling-plan.json \
-            --worker-id \${{ matrix.worker_id }} \
-            --output ../../artifacts/kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}.zip
+            --worker-id ${{ matrix.worker_id }} \
+            --output ../../artifacts/kimi-real-mxfp4-samples-worker-${{ matrix.worker_id }}.zip
       - name: Upload decoded sample shard
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}
-          path: artifacts/kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}.zip
+          name: neurocore-kimi-real-mxfp4-samples-worker-${{ matrix.worker_id }}
+          path: artifacts/kimi-real-mxfp4-samples-worker-${{ matrix.worker_id }}.zip
           if-no-files-found: error
           retention-days: 30
