@@ -27,7 +27,11 @@ permissions:
 jobs:
   real-tensor-benchmark:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
+    env:
+      OPENBLAS_NUM_THREADS: "4"
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,14 +51,22 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 51722347081
           github-token: ${{ github.token }}
-      - name: Run actual NCBAF3 writer-reader benchmark
-        run: python models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py --artifact artifacts/source-atlas --output artifacts/kimi-ncaf3-benchmark.json --archive-dir artifacts/kimi-ncaf3-holdout
+      - name: Run expanded NCBAF3 dictionary and residual sweep
+        run: >-
+          python models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py
+          --artifact artifacts/source-atlas
+          --output artifacts/kimi-ncaf3-extended-benchmark.json
+          --archive-dir artifacts/kimi-ncaf3-extended
+          --samples-per-expert 1500
+          --atom-counts 256,512,1024
+          --terms 1,2,3
+          --residual-keeps 8,16,24,32
       - name: Upload reproducible benchmark report and archives
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-ncaf3-real-tensor-benchmark
+          name: neurocore-kimi-ncaf3-extended-dictionary-benchmark
           path: |
-            artifacts/kimi-ncaf3-benchmark.json
-            artifacts/kimi-ncaf3-holdout/*.ncaf3
+            artifacts/kimi-ncaf3-extended-benchmark.json
+            artifacts/kimi-ncaf3-extended/*.ncaf3
           if-no-files-found: error
           retention-days: 14
