@@ -60,6 +60,13 @@ jobs:
         working-directory: models/neurocore_edge
         run: |
           python kimi_full_weight_sampling_plan.py             --input ../../artifacts/kimi-full-global-atom-map.json             --output ../../artifacts/kimi-full-weight-sampling-plan.json             --workers 12             --experts-per-layer 8             --sample-rows 4             --atom-dim 32             --chunk-bytes 8388608             --compression-target 10000             --hard-cap-bytes 1000000000
+      - name: Upload verified sampling plan for 12 real-weight workers
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-weight-sampling-plan
+          path: artifacts/kimi-full-weight-sampling-plan.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload complete map, metadata archive, and full-weight sampling plan
         uses: actions/upload-artifact@v4
         with:
