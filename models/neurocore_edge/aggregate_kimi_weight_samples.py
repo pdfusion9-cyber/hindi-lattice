@@ -94,6 +94,14 @@ def select_full_validation_finalists(
         eligible = [item for item in by_size if float(item["relative_rmse"]) <= threshold]
         if eligible:
             add(eligible[0])
+
+    # Preserve precision diversity: always take the smallest archive candidate
+    # for each coefficient precision so FP16 and INT8 are both measured on the
+    # complete holdout, even when one falls outside the quality thresholds.
+    for precision in sorted({str(item["coefficient_precision"]) for item in tuning_results}):
+        eligible = [item for item in by_size if str(item["coefficient_precision"]) == precision]
+        if eligible:
+            add(eligible[0])
     return finalists
 
 
