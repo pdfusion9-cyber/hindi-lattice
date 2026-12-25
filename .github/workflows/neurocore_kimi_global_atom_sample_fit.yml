@@ -34,6 +34,7 @@ jobs:
             models/neurocore_edge/test_kimi_mxfp4_sample_worker.py \
             models/neurocore_edge/test_aggregate_kimi_weight_samples.py \
             models/neurocore_edge/test_kimi_real_holdout_hierarchical_ids.py
+            models/neurocore_edge/test_kimi_multi_term_holdout_sweep.py
       - name: Run planner, decoder, and archive integrity tests
         working-directory: models/neurocore_edge
         env:
@@ -44,6 +45,7 @@ jobs:
             test_kimi_mxfp4_sample_worker.py \
             test_aggregate_kimi_weight_samples.py \
             test_kimi_real_holdout_hierarchical_ids.py
+            test_kimi_multi_term_holdout_sweep.py
 
   full-map-and-sample-plan:
     needs: sample-and-fit-tests
