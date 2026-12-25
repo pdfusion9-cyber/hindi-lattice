@@ -1,0 +1,73 @@
+name: NeuroCore Kimi MXFP4 Real Weight Sample Workers
+
+on:
+  push:
+    branches:
+      - main
+      - feat/neurocore-canonical-basis-factorization-20261225
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sample-worker-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install bounded sampling dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Compile sample planner and worker
+        run: |
+          python -m py_compile models/neurocore_edge/kimi_full_weight_sampling_plan.py models/neurocore_edge/kimi_mxfp4_sample_worker.py models/neurocore_edge/test_kimi_full_weight_sampling_plan.py models/neurocore_edge/test_kimi_mxfp4_sample_worker.py
+      - name: Run sample planner and decoder tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_kimi_full_weight_sampling_plan.py test_kimi_mxfp4_sample_worker.py
+
+  real-checkpoint-sample:
+    needs: sample-worker-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ranged sampling dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download verified sampling plan
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-full-weight-sampling-plan
+          path: artifacts
+      - name: Fetch and decode assigned real MXFP4 rows
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+        run: |
+          python kimi_mxfp4_sample_worker.py \
+            --plan ../../artifacts/kimi-full-weight-sampling-plan.json \
+            --worker-id \${{ matrix.worker_id }} \
+            --output ../../artifacts/kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}.zip
+      - name: Upload decoded sample shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}
+          path: artifacts/kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}.zip
+          if-no-files-found: error
+          retention-days: 30
