@@ -42,31 +42,47 @@ class LazyAtomArchiveError(ValueError):
 def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int) -> bytes:
     if len(tensor.atom_ids) != len(tensor.coefficients):
         raise LazyAtomArchiveError("atom ID/coefficient inventory mismatch")
-    if len(tensor.residual_counts) != len(tensor.residual_scales):
-        raise LazyAtomArchiveError("residual count/scale inventory mismatch")
-    if sum(tensor.residual_counts) != len(tensor.residual_positions):
-        raise LazyAtomArchiveError("residual position count mismatch")
-    if len(tensor.residual_positions) != len(tensor.residual_values):
-        raise LazyAtomArchiveError("residual position/value mismatch")
-    if any(not 0 <= value <= 255 for value in tensor.residual_counts):
-        raise LazyAtomArchiveError("residual count does not fit uint8")
-    if any(not 0 <= value < (1 << (8 * pos_width)) for value in tensor.residual_positions):
-        raise LazyAtomArchiveError("residual position does not fit its integer width")
-    try:
-        return b"".join(
-            (
-                b"".join(int(value).to_bytes(id_width, "little") for value in tensor.atom_ids),
-                _pack_f16(tensor.coefficients),
-                _pack_f16(tensor.residual_scales),
-                bytes(tensor.residual_counts),
-                b"".join(int(value).to_bytes(pos_width, "little")
-                         for value in tensor.residual_positions),
-                tensor.residual_values,
-            )
+    if len(tensor.residual_scales) < 1:
+        raise LazyAtomArchiveError("residual scales are missing")
+    if tensor.residual_mode == "sparse_int8":
+        if len(tensor.residual_counts) != len(tensor.residual_scales):
+            raise LazyAtomArchiveError("residual count/scale inventory mismatch")
+        if sum(tensor.residual_counts) != len(tensor.residual_positions):
+            raise LazyAtomArchiveError("residual position count mismatch")
+        if len(tensor.residual_positions) != len(tensor.residual_values):
+            raise LazyAtomArchiveError("residual position/value mismatch")
+        if tensor.dense_residual_values:
+            raise LazyAtomArchiveError("sparse tensor cannot carry dense residual bytes")
+        if any(not 0 <= value <= 255 for value in tensor.residual_counts):
+            raise LazyAtomArchiveError("residual count does not fit uint8")
+        if any(not 0 <= value < (1 << (8 * pos_width)) for value in tensor.residual_positions):
+            raise LazyAtomArchiveError("residual position does not fit its integer width")
+        residual_sections = (
+            bytes(tensor.residual_counts),
+            b"".join(int(value).to_bytes(pos_width, "little")
+                     for value in tensor.residual_positions),
+            tensor.residual_values,
         )
+    elif tensor.residual_mode == "dense_int4":
+        tile_count = len(tensor.residual_scales)
+        atom_dim = len(tensor.residual_positions) if False else 0
+        if (len(tensor.residual_counts) != tile_count
+                or any(tensor.residual_counts)
+                or tensor.residual_positions or tensor.residual_values):
+            raise LazyAtomArchiveError("dense int4 cannot carry sparse residual sections")
+        # The atom dimension is validated by the archive writer against tensor shape.
+        residual_sections = (tensor.dense_residual_values,)
+    else:
+        raise LazyAtomArchiveError("unsupported residual mode")
+    try:
+        return b"".join((
+            b"".join(int(value).to_bytes(id_width, "little") for value in tensor.atom_ids),
+            _pack_f16(tensor.coefficients),
+            _pack_f16(tensor.residual_scales),
+            *residual_sections,
+        ))
     except (OverflowError, struct.error) as exc:
         raise LazyAtomArchiveError("tensor code cannot be serialized") from exc
-
 
 def write_lazy_archive(
     model: ModelAtomPack, path: str | Path, compression_level: int = 6
@@ -103,10 +119,19 @@ def write_lazy_archive(
             raise LazyAtomArchiveError(f"{name}: residual scale count disagrees with shape")
         if len(tensor.residual_counts) != tile_count:
             raise LazyAtomArchiveError(f"{name}: residual count inventory disagrees with shape")
+        tile_count = (_numel(tensor.shape) + model.atom_dim - 1) // model.atom_dim
+        if tensor.residual_mode == "dense_int4":
+            expected_dense_bytes = tile_count * ((model.atom_dim + 1) // 2)
+            if len(tensor.dense_residual_values) != expected_dense_bytes:
+                raise LazyAtomArchiveError(f"{name}: dense int4 byte count disagrees with shape")
+        elif tensor.residual_mode != "sparse_int8":
+            raise LazyAtomArchiveError(f"{name}: unsupported residual mode")
         chunks.append((name, raw, compressed, {
             "name": name,
             "shape": list(tensor.shape),
             "terms": tensor.terms,
+            "residual_mode": tensor.residual_mode,
+            "dense_residual_bytes": len(tensor.dense_residual_values),
             "id_count": len(tensor.atom_ids),
             "scale_count": len(tensor.residual_scales),
             "residual_total": len(tensor.residual_positions),
@@ -304,6 +329,8 @@ class LazyModelAtomArchive:
                 id_count = int(record["id_count"])
                 scale_count = int(record["scale_count"])
                 residual_total = int(record["residual_total"])
+                residual_mode = record.get("residual_mode", "sparse_int8")
+                dense_residual_bytes = int(record.get("dense_residual_bytes", 0))
                 raw_bytes = int(record["raw_bytes"])
                 compressed_bytes = int(record["compressed_bytes"])
                 offset = int(record["chunk_offset"])
@@ -316,12 +343,24 @@ class LazyModelAtomArchive:
             seen.add(name)
             count = _numel(shape)
             tile_count = (count + atom_dim - 1) // atom_dim
-            expected_raw_bytes = (
-                id_count * id_width + id_count * 2 + scale_count * 2
-                + scale_count + residual_total * pos_width + residual_total
-            )
+            common_raw_bytes = id_count * id_width + id_count * 2 + scale_count * 2
+            if residual_mode == "sparse_int8":
+                expected_raw_bytes = (
+                    common_raw_bytes + scale_count
+                    + residual_total * pos_width + residual_total
+                )
+                residual_layout_valid = dense_residual_bytes == 0
+            elif residual_mode == "dense_int4":
+                expected_dense_bytes = tile_count * ((atom_dim + 1) // 2)
+                expected_raw_bytes = common_raw_bytes + dense_residual_bytes
+                residual_layout_valid = (
+                    residual_total == 0 and dense_residual_bytes == expected_dense_bytes
+                )
+            else:
+                raise LazyAtomArchiveError(f"{name}: unsupported residual mode")
             if (id_count != tile_count * terms or scale_count != tile_count
                     or residual_total > tile_count * atom_dim
+                    or not residual_layout_valid
                     or raw_bytes != expected_raw_bytes
                     or offset + compressed_bytes > file_size):
                 raise LazyAtomArchiveError(f"{name}: tensor chunk metadata/bounds mismatch")
@@ -390,21 +429,37 @@ class LazyModelAtomArchive:
         ids = read_ids(id_count, id_width)
         coefficients = read_f16(id_count)
         scales = read_f16(scale_count)
-        counts_raw = raw[position:position + scale_count]
-        if len(counts_raw) != scale_count:
-            raise LazyAtomArchiveError(f"{name}: truncated residual counts")
-        position += scale_count
-        residual_counts = tuple(counts_raw)
-        positions = read_ids(residual_total, pos_width)
-        residual_values = raw[position:position + residual_total]
-        if len(residual_values) != residual_total:
-            raise LazyAtomArchiveError(f"{name}: truncated residual values")
-        position += residual_total
-        if position != len(raw) or sum(residual_counts) != residual_total:
+        residual_mode = record.get("residual_mode", "sparse_int8")
+        dense_residual_bytes = int(record.get("dense_residual_bytes", 0))
+        if residual_mode == "sparse_int8":
+            counts_raw = raw[position:position + scale_count]
+            if len(counts_raw) != scale_count:
+                raise LazyAtomArchiveError(f"{name}: truncated residual counts")
+            position += scale_count
+            residual_counts = tuple(counts_raw)
+            positions = read_ids(residual_total, pos_width)
+            residual_values = raw[position:position + residual_total]
+            if len(residual_values) != residual_total:
+                raise LazyAtomArchiveError(f"{name}: truncated residual values")
+            position += residual_total
+            dense_values = b""
+        elif residual_mode == "dense_int4":
+            residual_counts = tuple(0 for _ in range(scale_count))
+            positions = ()
+            residual_values = b""
+            dense_values = raw[position:position + dense_residual_bytes]
+            if len(dense_values) != dense_residual_bytes:
+                raise LazyAtomArchiveError(f"{name}: truncated dense int4 residuals")
+            position += dense_residual_bytes
+        else:
+            raise LazyAtomArchiveError(f"{name}: unsupported residual mode")
+        if (position != len(raw)
+                or (residual_mode == "sparse_int8" and sum(residual_counts) != residual_total)):
             raise LazyAtomArchiveError(f"{name}: invalid tensor chunk section boundaries")
         codes = TensorCodes(
             tuple(record["shape"]), int(record["terms"]), ids, coefficients,
             scales, residual_counts, positions, residual_values,
+            residual_mode, dense_values,
         )
         try:
             values = codes.decode(self.atoms, self.atom_dim)
