@@ -53,7 +53,7 @@ def classify_tensor_key(key: str) -> dict[str, Any]:
         role = "other"
 
     expert = int(expert_match.group(1)) if expert_match and role == "routed_expert" else None
-    shared_expert = int(shared_match.group(1)) if shared_match else None
+    shared_expert = int(shared_match.group(1)) if shared_match and shared_match.group(1) is not None else None
     return {
         "role": role,
         "layer": layer,
