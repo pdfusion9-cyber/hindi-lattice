@@ -5,7 +5,7 @@ class Tests(unittest.TestCase):
     def sample(self):
         atoms=[(1.,0.,0.,0.),(0.,1.,0.,0.),(0.,0.,1.,0.),(0.,0.,0.,1.)]
         data={'layer.0':([1.,0.,2.,0.,0.,3.,0.,0.],(2,4)),
-              'layer.1':([0.,4.,0.,0.,5.,0.,0.,0.],(2,4)),
+              'layer.1':([1.,0.,2.,0.,5.,0.,0.,0.],(2,4)),
               'expert.0':([6.,0.,0.,0.],(1,4))}
         return atoms,data
 
@@ -32,7 +32,7 @@ class Tests(unittest.TestCase):
             self.assertTrue(all(c<=2 for c in tensor.residual_counts))
 
     def test_shape_guard(self):
-        atoms,data=self.sample(); model=encode_model(data,atoms)
+        atoms,data=self.sample(); model=encode_model(data,atoms,residual_keep=0)
         with self.assertRaises(AtomFactorizationError): model.validate_shapes({'layer.0':(8,1)})
 
     def test_duplicate_atom_canonicalization(self):
@@ -42,10 +42,10 @@ class Tests(unittest.TestCase):
     def test_joint_fit_across_model_tensors(self):
         data={'layer.0':([1.,0.,0.,1.],(2,2)),'layer.1':([0.,1.,1.,0.],(2,2))}
         bank=fit_model_atoms(data,atom_dim=2,atom_count=2,max_samples=8,iterations=4)
-        self.assertEqual(len(bank),2); self.assertEqual(encode_model(data,bank,terms=1).atoms,bank)
+        self.assertEqual(len(bank),2); self.assertEqual(encode_model(data,bank,terms=1,residual_keep=0).atoms,bank)
 
     def test_archive_corruption_rejected(self):
-        atoms,data=self.sample(); raw=bytearray(encode_model(data,atoms).to_bytes()); raw[-1]^=1
+        atoms,data=self.sample(); raw=bytearray(encode_model(data,atoms,residual_keep=0).to_bytes()); raw[-1]^=1
         with self.assertRaises(Exception): ModelAtomPack.from_bytes(bytes(raw))
 
     def test_compression_metrics_reported(self):
