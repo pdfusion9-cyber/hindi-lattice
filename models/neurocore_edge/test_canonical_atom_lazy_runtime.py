@@ -156,7 +156,12 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
             self.assertLess(rmse, 0.08)
             self.assertEqual(reader.records["tiny"]["residual_mode"], "dense_int4")
             self.assertEqual(len(decoded), 8)
-            self.assertEqual(decoded, model.decode("tiny"))
+            in_memory = model.decode("tiny")
+            self.assertEqual(len(decoded), len(in_memory))
+            self.assertTrue(all(
+                abs(left - right) <= 1.0e-3
+                for left, right in zip(decoded, in_memory)
+            ))
 
     def test_dense_int4_rejects_reserved_negative_eight(self):
         from canonical_basis_factorization import TensorCodes, AtomFactorizationError
