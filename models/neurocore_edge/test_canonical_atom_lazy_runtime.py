@@ -108,31 +108,37 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
 
 
     def test_dense_int4_residual_roundtrip_and_size(self):
-        import numpy as np
         from canonical_basis_factorization import TensorCodes
         from canonical_atom_lazy_runtime import write_lazy_archive
 
         atoms = ((1., 0., 0., 0.), (0., 1., 0., 0.))
-        originals = np.asarray([
+        originals = [
             [1.10, -0.20, 0.30, -0.40],
             [0.50, -1.20, 1.70, -0.80],
-        ], dtype=np.float32)
-        base = np.asarray([
+        ]
+        base = [
             [1.0, 0.0, 0.0, 0.0],
             [0.0, -1.0, 1.0, 0.0],
-        ], dtype=np.float32)
-        residual = originals - base
-        scale = np.max(np.abs(residual), axis=1) / 7.0
-        quantized = np.clip(np.rint(residual / scale[:, None]), -7, 7).astype(np.int8)
+        ]
+        residual = [
+            [originals[row][i] - base[row][i] for i in range(4)]
+            for row in range(2)
+        ]
+        scales = [max(abs(value) for value in row) / 7.0 for row in residual]
+        quantized = [
+            [max(-7, min(7, int(round(value / scales[row]))))
+             for value in residual[row]]
+            for row in range(2)
+        ]
         packed = bytearray()
         for row in quantized:
             for i in range(0, 4, 2):
-                lo = int(row[i]) & 0xF
-                hi = int(row[i + 1]) & 0xF
+                lo = row[i] & 0xF
+                hi = row[i + 1] & 0xF
                 packed.append(lo | (hi << 4))
         codes = TensorCodes(
             shape=(2, 4), terms=1, atom_ids=(0, 1), coefficients=(1., 1.),
-            residual_scales=tuple(float(v) for v in scale),
+            residual_scales=tuple(scales),
             residual_counts=(0, 0), residual_positions=(), residual_values=b"",
             residual_mode="dense_int4", dense_residual_values=bytes(packed),
         )
@@ -141,10 +147,16 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
             path = Path(directory) / "dense.ncaf3"
             write_lazy_archive(model, path)
             reader = LazyModelAtomArchive.open(path)
-            decoded = np.asarray(reader.decode("tiny"), dtype=np.float32).reshape(2, 4)
-            self.assertLess(float(np.sqrt(np.mean((decoded - originals) ** 2))), 0.08)
+            decoded = reader.decode("tiny")
+            squared_error = sum(
+                (decoded[row * 4 + i] - originals[row][i]) ** 2
+                for row in range(2) for i in range(4)
+            )
+            rmse = (squared_error / 8.0) ** 0.5
+            self.assertLess(rmse, 0.08)
             self.assertEqual(reader.records["tiny"]["residual_mode"], "dense_int4")
-            self.assertEqual(len(reader.decode("tiny")), originals.size)
+            self.assertEqual(len(decoded), 8)
+            self.assertEqual(decoded, model.decode("tiny"))
 
     def test_dense_int4_rejects_reserved_negative_eight(self):
         from canonical_basis_factorization import TensorCodes, AtomFactorizationError
