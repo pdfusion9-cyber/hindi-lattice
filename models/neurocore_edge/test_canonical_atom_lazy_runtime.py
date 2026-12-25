@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from canonical_basis_factorization import ModelAtomPack, encode_model
+from canonical_basis_factorization import ModelAtomPack, TensorCodes, encode_model
 from canonical_atom_lazy_runtime import (
     BoundedTensorBuffer,
     LazyAtomArchiveError,
