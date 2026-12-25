@@ -30,6 +30,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install CPU test dependency
+        run: python -m pip install --disable-pip-version-check numpy
       - name: Compile lazy runtime and tests
         run: python -m py_compile models/neurocore_edge/canonical_basis_factorization.py models/neurocore_edge/canonical_atom_lazy_runtime.py models/neurocore_edge/test_canonical_atom_lazy_runtime.py
       - name: Run lazy tensor read and buffer tests
