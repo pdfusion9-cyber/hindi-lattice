@@ -105,32 +105,77 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
 
 
 def _load_holdout(artifact: Path, samples_per_expert: int, seed: int):
+    """Read either the original ZIP or an extracted GitHub Actions artifact directory."""
     rng = np.random.default_rng(seed)
     train_parts, test_parts, names = [], [], []
     verified = []
     sample_records = []
-    with ZipFile(artifact) as archive:
-        summary = json.loads(archive.read("neurocore-kimi-20-expert-summary.json"))
+    archive = None
+    data_root = None
+
+    if artifact.is_dir():
+        summary_name = "neurocore-kimi-20-expert-summary.json"
+        direct_summary = artifact / summary_name
+        if direct_summary.is_file():
+            data_root = artifact
+        else:
+            candidates = list(artifact.rglob(summary_name))
+            if len(candidates) != 1:
+                raise ValueError(
+                    "extracted atlas directory must contain exactly one "
+                    "neurocore-kimi-20-expert-summary.json"
+                )
+            data_root = candidates[0].parent
+
+        def read_entry(name: str) -> bytes:
+            path = data_root / name
+            try:
+                return path.read_bytes()
+            except OSError as exc:
+                raise ValueError(f"source atlas file is missing: {name}") from exc
+    elif artifact.is_file():
+        archive = ZipFile(artifact)
+
+        def read_entry(name: str) -> bytes:
+            try:
+                return archive.read(name)
+            except KeyError as exc:
+                raise ValueError(f"source atlas ZIP entry is missing: {name}") from exc
+    else:
+        raise FileNotFoundError(f"atlas input does not exist: {artifact}")
+
+    try:
+        summary = json.loads(read_entry("neurocore-kimi-20-expert-summary.json"))
         if (summary.get("status") != "VERIFIED_MULTI_EXPERT_KIMI_TENSOR_ATLAS"
                 or summary.get("registered_expert_count") != 20
                 or summary.get("layer") != 1 or summary.get("projection") != "w1"):
             raise ValueError("source artifact is not the verified 20-expert Layer-1 W1 atlas")
+        if len(summary.get("experts", [])) != 20:
+            raise ValueError("source atlas must enumerate exactly 20 experts")
+
         for expert in summary["experts"]:
             record_name = (
                 "neurocore-kimi-20-expert-atlas/records/"
                 + expert["atom_id"] + ".json"
             )
-            record = json.loads(archive.read(record_name))
-            blob_name = "neurocore-kimi-20-expert-atlas/" + record["blob_relative_path"]
-            raw = archive.read(blob_name)
+            record = json.loads(read_entry(record_name))
+            blob_name = (
+                "neurocore-kimi-20-expert-atlas/"
+                + record["blob_relative_path"]
+            )
+            raw = read_entry(blob_name)
             digest = hashlib.sha256(raw).hexdigest()
             if digest != record["decoded_tensor_sha256"]:
-                raise ValueError(f"decoded tensor SHA-256 mismatch for expert {expert['expert']}")
+                raise ValueError(
+                    f"decoded tensor SHA-256 mismatch for expert {expert['expert']}"
+                )
             values = np.frombuffer(raw, dtype="<f4")
             if (values.size != record["value_count"]
                     or not np.isfinite(values).all()
                     or record["group_size"] != 32):
-                raise ValueError(f"decoded tensor inventory/shape invalid for expert {expert['expert']}")
+                raise ValueError(
+                    f"decoded tensor inventory/shape invalid for expert {expert['expert']}"
+                )
             tiles = values.reshape(-1, 32)
             if samples_per_expert * 2 > len(tiles):
                 raise ValueError("requested train/holdout sample exceeds expert tensor size")
@@ -152,10 +197,13 @@ def _load_holdout(artifact: Path, samples_per_expert: int, seed: int):
                 "sample_train_tiles": samples_per_expert,
                 "sample_holdout_tiles": samples_per_expert,
             })
+    finally:
+        if archive is not None:
+            archive.close()
+
     train = np.concatenate(train_parts).astype(np.float32, copy=False)
     tests = [part.astype(np.float32, copy=False) for part in test_parts]
     return summary, train, tests, names, verified, sample_records
-
 
 def _lossless_exact_tile_baseline(test_parts, names):
     payloads = []
