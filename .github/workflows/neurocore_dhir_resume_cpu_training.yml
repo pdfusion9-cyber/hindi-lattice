@@ -1,0 +1,160 @@
+name: NeuroCore Dhīr-2B bounded CPU resume training
+
+on:
+  push:
+    branches:
+      - feat/neurocore-document-learning-app-integration-20261224
+    paths:
+      - "models/neurocore_edge/full_weight_training.py"
+      - "models/neurocore_edge/test_full_weight_training.py"
+      - "models/neurocore_edge/full_weight_training_approval.json"
+      - "models/neurocore_edge/prepare_gsm8k_dataset.py"
+      - "models/neurocore_edge/dhir_vendor/**"
+      - ".github/workflows/neurocore_dhir_resume_cpu_training.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  resume-dense-training:
+    name: Resume verified Dhīr-2B checkpoint for one additional CPU optimizer step
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      TOKENIZERS_PARALLELISM: "false"
+      PYTHONPATH: models/neurocore_edge
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.6.0+cpu"
+          python -m pip install "transformers==4.57.3" "safetensors==0.5.3" "accelerate==1.4.0" "huggingface_hub"
+      - name: Compile trainer and execute all fail-closed tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile full_weight_training.py test_full_weight_training.py prepare_gsm8k_dataset.py dhir_vendor/modeling_dhir.py
+          python -m unittest -v test_full_weight_training.py
+      - name: Validate exact bounded owner continuation approval
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          approval = json.loads(Path("models/neurocore_edge/full_weight_training_approval.json").read_text())
+          assert approval["approved"] is True
+          assert approval["approval_scope"] == "internal_research_full_base_weight_owner_authorized_continuation"
+          assert approval["approval_id"] == "neurocore-gsm8k-mit-owner-continuation-20261225"
+          assert approval["supersedes_approval_id"] == "neurocore-gsm8k-mit-internal-pilot-20261220"
+          assert approval["maximum_optimizer_steps"] == 2
+          assert approval["owner_authorization"]["basis"] == "explicit_project_owner_instruction_in_conversation"
+          assert approval["owner_authorization"]["independent_review_claimed"] is False
+          assert approval["independent_reviewers"] == []
+          assert approval["commercial_training_allowed"] is False
+          assert approval["public_redistribution_allowed"] is False
+          print("PASS: owner-authorized internal continuation is capped at two TOTAL optimizer steps.")
+          PY
+      - name: Rebuild exact pinned GSM8K train and held-out validation splits
+        run: |
+          python models/neurocore_edge/prepare_gsm8k_dataset.py --output-dir models/neurocore_edge/gsm8k_openai_mit
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("models/neurocore_edge/gsm8k_openai_mit")
+          manifest = json.loads((root / "dataset_manifest.json").read_text())
+          assert manifest["dataset_id"] == "openai_gsm8k_mit_full_weight_v1"
+          assert manifest["source"]["revision"] == "3101c7d5072418e28b9008a6636bde82a006892c"
+          assert manifest["source"]["license_id"] == "MIT"
+          assert manifest["train"]["kept_rows"] > 7000
+          assert manifest["validation"]["kept_rows"] > 1000
+          assert (root / "train.jsonl").is_file()
+          assert (root / "validation.jsonl").is_file()
+          assert (root / "LICENSE").is_file()
+          print(json.dumps(manifest, indent=2))
+          PY
+      - name: Download previously verified one-step Dhīr-2B full-dense checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-full-dense-checkpoint
+          path: artifacts/source-checkpoint
+          repository: ${{ github.repository }}
+          run-id: 50629851571
+          github-token: ${{ github.token }}
+      - name: Verify source checkpoint provenance and optimizer state
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("artifacts/source-checkpoint/full_weight_checkpoint")
+          manifest = json.loads((root / "training_manifest.json").read_text())
+          assert manifest["checkpoint_kind"] == "full_dense_dhir_neurocore"
+          assert manifest["base_weights_updated"] is True
+          assert manifest["steps_completed"] == 1
+          assert manifest["base_model_id"] == "zenteiq-ai/Dhir-2B"
+          assert manifest["base_model_revision"] == "7cbe444cd1e45e25197cfa0f683b2cb575858169"
+          assert manifest["architecture_version"] == "0.5.0-dhir-native-noexperts"
+          assert manifest["dataset_id"] == "openai_gsm8k_mit_full_weight_v1"
+          assert manifest["approval_id"] == "neurocore-gsm8k-mit-internal-pilot-20261220"
+          assert manifest["experts"] is False and manifest["lora"] is False and manifest["adapters"] is False
+          assert (root / "optimizer_state.pt").is_file()
+          assert (root / "backbone").is_dir()
+          assert (root / "tokenizer").is_dir()
+          print("PASS: source checkpoint is exactly the approved one-step dense Dhīr-2B checkpoint.")
+          PY
+      - name: Resume from step 1 and perform only the second full-dense CPU optimizer step
+        run: |
+          python models/neurocore_edge/full_weight_training.py \
+            --steps 2 --threads 4 --max-walltime-minutes 330 \
+            --max-sequence-length 256 --checkpoint-every-steps 1 \
+            --resume-from artifacts/source-checkpoint/full_weight_checkpoint \
+            --output-dir artifacts/neurocore-full-weight-resumed
+      - name: Verify optimizer step 2, checkpoint, cursor and validation accounting
+        if: success()
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report_path = Path("artifacts/neurocore-full-weight-resumed/full_weight_training_report.json")
+          checkpoint = Path("artifacts/neurocore-full-weight-resumed/full_weight_checkpoint")
+          report = json.loads(report_path.read_text())
+          manifest = json.loads((checkpoint / "training_manifest.json").read_text())
+          assert report["status"] == "FULL_DENSE_WEIGHTS_UPDATED"
+          assert report["validation_only"] is False
+          assert report["steps_completed_total"] == 2
+          assert report["steps_completed_this_session"] == 1
+          assert len(report["step_losses_this_session"]) == 1
+          assert report["base_weights_trainable"] is True
+          assert report["experts"] is False and report["lora"] is False and report["adapters"] is False
+          assert manifest["steps_completed"] == 2
+          assert manifest["approval_id"] == "neurocore-gsm8k-mit-owner-continuation-20261225"
+          assert manifest["training_data_cursor"] == report["training_data_cursor_after_session"]
+          assert (checkpoint / "optimizer_state.pt").is_file()
+          assert report["held_out_validation_examples_total"] == (
+              report["held_out_validation_examples_evaluated"]
+              + report["held_out_validation_examples_skipped_overlength"]
+              + report["held_out_validation_examples_eligible_not_evaluated_due_budget"]
+          )
+          assert len(report["training_row_ids_this_session"]) == 1
+          print(json.dumps(report, indent=2))
+          PY
+      - name: Preserve resumed dense checkpoint and training report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-dhir2b-full-dense-step2-checkpoint
+          path: artifacts/neurocore-full-weight-resumed/
+          if-no-files-found: warn
+          retention-days: 30
+          compression-level: 1
