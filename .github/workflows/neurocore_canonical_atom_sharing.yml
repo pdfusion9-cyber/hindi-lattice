@@ -1,0 +1,32 @@
+name: NeuroCore canonical atom sharing verification
+
+on:
+  push:
+    branches:
+      - feat/neurocore-ucas-canonical-atoms-20261225
+    paths:
+      - "models/neurocore_edge/canonical_atom_sharing.py"
+      - "models/neurocore_edge/test_canonical_atom_sharing.py"
+      - "models/neurocore_edge/CANONICAL_ATOM_SHARING.md"
+      - ".github/workflows/neurocore_canonical_atom_sharing.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exact-atom-codec:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile and run canonical atom safety tests
+        run: |
+          python -m py_compile models/neurocore_edge/canonical_atom_sharing.py models/neurocore_edge/test_canonical_atom_sharing.py
+          cd models/neurocore_edge
+          python -m unittest -v test_canonical_atom_sharing.py
