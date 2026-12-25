@@ -207,17 +207,22 @@ class TensorCodes:
                     or len(self.dense_residual_values) != tile_count * dense_bytes_per_tile):
                 raise AtomFactorizationError("dense int4 residual inventory is inconsistent")
         elif self.residual_mode == "adaptive_int4":
+            if len(self.residual_counts) != tile_count:
+                raise AtomFactorizationError("adaptive int4 residual count inventory is inconsistent")
             dense_tiles = sum(count == 255 for count in self.residual_counts)
-            sparse_tiles = sum(count != 255 for count in self.residual_counts)
-            if (len(self.residual_counts) != tile_count
-                    or len(self.residual_positions) != len(self.residual_values)
-                    or any(count > atom_dim for count in self.residual_counts if count != 255)
-                    or len(self.dense_residual_values) != dense_tiles * dense_bytes_per_tile
-                    or sum(count for count in self.residual_counts if count != 255)
-                       != len(self.residual_positions)
-                    or (sparse_tiles == 0 and self.residual_positions)
-                    or (dense_tiles == 0 and self.dense_residual_values)):
+            sparse_total = sum(count for count in self.residual_counts if count != 255)
+            if (any(count > atom_dim for count in self.residual_counts if count != 255)
+                    or sparse_total != len(self.residual_positions)
+                    or len(self.residual_values) != (sparse_total + 1) // 2
+                    or len(self.dense_residual_values) != dense_tiles * dense_bytes_per_tile):
                 raise AtomFactorizationError("adaptive int4 residual inventory is inconsistent")
+            if sparse_total % 2 and self.residual_values and self.residual_values[-1] & 0xF0:
+                raise AtomFactorizationError("adaptive int4 sparse padding nibble must be zero")
+            if atom_dim % 2 and any(
+                self.dense_residual_values[offset + dense_bytes_per_tile - 1] & 0xF0
+                for offset in range(0, len(self.dense_residual_values), dense_bytes_per_tile)
+            ):
+                raise AtomFactorizationError("adaptive int4 dense padding nibble must be zero")
         else:
             raise AtomFactorizationError("unsupported residual mode")
 
@@ -252,7 +257,9 @@ class TensorCodes:
                     signed = quantized if quantized < 128 else quantized - 256
                     block[position] += signed * scale
                 residual_offset += count
-            elif self.residual_mode == "dense_int4" or self.residual_counts[tile] == 255:
+            elif self.residual_mode == "dense_int4" or (
+                self.residual_mode == "adaptive_int4" and self.residual_counts[tile] == 255
+            ):
                 packed = self.dense_residual_values[
                     dense_offset:dense_offset + dense_bytes_per_tile
                 ]
@@ -272,8 +279,9 @@ class TensorCodes:
                     if not 0 <= position < atom_dim or position in seen:
                         raise AtomFactorizationError("invalid or duplicate adaptive residual position")
                     seen.add(position)
-                    quantized = self.residual_values[offset]
-                    signed = quantized if quantized < 128 else quantized - 256
+                    packed_value = self.residual_values[offset // 2]
+                    nibble = (packed_value & 0x0F) if offset % 2 == 0 else (packed_value >> 4)
+                    signed = nibble if nibble < 8 else nibble - 16
                     if signed == -8:
                         raise AtomFactorizationError("adaptive int4 residual uses reserved -8 code")
                     block[position] += signed * scale
