@@ -73,13 +73,17 @@ def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int) -> bytes:
     elif tensor.residual_mode == "adaptive_int4":
         tile_count = len(tensor.residual_scales)
         dense_tiles = sum(count == 255 for count in tensor.residual_counts)
+        sparse_total = sum(count for count in tensor.residual_counts if count != 255)
         if (len(tensor.residual_counts) != tile_count
-                or len(tensor.residual_positions) != len(tensor.residual_values)
                 or any(count > 32 for count in tensor.residual_counts if count != 255)
-                or sum(count for count in tensor.residual_counts if count != 255)
-                   != len(tensor.residual_positions)
-                or len(tensor.dense_residual_values) != dense_tiles * 16):
+                or sparse_total != len(tensor.residual_positions)
+                or len(tensor.residual_values) != (sparse_total + 1) // 2
+                or len(tensor.dense_residual_values) != dense_tiles * 16
+                or any(not 0 <= value < (1 << (8 * pos_width))
+                       for value in tensor.residual_positions)):
             raise LazyAtomArchiveError("adaptive int4 residual inventory is inconsistent")
+        if sparse_total % 2 and tensor.residual_values and tensor.residual_values[-1] & 0xF0:
+            raise LazyAtomArchiveError("adaptive int4 sparse padding nibble must be zero")
         residual_sections = (
             bytes(tensor.residual_counts),
             b"".join(int(value).to_bytes(pos_width, "little")
@@ -375,6 +379,19 @@ class LazyModelAtomArchive:
                 residual_layout_valid = (
                     residual_total == 0 and dense_residual_bytes == expected_dense_bytes
                 )
+            elif residual_mode == "adaptive_int4":
+                dense_bytes_per_tile = (atom_dim + 1) // 2
+                dense_tiles, remainder = divmod(dense_residual_bytes, dense_bytes_per_tile)
+                sparse_tiles = tile_count - dense_tiles
+                expected_raw_bytes = (
+                    common_raw_bytes + scale_count + residual_total * pos_width
+                    + (residual_total + 1) // 2 + dense_residual_bytes
+                )
+                residual_layout_valid = (
+                    remainder == 0 and 0 <= dense_tiles <= tile_count
+                    and 0 <= sparse_tiles
+                    and residual_total <= sparse_tiles * atom_dim
+                )
             else:
                 raise LazyAtomArchiveError(f"{name}: unsupported residual mode")
             if (id_count != tile_count * terms or scale_count != tile_count
@@ -470,10 +487,28 @@ class LazyModelAtomArchive:
             if len(dense_values) != dense_residual_bytes:
                 raise LazyAtomArchiveError(f"{name}: truncated dense int4 residuals")
             position += dense_residual_bytes
+        elif residual_mode == "adaptive_int4":
+            counts_raw = raw[position:position + scale_count]
+            if len(counts_raw) != scale_count:
+                raise LazyAtomArchiveError(f"{name}: truncated adaptive residual counts")
+            position += scale_count
+            residual_counts = tuple(counts_raw)
+            positions = read_ids(residual_total, pos_width)
+            sparse_bytes = (residual_total + 1) // 2
+            residual_values = raw[position:position + sparse_bytes]
+            if len(residual_values) != sparse_bytes:
+                raise LazyAtomArchiveError(f"{name}: truncated adaptive sparse int4 residuals")
+            position += sparse_bytes
+            dense_values = raw[position:position + dense_residual_bytes]
+            if len(dense_values) != dense_residual_bytes:
+                raise LazyAtomArchiveError(f"{name}: truncated adaptive dense int4 residuals")
+            position += dense_residual_bytes
         else:
             raise LazyAtomArchiveError(f"{name}: unsupported residual mode")
         if (position != len(raw)
-                or (residual_mode == "sparse_int8" and sum(residual_counts) != residual_total)):
+                or (residual_mode == "sparse_int8" and sum(residual_counts) != residual_total)
+                or (residual_mode == "adaptive_int4"
+                    and sum(count for count in residual_counts if count != 255) != residual_total)):
             raise LazyAtomArchiveError(f"{name}: invalid tensor chunk section boundaries")
         codes = TensorCodes(
             tuple(record["shape"]), int(record["terms"]), ids, coefficients,
