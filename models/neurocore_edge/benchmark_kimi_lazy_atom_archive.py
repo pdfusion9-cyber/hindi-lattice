@@ -295,10 +295,12 @@ def _encode_adaptive_int4(values: np.ndarray, atoms: np.ndarray, terms: int,
     sparse_rows = ~chosen_dense
     sparse_mask = np.zeros((rows, atom_dim), dtype=bool)
     if np.any(sparse_rows):
-        sparse_mask[row_ids[sparse_rows, None], order[sparse_rows, :][
-            np.arange(np.count_nonzero(sparse_rows))[:, None],
-            np.arange(atom_dim)[None, :] < chosen_k[sparse_rows, None]
-        ]] = True
+        selected_rows = np.flatnonzero(sparse_rows)
+        selected_order = order[sparse_rows]
+        selected_counts = chosen_k[sparse_rows]
+        rank_mask = np.arange(atom_dim)[None, :] < selected_counts[:, None]
+        row_grid = np.broadcast_to(selected_rows[:, None], selected_order.shape)
+        sparse_mask[row_grid[rank_mask], selected_order[rank_mask]] = True
     sparse_quantized = np.where(sparse_mask, q_all, 0).astype(np.int8)
     dense_quantized = q_all[chosen_dense].astype(np.int16)
     packed_dense = b""
