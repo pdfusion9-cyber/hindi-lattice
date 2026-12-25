@@ -39,6 +39,8 @@ def classify_tensor_key(key: str) -> dict[str, Any]:
         role = "shared_expert"
     elif expert_match and "shared_expert" not in lowered and "shared_experts" not in lowered:
         role = "routed_expert"
+    elif "block_sparse_moe.routed_expert_" in lowered:
+        role = "routed_latent"
     elif any(token in lowered for token in ("router", "block_sparse_moe.gate", "expert_gate")):
         role = "router"
     elif any(token in lowered for token in ("self_attn", "attention", ".kda.", ".mla.", ".dsa.", "indexer")):
@@ -47,6 +49,12 @@ def classify_tensor_key(key: str) -> dict[str, Any]:
         role = "embedding"
     elif "lm_head" in lowered or "output_projection" in lowered:
         role = "output_head"
+    elif "mm_projector." in lowered:
+        role = "multimodal_projector"
+    elif "res_proj." in lowered or "res_proj" in lowered:
+        role = "residual_projection"
+    elif lowered.endswith("norm.weight") or "layernorm.weight" in lowered:
+        role = "normalization"
     elif any(token in lowered for token in (".mlp.", "dense_h_to_4h", "dense_4h_to_h")):
         role = "mlp"
     else:
@@ -118,7 +126,14 @@ def build_tensor_catalog(
         if shard.startswith("/") or ".." in Path(shard).parts:
             raise ValueError(f"{key}: unsafe shard path {shard!r}")
         role = classify_tensor_key(key)
-        tensor_records[key] = {"name": key, "shard": shard, **role}
+        storage_kind = (
+            "mxfp4_packed"
+            if key.endswith(".weight_packed")
+            else "mxfp4_e8m0_scale"
+            if key.endswith(".weight_scale")
+            else "native"
+        )
+        tensor_records[key] = {"name": key, "shard": shard, "storage_kind": storage_kind, **role}
         shard_to_keys.setdefault(shard, []).append(key)
 
     shard_records: dict[str, dict[str, Any]] = {}
