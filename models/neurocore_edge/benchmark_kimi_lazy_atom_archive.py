@@ -755,6 +755,38 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             archive_path = archive_dir / (
                 f"ncaf3_a{requested_atoms}_t{terms}_{archive_suffix}.ncaf3"
             )
+            # Run all dictionary/coefficient precision combinations through the
+            # actual NCBAF3 writer and lazy decoder; report whole archive bytes.
+            precision_pairs = (
+                ("fp16", "fp16"), ("int8", "int8"),
+                ("int6", "int6"), ("int4", "int4"),
+                ("int4", "fp16"), ("fp16", "int4"),
+            )
+            quantized_archive_summaries = []
+            for dict_precision, coeff_precision in precision_pairs:
+                qpath = archive_dir / (
+                    f"ncaf3_a{requested_atoms}_t{terms}_{archive_suffix}_"
+                    f"d{dict_precision}_c{coeff_precision}.ncaf3"
+                )
+                qsummary = write_lazy_archive(
+                    model_pack, qpath, compression_level=6,
+                    dictionary_precision=dict_precision,
+                    coefficient_precision=coeff_precision,
+                )
+                qreader = LazyModelAtomArchive.open(qpath)
+                q_sse = 0.0
+                q_signal = 0.0
+                for tensor_name, original in zip(names, tests):
+                    qdecoded = np.asarray(qreader.decode(tensor_name), dtype=np.float32).reshape(original.shape)
+                    qerr = original.astype(np.float64) - qdecoded.astype(np.float64)
+                    q_sse += float(np.sum(qerr * qerr))
+                    q_signal += float(np.sum(original.astype(np.float64) ** 2))
+                qsummary["relative_rmse_holdout"] = math.sqrt(q_sse / max(q_signal, 1e-30))
+                qsummary["archive_bytes_actual"] = qpath.stat().st_size
+                qsummary["ratio_vs_decoded_fp32"] = source_fp32_bytes / qpath.stat().st_size
+                qsummary["dictionary_precision"] = dict_precision
+                qsummary["coefficient_precision"] = coeff_precision
+                quantized_archive_summaries.append(qsummary)
             write_summary = write_lazy_archive(
                 model_pack, archive_path, compression_level=6
             )
@@ -869,6 +901,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 "cache_repeat_seconds": cache_seconds,
                 "cache_stats": cache.stats(),
                 "writer_summary": write_summary,
+                "quantized_archive_precision_sweep": quantized_archive_summaries,
                 "archive_path": str(archive_path),
             })
 
