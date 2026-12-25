@@ -43,28 +43,49 @@ def _activation_projection_probe_metrics(
     reconstructions: list[np.ndarray],
     probe_count: int,
     seed: int,
+    input_dim: int = 3584,
 ) -> dict:
-    """Measure sampled tile linear-operator sensitivity under seeded synthetic probes.
+    """Compare sampled Kimi W1 matrix projections under synthetic activations.
 
-    Each 32-value weight tile is treated as a local projection row. This is not
-    a full Kimi expert/transformer forward pass and probes are not model-derived
-    hidden states; it is a reproducible operator-level stress test.
+    Each input item contains contiguous 32-value tiles sampled as complete
+    source matrix rows. Reassembling yields [sampled_output_rows, 3584] W1
+    submatrices. Activations are synthetic, not captured Kimi hidden states.
     """
+    tile_dim = 32
     if probe_count < 1 or probe_count > 128:
         raise ValueError("projection probe count must be between 1 and 128")
-    original = np.concatenate(originals, axis=0).astype(np.float32, copy=False)
-    reconstructed = np.concatenate(reconstructions, axis=0).astype(np.float32, copy=False)
-    if original.shape != reconstructed.shape or original.ndim != 2 or original.shape[1] != 32:
-        raise ValueError("projection probe inputs must be matching [tiles, 32] arrays")
+    if input_dim < 1 or input_dim % tile_dim:
+        raise ValueError("W1 projection input_dim must be a positive multiple of 32")
+    if len(originals) != len(reconstructions) or not originals:
+        raise ValueError("W1 projection probe requires matching non-empty expert lists")
+
+    tiles_per_row = input_dim // tile_dim
+    original_matrices = []
+    reconstructed_matrices = []
+    total_rows = 0
+    for original_tiles, reconstructed_tiles in zip(originals, reconstructions):
+        original_tiles = np.asarray(original_tiles, dtype=np.float32)
+        reconstructed_tiles = np.asarray(reconstructed_tiles, dtype=np.float32)
+        if original_tiles.shape != reconstructed_tiles.shape:
+            raise ValueError("original and reconstructed W1 tile arrays do not match")
+        if original_tiles.ndim != 2 or original_tiles.shape[1] != tile_dim:
+            raise ValueError("W1 probe tiles must have shape [tile_count, 32]")
+        if len(original_tiles) == 0 or len(original_tiles) % tiles_per_row:
+            raise ValueError("W1 tiles must preserve complete contiguous matrix rows")
+        original_matrix = original_tiles.reshape(-1, input_dim)
+        reconstructed_matrix = reconstructed_tiles.reshape(-1, input_dim)
+        original_matrices.append(original_matrix)
+        reconstructed_matrices.append(reconstructed_matrix)
+        total_rows += original_matrix.shape[0]
 
     rng = np.random.default_rng(seed)
     distributions = {
-        "isotropic_gaussian": rng.standard_normal((probe_count, 32)),
-        "relu_positive": np.maximum(rng.standard_normal((probe_count, 32)), 0.0),
-        "student_t3_clipped": np.clip(rng.standard_t(3, (probe_count, 32)), -8.0, 8.0),
+        "isotropic_gaussian": rng.standard_normal((probe_count, input_dim)),
+        "relu_positive": np.maximum(rng.standard_normal((probe_count, input_dim)), 0.0),
+        "student_t3_clipped": np.clip(rng.standard_t(3, (probe_count, input_dim)), -8.0, 8.0),
         "sparse_25_percent": (
-            rng.standard_normal((probe_count, 32))
-            * (rng.random((probe_count, 32)) < 0.25)
+            rng.standard_normal((probe_count, input_dim))
+            * (rng.random((probe_count, input_dim)) < 0.25)
         ),
     }
     results = {}
@@ -72,25 +93,38 @@ def _activation_projection_probe_metrics(
         probes = np.asarray(probes, dtype=np.float32)
         rms = np.sqrt(np.mean(probes.astype(np.float64) ** 2, axis=1, keepdims=True))
         probes = probes / np.maximum(rms, 1e-12).astype(np.float32)
-        reference_outputs = original @ probes.T
-        reconstructed_outputs = reconstructed @ probes.T
-        diff = reference_outputs.astype(np.float64) - reconstructed_outputs.astype(np.float64)
-        ref64 = reference_outputs.astype(np.float64)
-        rel_rmse = math.sqrt(float(np.sum(diff * diff)) / max(float(np.sum(ref64 * ref64)), 1e-30))
+
+        error_sse = 0.0
+        reference_sse = 0.0
+        reconstructed_sse = 0.0
+        cross_sum = 0.0
+        for original_matrix, reconstructed_matrix in zip(original_matrices, reconstructed_matrices):
+            reference_outputs = probes @ original_matrix.T
+            reconstructed_outputs = probes @ reconstructed_matrix.T
+            ref64 = reference_outputs.astype(np.float64)
+            rec64 = reconstructed_outputs.astype(np.float64)
+            diff = ref64 - rec64
+            error_sse += float(np.sum(diff * diff))
+            reference_sse += float(np.sum(ref64 * ref64))
+            reconstructed_sse += float(np.sum(rec64 * rec64))
+            cross_sum += float(np.sum(ref64 * rec64))
+
+        rel_rmse = math.sqrt(error_sse / max(reference_sse, 1e-30))
         denominator = math.sqrt(
-            max(float(np.sum(ref64 * ref64)), 1e-30)
-            * max(float(np.sum(reconstructed_outputs.astype(np.float64) ** 2)), 1e-30)
+            max(reference_sse, 1e-30) * max(reconstructed_sse, 1e-30)
         )
-        cosine = float(np.sum(ref64 * reconstructed_outputs.astype(np.float64)) / denominator)
         results[name] = {
             "relative_projection_rmse": rel_rmse,
-            "projection_cosine_similarity": cosine,
+            "projection_cosine_similarity": cross_sum / denominator,
             "probe_count": probe_count,
-            "tile_count": int(original.shape[0]),
+            "sampled_w1_output_rows": total_rows,
+            "w1_input_dim": input_dim,
+            "tiles_per_w1_row": tiles_per_row,
         }
     return {
-        "scope": "sampled_32_value_tile_linear_operator_only",
-        "probe_source": "seeded_synthetic_not_model_hidden_states",
+        "scope": "sampled_kimi_w1_matrix_projection_operator",
+        "probe_source": "seeded_synthetic_activations_not_model_hidden_states",
+        "expert_matrices": len(original_matrices),
         "distributions": results,
     }
 
@@ -400,7 +434,8 @@ def _encode_adaptive_int4(values: np.ndarray, atoms: np.ndarray, terms: int,
     )
 
 
-def _load_holdout(artifact: Path, samples_per_expert: int, seed: int):
+def _load_holdout(artifact: Path, samples_per_expert: int, seed: int,
+                  sample_rows_per_expert: int | None = None):
     """Read either the original ZIP or an extracted GitHub Actions artifact directory."""
     rng = np.random.default_rng(seed)
     train_parts, test_parts, names = [], [], []
@@ -472,14 +507,34 @@ def _load_holdout(artifact: Path, samples_per_expert: int, seed: int):
                 raise ValueError(
                     f"decoded tensor inventory/shape invalid for expert {expert['expert']}"
                 )
-            tiles = values.reshape(-1, 32)
-            if samples_per_expert * 2 > len(tiles):
-                raise ValueError("requested train/holdout sample exceeds expert tensor size")
-            permutation = rng.permutation(len(tiles))
-            train_parts.append(tiles[permutation[:samples_per_expert]].copy())
-            test_parts.append(tiles[
-                permutation[samples_per_expert:2 * samples_per_expert]
-            ].copy())
+            if sample_rows_per_expert is not None:
+                # Source Kimi Layer-1 W1 tensors have input width 3584.
+                # Preserve complete rows (112 adjacent 32-value tiles) to
+                # reconstruct sampled W1 matrices for operator-level probes.
+                w1_input_dim = 3584
+                if values.size % w1_input_dim:
+                    raise ValueError(
+                        f"W1 expert {expert['expert']} value count is not divisible by input_dim={w1_input_dim}"
+                    )
+                matrix = values.reshape(-1, w1_input_dim)
+                if sample_rows_per_expert < 1 or sample_rows_per_expert * 2 > matrix.shape[0]:
+                    raise ValueError("requested train/holdout rows exceed expert tensor dimensions")
+                permutation = rng.permutation(matrix.shape[0])
+                train_rows = matrix[permutation[:sample_rows_per_expert]].copy()
+                holdout_rows = matrix[
+                    permutation[sample_rows_per_expert:2 * sample_rows_per_expert]
+                ].copy()
+                train_parts.append(train_rows.reshape(-1, 32))
+                test_parts.append(holdout_rows.reshape(-1, 32))
+            else:
+                tiles = values.reshape(-1, 32)
+                if samples_per_expert * 2 > len(tiles):
+                    raise ValueError("requested train/holdout sample exceeds expert tensor size")
+                permutation = rng.permutation(len(tiles))
+                train_parts.append(tiles[permutation[:samples_per_expert]].copy())
+                test_parts.append(tiles[
+                    permutation[samples_per_expert:2 * samples_per_expert]
+                ].copy())
             names.append(
                 "language_model.model.layers.1.block_sparse_moe.experts."
                 + str(expert["expert"]) + ".w1"
@@ -490,8 +545,11 @@ def _load_holdout(artifact: Path, samples_per_expert: int, seed: int):
                 "tensor_key": record["source_tensor_key"],
                 "decoded_values_full_tensor": int(values.size),
                 "decoded_sha256": digest,
-                "sample_train_tiles": samples_per_expert,
-                "sample_holdout_tiles": samples_per_expert,
+                "sample_train_tiles": int(len(train_parts[-1])),
+                "sample_holdout_tiles": int(len(test_parts[-1])),
+                "sample_rows_per_expert": sample_rows_per_expert,
+                "w1_input_dim": 3584 if sample_rows_per_expert is not None else None,
+                "complete_w1_rows_preserved": sample_rows_per_expert is not None,
             })
     finally:
         if archive is not None:
@@ -572,9 +630,10 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         residual_modes: tuple[str, ...] | None = None,
         adaptive_target_rmse: float = 0.06,
         adaptive_target_rmses: tuple[float, ...] | None = None,
-        projection_probes: int = 0) -> dict:
+        projection_probes: int = 0,
+        sample_rows_per_expert: int | None = None) -> dict:
     summary, train, tests, names, verified, sample_records = _load_holdout(
-        artifact, samples_per_expert, seed
+        artifact, samples_per_expert, seed, sample_rows_per_expert
     )
     if len(tests) != 20 or len(verified) != 20:
         raise ValueError("expected exactly 20 verified expert tensors")
@@ -735,7 +794,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 reconstruction_sse / max(signal_sse, 1e-30)
             )
             projection_metrics = (
-                _activation_projection_probe_metrics(tests, reconstructed_parts, projection_probes, seed)
+                _activation_projection_probe_metrics(tests, reconstructed_parts, projection_probes, seed, input_dim=3584)
                 if reconstructed_parts is not None else None
             )
 
@@ -845,6 +904,9 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         "adaptive_target_rmses_tested": list(target_values) if "adaptive_int4" in requested_modes else [],
         "sample_split_seed": seed,
         "samples_per_expert_for_train_and_holdout": samples_per_expert,
+        "sample_rows_per_expert_for_train_and_holdout": sample_rows_per_expert,
+        "w1_projection_input_dim": 3584 if sample_rows_per_expert is not None else None,
+        "projection_probe_scope": "sampled complete Kimi W1 rows with seeded synthetic activations" if projection_probes and sample_rows_per_expert is not None else ("32-value tile operator only" if projection_probes else None),
         "source_records": sample_records,
         "ncaf3_configurations": configurations,
         "caveats": [
@@ -852,7 +914,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             "The 20 expert tensors are not the complete Kimi checkpoint.",
             "MXFP4 comparison estimates one U8 scale byte per 32-value group; packed nibble bytes are exact from the format.",
             "Relative RMSE measures tensor weights, not model logits, perplexity, or task quality.",
-            "Activation projection probes are seeded synthetic 32-value tile-level operator checks, not model-derived Kimi hidden states or end-to-end transformer inference.",
+            "Activation projection probes reassemble complete sampled Kimi W1 rows and apply seeded synthetic activations at the full 3584-value input width; they are not captured model hidden states or end-to-end transformer inference.",
             "Dense INT4 uses symmetric signed residual codes in [-7, +7]; -8 is reserved.",
             "Adaptive INT4 reports per-tile sparse/dense selection counts and target-hit coverage for each tested threshold.",
             "No Kimi inference, model-level quality test, NeuroCore parameter update, or distillation was run.",
@@ -899,7 +961,9 @@ def main():
         float(part.strip()) for part in value.split(",") if part.strip()
     ), default=None, help="comma-separated adaptive INT4 per-tile relative error targets")
     parser.add_argument("--projection-probes", type=int, default=0,
-                        help="per-distribution synthetic 32-value activation probes; 0 disables projection sensitivity checks")
+                        help="per-distribution synthetic full-W1-input activation probes; 0 disables projection sensitivity checks")
+    parser.add_argument("--sample-rows-per-expert", type=int, default=None,
+                        help="sample complete 3584-wide W1 rows per expert for matrix-level projection probes")
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
     result = run(
@@ -912,6 +976,7 @@ def main():
         adaptive_target_rmse=args.adaptive_target_rmse,
         adaptive_target_rmses=args.adaptive_target_rmses,
         projection_probes=args.projection_probes,
+        sample_rows_per_expert=args.sample_rows_per_expert,
     )
     print(json.dumps({
         "status": result["status"],
