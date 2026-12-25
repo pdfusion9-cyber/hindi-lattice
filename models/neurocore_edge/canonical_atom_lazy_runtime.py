@@ -38,6 +38,17 @@ from canonical_atom_quantization import (
     encode_dictionary,
     packed_size,
 )
+from hierarchical_block_patterns import (
+    BlockPatternError,
+    bits_required as pattern_bits_required,
+    build_hierarchical_patterns,
+    decode_hierarchical_sequence,
+    deserialize_pattern_dictionaries,
+    pack_unsigned,
+    packed_size as pattern_packed_size,
+    serialize_pattern_dictionaries,
+    unpack_unsigned,
+)
 
 MAGIC = b"NCBAF3\0\0"
 VERSION = 3
@@ -62,12 +73,12 @@ def _coefficient_section_lengths(precision: str, count: int, terms: int) -> tupl
 
 def _tensor_chunk(
     tensor: TensorCodes,
-    id_width: int,
     pos_width: int,
     atom_dim: int,
-    atom_id_remap: tuple[int, ...],
+    encoded_atom_ids: tuple[int, ...],
+    id_stream_bits: int,
     coefficient_precision: str,
-) -> tuple[bytes, int, int]:
+) -> tuple[bytes, int, int, int]:
     if len(tensor.atom_ids) != len(tensor.coefficients):
         raise LazyAtomArchiveError("atom ID/coefficient inventory mismatch")
     if len(tensor.residual_scales) < 1:
@@ -122,10 +133,9 @@ def _tensor_chunk(
     else:
         raise LazyAtomArchiveError("unsupported residual mode")
     try:
-        if any(type(value) is not int or not 0 <= value < len(atom_id_remap)
-               for value in tensor.atom_ids):
-            raise LazyAtomArchiveError("tensor references an atom outside the original dictionary")
-        mapped_ids = tuple(atom_id_remap[value] for value in tensor.atom_ids)
+        if len(encoded_atom_ids) < 0:
+            raise LazyAtomArchiveError("encoded atom reference sequence is invalid")
+        id_raw = pack_unsigned(encoded_atom_ids, id_stream_bits)
         coefficient_scales, coefficient_codes, _ = encode_coefficients(
             tensor.coefficients, tensor.terms, coefficient_precision
         )
@@ -135,13 +145,15 @@ def _tensor_chunk(
         if len(coefficient_scales) != scale_bytes or len(coefficient_codes) != code_bytes:
             raise LazyAtomArchiveError("encoded coefficient sections have inconsistent byte lengths")
         raw = b"".join((
-            b"".join(int(value).to_bytes(id_width, "little") for value in mapped_ids),
+            id_raw,
             coefficient_scales,
             coefficient_codes,
             _pack_f16(tensor.residual_scales),
             *residual_sections,
         ))
-        return raw, scale_bytes, code_bytes
+        return raw, scale_bytes, code_bytes, len(id_raw)
+    except BlockPatternError as exc:
+        raise LazyAtomArchiveError("hierarchical atom reference packing failed") from exc
     except QuantizationError as exc:
         raise LazyAtomArchiveError("coefficient quantization failed") from exc
     except (OverflowError, struct.error) as exc:
@@ -172,9 +184,36 @@ def write_lazy_archive(
         bits_for(coefficient_precision)
     except QuantizationError as exc:
         raise LazyAtomArchiveError("dictionary/coefficient quantization failed") from exc
-    atom_z = zlib.compress(atom_raw, compression_level)
     atom_id_width = _id_width(len(stored_atoms))
     pos_width = _position_width(model.atom_dim)
+
+    mapped_id_sequences = {}
+    for name in sorted(model.tensors):
+        if not isinstance(name, str) or not name:
+            raise LazyAtomArchiveError("tensor names must be nonempty strings")
+        tensor = model.tensors[name]
+        if any(type(value) is not int or not 0 <= value < len(atom_id_remap)
+               for value in tensor.atom_ids):
+            raise LazyAtomArchiveError(f"{name}: atom ID outside source dictionary")
+        mapped_id_sequences[name] = tuple(atom_id_remap[value] for value in tensor.atom_ids)
+    try:
+        block_map = build_hierarchical_patterns(
+            mapped_id_sequences, len(stored_atoms), group_width=4, max_levels=6,
+            minimum_saving_bytes=8,
+        )
+        block_pattern_raw = serialize_pattern_dictionaries(block_map["levels"])
+    except BlockPatternError as exc:
+        raise LazyAtomArchiveError("failed to build global hierarchical block patterns") from exc
+    id_stream_vocab_size = int(block_map["encoded_vocab_size"])
+    id_stream_bits = pattern_bits_required(id_stream_vocab_size)
+    dictionary_raw = atom_raw + block_pattern_raw
+    atom_z = zlib.compress(dictionary_raw, compression_level)
+    block_pattern_level_metadata = [{
+        "width": int(level["width"]),
+        "previous_vocab_size": int(level["previous_vocab_size"]),
+        "pattern_count": int(level["pattern_count"]),
+        "packed_pattern_bytes": int(level["packed_pattern_bytes"]),
+    } for level in block_map["levels"]]
 
     chunks: list[tuple[str, bytes, bytes, dict[str, Any]]] = []
     seen_names: set[str] = set()
@@ -184,9 +223,10 @@ def write_lazy_archive(
         seen_names.add(name)
         tensor = model.tensors[name]
         _numel(tensor.shape)
-        raw, coefficient_scale_bytes, coefficient_code_bytes = _tensor_chunk(
-            tensor, atom_id_width, pos_width, model.atom_dim,
-            atom_id_remap, coefficient_precision,
+        encoded_ids = block_map["encoded_sequences"][name]
+        raw, coefficient_scale_bytes, coefficient_code_bytes, id_code_bytes = _tensor_chunk(
+            tensor, pos_width, model.atom_dim,
+            encoded_ids, id_stream_bits, coefficient_precision,
         )
         compressed = zlib.compress(raw, compression_level)
         tile_count = (_numel(tensor.shape) + model.atom_dim - 1) // model.atom_dim
@@ -213,7 +253,10 @@ def write_lazy_archive(
             "terms": tensor.terms,
             "residual_mode": tensor.residual_mode,
             "dense_residual_bytes": len(tensor.dense_residual_values),
-            "id_count": len(tensor.atom_ids),
+            "id_count": len(encoded_ids),
+            "base_atom_id_count": len(tensor.atom_ids),
+            "coefficient_count": len(tensor.coefficients),
+            "id_code_bytes": id_code_bytes,
             "coefficient_scale_bytes": coefficient_scale_bytes,
             "coefficient_code_bytes": coefficient_code_bytes,
             "scale_count": len(tensor.residual_scales),
@@ -237,10 +280,15 @@ def write_lazy_archive(
         "dictionary_original_atom_count": len(model.atoms),
         "dictionary_deduplicated_atoms": dictionary_meta["dictionary_deduplicated_atoms"],
         "coefficient_precision": coefficient_precision,
+        "id_stream_vocab_size": id_stream_vocab_size,
+        "id_stream_bits": id_stream_bits,
+        "block_pattern_levels": block_pattern_level_metadata,
+        "atom_dictionary_raw_bytes": len(atom_raw),
+        "block_pattern_raw_bytes": len(block_pattern_raw),
         "dictionary_offset": 0,
-        "dictionary_raw_bytes": len(atom_raw),
+        "dictionary_raw_bytes": len(dictionary_raw),
         "dictionary_compressed_bytes": len(atom_z),
-        "dictionary_sha256": _sha(atom_raw),
+        "dictionary_sha256": _sha(dictionary_raw),
         "tensors": [dict(record, chunk_offset=0) for _, _, _, record in chunks],
     }
     for _ in range(12):
@@ -286,7 +334,15 @@ def write_lazy_archive(
         "path": str(destination),
         "archive_bytes": destination.stat().st_size,
         "dictionary_bytes": len(atom_z),
-        "dictionary_raw_bytes": len(atom_raw),
+        "dictionary_raw_bytes": len(dictionary_raw),
+        "block_pattern_raw_bytes": len(block_pattern_raw),
+        "block_pattern_levels": len(block_pattern_level_metadata),
+        "block_pattern_group_widths": [item["width"] for item in block_pattern_level_metadata],
+        "id_stream_vocab_size": id_stream_vocab_size,
+        "id_stream_bits": id_stream_bits,
+        "original_atom_references": sum(len(values) for values in mapped_id_sequences.values()),
+        "encoded_block_references": sum(len(values) for values in block_map["encoded_sequences"].values()),
+        "reference_pattern_statistics": block_map["statistics"],
         "dictionary_precision": dictionary_precision,
         "dictionary_scale_bytes": dictionary_meta["dictionary_scale_bytes"],
         "dictionary_code_bytes": dictionary_meta["dictionary_code_bytes"],
