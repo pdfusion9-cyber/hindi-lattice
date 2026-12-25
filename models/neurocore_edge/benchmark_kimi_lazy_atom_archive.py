@@ -43,13 +43,13 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
                   residual_mode: str = "sparse_int8") -> TensorCodes:
     """Encode tiles with either sparse signed INT8 or dense signed INT4 residuals."""
     rows, atom_dim = values.shape
-    if residual_mode not in ("sparse_int8", "dense_int4"):
+    if residual_mode not in ("sparse_int8", "dense_int4", "adaptive_int4"):
         raise ValueError(f"unsupported residual mode: {residual_mode}")
     if residual_mode == "sparse_int8":
         if residual_keep is None or not 0 <= residual_keep <= atom_dim:
             raise ValueError("sparse residual_keep must be between 0 and atom_dim")
     elif residual_keep is not None:
-        raise ValueError("dense_int4 does not use a sparse residual_keep budget")
+        raise ValueError(f"{residual_mode} does not use a sparse residual_keep budget")
 
     atom_norms = np.sum(atoms * atoms, axis=1)
     ids_parts, coefficient_parts = [], []
@@ -94,30 +94,65 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
                 position_parts.append(positions[row, present].astype(np.uint8))
                 residual_parts.append(quantized[row, present].view(np.uint8))
             counts = np.count_nonzero(quantized, axis=1).astype(np.uint8)
-        else:
-            # Dense signed INT4 reserves -8; valid residual codes are [-7, +7].
+        elif residual_mode == "dense_int4":
             max_abs = np.max(np.abs(residual), axis=1)
             scales = (max_abs / 7.0).astype(np.float16).astype(np.float32)
             scales[(max_abs > 0) & (scales == 0)] = np.float32(5.960464477539063e-08)
             quantized = np.zeros_like(residual, dtype=np.int8)
             nonzero = scales > 0
             quantized[nonzero] = np.clip(
-                np.rint(residual[nonzero] / scales[nonzero, None]),
-                -7, 7
+                np.rint(residual[nonzero] / scales[nonzero, None]), -7, 7
             ).astype(np.int8)
-            # Low nibble stores the even coordinate; high nibble the odd coordinate.
-            padded = np.pad(
-                quantized.astype(np.int16),
-                ((0, 0), (0, atom_dim % 2)),
-                mode="constant",
-            )
-            unsigned_nibbles = np.bitwise_and(padded, 0x0F).astype(np.uint8)
-            packed = (
-                unsigned_nibbles[:, 0::2]
-                | (unsigned_nibbles[:, 1::2] << 4)
-            ).astype(np.uint8)
+            padded = np.pad(quantized.astype(np.int16), ((0, 0), (0, atom_dim % 2)))
+            nib = np.bitwise_and(padded, 0x0F).astype(np.uint8)
+            packed = (nib[:, 0::2] | (nib[:, 1::2] << 4)).astype(np.uint8)
             dense_parts.append(packed.reshape(-1))
             counts = np.zeros(len(block), dtype=np.uint8)
+        else:
+            for row_index, row_residual in enumerate(residual):
+                signal = float(np.sum(block[row_index].astype(np.float64) ** 2))
+                candidates = []
+                for k in range(atom_dim + 1):
+                    selected = np.argsort(np.abs(row_residual))[-k:] if k else np.empty(0,dtype=np.int64)
+                    q = np.zeros(atom_dim,dtype=np.int8)
+                    scale = float(np.max(np.abs(row_residual[selected])) / 7.0) if k else 0.0
+                    scale = float(np.float16(scale))
+                    if scale and selected.size:
+                        q[selected] = np.clip(np.rint(row_residual[selected] / scale),-7,7).astype(np.int8)
+                    rel = math.sqrt(float(np.sum((row_residual.astype(np.float64)-q.astype(np.float64)*scale)**2))/max(signal,1e-30))
+                    if rel <= adaptive_target_rmse:
+                        cost = 1 + k + (k+1)//2 + 2
+                        candidates.append((cost,"sparse",k,scale,q,rel))
+                    if k == atom_dim and rel <= adaptive_target_rmse:
+                        candidates.append(((atom_dim+1)//2+2,"dense",k,scale,q,rel))
+                if not candidates:
+                    # Choose the minimum-error quantized candidate, never a fake zero-error fallback.
+                    for k in range(atom_dim + 1):
+                        selected = np.argsort(np.abs(row_residual))[-k:] if k else np.empty(0,dtype=np.int64)
+                        q = np.zeros(atom_dim,dtype=np.int8)
+                        scale = float(np.float16(float(np.max(np.abs(row_residual[selected])))/7.0)) if k else 0.0
+                        if scale and selected.size:
+                            q[selected] = np.clip(np.rint(row_residual[selected]/scale),-7,7).astype(np.int8)
+                        rel = math.sqrt(float(np.sum((row_residual.astype(np.float64)-q.astype(np.float64)*scale)**2))/max(signal,1e-30))
+                        candidates.append((1+k+(k+1)//2+2,"sparse",k,scale,q,rel))
+                    k=atom_dim
+                    scale=float(np.float16(float(np.max(np.abs(row_residual)))/7.0))
+                    q=np.clip(np.rint(row_residual/max(scale,1e-30)),-7,7).astype(np.int8)
+                    rel=math.sqrt(float(np.sum((row_residual.astype(np.float64)-q.astype(np.float64)*scale)**2))/max(signal,1e-30))
+                    candidates.append(((atom_dim+1)//2+2,"dense",k,scale,q,rel))
+                _,kind,k,scale,q,_=min(candidates,key=lambda item:(item[0],item[5]))
+                scales[row_index]=np.float32(scale)
+                if kind=="dense":
+                    padded=np.pad(q.astype(np.int16),(0,atom_dim%2))
+                    nib=np.bitwise_and(padded,0x0F).astype(np.uint8)
+                    dense_parts.append((nib[0::2] | (nib[1::2]<<4)).astype(np.uint8))
+                    counts[row_index]=255
+                else:
+                    selected=np.flatnonzero(q)
+                    counts[row_index]=len(selected)
+                    position_parts.append(selected.astype(np.uint8))
+                    residual_parts.append(q[selected].astype(np.int8))
+
 
         ids_parts.append(np.stack(ids, axis=1))
         coefficient_parts.append(np.stack(coefficients, axis=1))
@@ -131,11 +166,19 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
     position_array = (
         np.concatenate(position_parts) if position_parts else np.empty(0, dtype=np.uint8)
     )
-    residual_array = (
-        np.concatenate(residual_parts) if residual_parts else np.empty(0, dtype=np.uint8)
-    )
+    if residual_mode == "adaptive_int4":
+        flat = np.concatenate(residual_parts).astype(np.int8) if residual_parts else np.empty(0,dtype=np.int8)
+        nibbles = np.bitwise_and(flat.astype(np.int16),0x0F).astype(np.uint8)
+        if len(nibbles) % 2:
+            nibbles = np.append(nibbles, np.uint8(0))
+        residual_array = (nibbles[0::2] | (nibbles[1::2] << 4)).astype(np.uint8)
+    else:
+        residual_array = (
+            np.concatenate(residual_parts) if residual_parts else np.empty(0, dtype=np.uint8)
+        )
     dense_array = (
-        np.concatenate(dense_parts).tobytes() if dense_parts else b""
+        np.concatenate([np.asarray(part,dtype=np.uint8).reshape(-1) for part in dense_parts]).tobytes()
+        if dense_parts else b""
     )
 
     return TensorCodes(
