@@ -1,0 +1,55 @@
+name: NeuroCore Kimi lazy global atom real-tensor benchmark
+on:
+  push:
+    branches:
+      - feat/neurocore-canonical-basis-factorization-20261225
+    paths:
+      - models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py
+      - models/neurocore_edge/canonical_basis_factorization.py
+      - models/neurocore_edge/canonical_atom_lazy_runtime.py
+      - models/neurocore_edge/canonical_atom_sharing.py
+      - models/neurocore_edge/benchmark_kimi_canonical_atoms.py
+      - .github/workflows/neurocore_kimi_lazy_atom_benchmark.yml
+  pull_request:
+    paths:
+      - models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py
+      - models/neurocore_edge/canonical_basis_factorization.py
+      - models/neurocore_edge/canonical_atom_lazy_runtime.py
+      - models/neurocore_edge/canonical_atom_sharing.py
+      - models/neurocore_edge/benchmark_kimi_canonical_atoms.py
+      - .github/workflows/neurocore_kimi_lazy_atom_benchmark.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-tensor-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install benchmark dependencies
+        run: python -m pip install --disable-pip-version-check numpy
+      - name: Compile benchmark runtime
+        run: python -m py_compile models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py models/neurocore_edge/canonical_basis_factorization.py models/neurocore_edge/canonical_atom_lazy_runtime.py models/neurocore_edge/canonical_atom_sharing.py models/neurocore_edge/benchmark_kimi_canonical_atoms.py
+      - name: Download verified 20-expert atlas artifact
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: gh run download 51756251079 -R \${{ github.repository }} -n neurocore-kimi-20-expert-decoded-atlas -D artifacts/source-atlas
+      - name: Run actual NCBAF3 writer-reader benchmark
+        run: python models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py --artifact artifacts/source-atlas/neurocore-kimi-20-expert-decoded-atlas.zip --output artifacts/kimi-ncaf3-benchmark.json --archive-dir artifacts/kimi-ncaf3-holdout
+      - name: Upload reproducible benchmark report and archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-ncaf3-real-tensor-benchmark
+          path: |
+            artifacts/kimi-ncaf3-benchmark.json
+            artifacts/kimi-ncaf3-holdout/*.ncaf3
+          if-no-files-found: error
+          retention-days: 14
