@@ -25,6 +25,7 @@ from benchmark_kimi_canonical_atoms import fit_spherical_kmeans
 from canonical_basis_factorization import (
     TensorCodes,
     canonicalize_atoms,
+    ModelAtomPack,
 )
 from canonical_atom_lazy_runtime import (
     BoundedTensorBuffer,
@@ -56,7 +57,8 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
             coefficient = dots[np.arange(len(block)), selected] / atom_norms[selected]
             coefficient = coefficient.astype(np.float16).astype(np.float32)
             residual -= coefficient[:, None] * atoms[selected]
-            ids.append(selected.astype(np.uint8))
+            # Dictionary IDs require 16 bits once the shared bank exceeds 256 atoms.
+            ids.append(selected.astype(np.uint16))
             coefficients.append(coefficient.astype(np.float16))
 
         if residual_keep:
@@ -228,21 +230,76 @@ def _lossless_exact_tile_baseline(test_parts, names):
     }
 
 
+def _assert_wide_atom_id_roundtrip() -> dict:
+    """Prove IDs above 255 survive NCBAF3 write/open/decode without truncation."""
+    import tempfile
+
+    atoms = tuple(
+        (float(index + 1),) + (0.0,) * 31
+        for index in range(1024)
+    )
+    codes = TensorCodes(
+        shape=(32,),
+        terms=1,
+        atom_ids=(1023,),
+        coefficients=(0.5,),
+        residual_scales=(0.0,),
+        residual_counts=(0,),
+        residual_positions=(),
+        residual_values=b"",
+    )
+    with tempfile.TemporaryDirectory(prefix="ncaf3-idwidth-") as temp:
+        archive_path = Path(temp) / "atom-id-width.ncaf3"
+        write_lazy_archive(
+            ModelAtomPack(atom_dim=32, atoms=atoms, tensors={"wide-id-test": codes}),
+            archive_path,
+            compression_level=1,
+        )
+        reader = LazyModelAtomArchive.open(archive_path)
+        decoded = reader.decode("wide-id-test")
+        if reader.header["atom_id_width"] != 2:
+            raise ValueError("NCBAF3 did not choose a 16-bit atom ID width")
+        if decoded[0] != 512.0 or any(value != 0.0 for value in decoded[1:]):
+            raise ValueError("atom ID 1023 did not roundtrip exactly")
+    return {
+        "passed": True,
+        "dictionary_atoms": 1024,
+        "max_atom_id": 1023,
+        "id_width_bytes": 2,
+        "decoded_first_value": 512.0,
+    }
+
+
 def run(artifact: Path, output: Path, archive_dir: Path,
         samples_per_expert: int = 1500, atom_count: int = 128,
-        seed: int = 20261225) -> dict:
+        seed: int = 20261225, atom_counts: tuple[int, ...] | None = None,
+        terms_values: tuple[int, ...] | None = None,
+        residual_keeps: tuple[int, ...] | None = None) -> dict:
     summary, train, tests, names, verified, sample_records = _load_holdout(
         artifact, samples_per_expert, seed
     )
     if len(tests) != 20 or len(verified) != 20:
         raise ValueError("expected exactly 20 verified expert tensors")
-    centers = fit_spherical_kmeans(
-        train, atom_count=atom_count, iterations=6, seed=seed
-    )
-    atom_bank_tuple, _ = canonicalize_atoms(centers)
-    atom_bank = np.asarray(atom_bank_tuple, dtype=np.float32)
-    if len(atom_bank) != atom_count or atom_bank.shape[1] != 32:
-        raise ValueError("canonical global atom bank has an unexpected shape")
+
+    wide_id_test = _assert_wide_atom_id_roundtrip()
+    if atom_counts is None:
+        requested_atom_counts = (atom_count,)
+        config_pairs = CONFIGS
+    else:
+        requested_atom_counts = tuple(atom_counts)
+        terms_values = tuple(terms_values or (1, 2, 3))
+        residual_keeps = tuple(residual_keeps or (8, 16, 24, 32))
+        if not requested_atom_counts or any(value < 1 for value in requested_atom_counts):
+            raise ValueError("atom_counts must contain positive integers")
+        if not terms_values or any(value < 1 for value in terms_values):
+            raise ValueError("terms must contain positive integers")
+        if not residual_keeps or any(value < 0 or value > 32 for value in residual_keeps):
+            raise ValueError("residual_keeps must be between 0 and atom_dim=32")
+        config_pairs = tuple(
+            (terms, residual_keep)
+            for terms in terms_values
+            for residual_keep in residual_keeps
+        )
 
     all_test = np.concatenate(tests, axis=0)
     sample_tiles = int(len(all_test))
@@ -252,7 +309,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         np.ascontiguousarray(all_test, dtype="<f4").tobytes(), 6
     ))
     # Kimi atlas records show one 32-value MXFP4 group per tile. Packed nibbles
-    # use 16 bytes; the scale sidecar is estimated at one byte per group.
+    # use 16 bytes; one U8 scale byte per group remains an estimate.
     mxfp4_packed_bytes = sample_values // 2
     mxfp4_scale_bytes_u8_estimate = sample_values // 32
     mxfp4_total_bytes_estimate = mxfp4_packed_bytes + mxfp4_scale_bytes_u8_estimate
@@ -260,89 +317,120 @@ def run(artifact: Path, output: Path, archive_dir: Path,
     exact_baseline = _lossless_exact_tile_baseline(tests, names)
     archive_dir.mkdir(parents=True, exist_ok=True)
     configurations = []
-    for terms, residual_keep in CONFIGS:
-        tensor_codes = {}
-        for name, values in zip(names, tests):
-            tensor_codes[name] = _encode_numpy(
-                values, atom_bank, terms, residual_keep
+    dictionary_results = []
+
+    for requested_atoms in requested_atom_counts:
+        fit_started = time.perf_counter()
+        centers = fit_spherical_kmeans(
+            train, atom_count=requested_atoms, iterations=6, seed=seed
+        )
+        atom_bank_tuple, _ = canonicalize_atoms(centers)
+        fit_seconds = time.perf_counter() - fit_started
+        atom_bank = np.asarray(atom_bank_tuple, dtype=np.float32)
+        if len(atom_bank) != requested_atoms or atom_bank.shape[1] != 32:
+            raise ValueError(
+                f"requested {requested_atoms} atoms but obtained "
+                f"{len(atom_bank)} unique FP16 canonical atoms"
             )
-        model_pack = __import__(
-            "canonical_basis_factorization"
-        ).ModelAtomPack(
-            atom_dim=32,
-            atoms=atom_bank_tuple,
-            tensors=tensor_codes,
-        )
-        archive_path = archive_dir / f"ncaf3_t{terms}_r{residual_keep}.ncaf3"
-        write_summary = write_lazy_archive(model_pack, archive_path, compression_level=6)
-
-        open_started = time.perf_counter()
-        reader = LazyModelAtomArchive.open(archive_path)
-        open_seconds = time.perf_counter() - open_started
-        reconstruction_sse = 0.0
-        signal_sse = 0.0
-        total = 0
-        maximum_error = 0.0
-
-        decode_started = time.perf_counter()
-        for name, original in zip(names, tests):
-            reconstructed = np.asarray(reader.decode(name), dtype=np.float32).reshape(original.shape)
-            error = original.astype(np.float64) - reconstructed.astype(np.float64)
-            reconstruction_sse += float(np.sum(error * error))
-            signal_sse += float(np.sum(original.astype(np.float64) ** 2))
-            total += int(original.size)
-            maximum_error = max(maximum_error, float(np.max(np.abs(error))))
-        decode_all_seconds = time.perf_counter() - decode_started
-        relative_rmse = math.sqrt(reconstruction_sse / max(signal_sse, 1e-30))
-
-        selected = names[:3]
-        selected_started = time.perf_counter()
-        selected_reads = 0
-        selected_decompressed = 0
-        for name in selected:
-            reader.decode(name)
-            selected_reads += 1
-            selected_decompressed += reader.records[name]["raw_bytes"]
-        selected_decode_seconds = time.perf_counter() - selected_started
-        selected_compressed_bytes = (
-            reader.header["dictionary_compressed_bytes"]
-            + sum(reader.records[name]["compressed_bytes"] for name in selected)
-        )
-
-        # Verify the runtime's byte-bounded buffer returns the exact same tensor
-        # without a second chunk read when the same key is requested twice.
-        cache = BoundedTensorBuffer(64 * 1024 * 1024)
-        cache_started = time.perf_counter()
-        first = reader.load_tensor(selected[0], cache)
-        reads_after_first = reader.tensor_chunk_reads
-        second = reader.load_tensor(selected[0], cache)
-        cache_seconds = time.perf_counter() - cache_started
-        if first != second or reader.tensor_chunk_reads != reads_after_first:
-            raise ValueError("LRU cache did not reuse the reconstructed tensor")
-        cache_stats = cache.stats()
-
-        archive_bytes = archive_path.stat().st_size
-        configurations.append({
-            "terms_per_tile": terms,
-            "residual_keep": residual_keep,
-            "archive_bytes": archive_bytes,
-            "bits_per_weight": archive_bytes * 8.0 / sample_values,
-            "ratio_vs_decoded_fp32": source_fp32_bytes / archive_bytes,
-            "ratio_vs_estimated_mxfp4": mxfp4_total_bytes_estimate / archive_bytes,
-            "relative_rmse": relative_rmse,
-            "max_abs_error": maximum_error,
-            "open_dictionary_seconds": open_seconds,
-            "decode_all_20_tensor_seconds": decode_all_seconds,
-            "decode_selected_3_tensor_seconds": selected_decode_seconds,
-            "selected_3_compressed_bytes_read_including_dictionary": selected_compressed_bytes,
-            "selected_3_decompressed_chunk_bytes": selected_decompressed,
-            "selected_tensor_chunks_read": selected_reads,
-            "cache_repeat_seconds": cache_seconds,
-            "cache_stats": cache_stats,
-            "global_dictionary_atoms": len(reader.atoms),
-            "writer_summary": write_summary,
-            "archive_path": str(archive_path),
+        dictionary_results.append({
+            "requested_atoms": requested_atoms,
+            "unique_canonical_atoms": len(atom_bank_tuple),
+            "fit_seconds": fit_seconds,
+            "id_width_bytes": 1 if len(atom_bank_tuple) <= 256 else 2,
         })
+
+        for terms, residual_keep in config_pairs:
+            tensor_codes = {}
+            max_atom_id = 0
+            for name, values in zip(names, tests):
+                codes = _encode_numpy(values, atom_bank, terms, residual_keep)
+                if codes.atom_ids:
+                    max_atom_id = max(max_atom_id, max(codes.atom_ids))
+                tensor_codes[name] = codes
+
+            model_pack = ModelAtomPack(
+                atom_dim=32,
+                atoms=atom_bank_tuple,
+                tensors=tensor_codes,
+            )
+            archive_path = archive_dir / (
+                f"ncaf3_a{requested_atoms}_t{terms}_r{residual_keep}.ncaf3"
+            )
+            write_summary = write_lazy_archive(
+                model_pack, archive_path, compression_level=6
+            )
+
+            open_started = time.perf_counter()
+            reader = LazyModelAtomArchive.open(archive_path)
+            open_seconds = time.perf_counter() - open_started
+            if reader.header["atom_id_width"] != (1 if requested_atoms <= 256 else 2):
+                raise ValueError("NCBAF3 archive atom ID width does not match dictionary size")
+            if max_atom_id >= requested_atoms:
+                raise ValueError("encoder produced an atom ID outside the dictionary")
+
+            reconstruction_sse = 0.0
+            signal_sse = 0.0
+            maximum_error = 0.0
+            decode_started = time.perf_counter()
+            for name, original in zip(names, tests):
+                reconstructed = np.asarray(
+                    reader.decode(name), dtype=np.float32
+                ).reshape(original.shape)
+                error = original.astype(np.float64) - reconstructed.astype(np.float64)
+                reconstruction_sse += float(np.sum(error * error))
+                signal_sse += float(np.sum(original.astype(np.float64) ** 2))
+                maximum_error = max(maximum_error, float(np.max(np.abs(error))))
+            decode_all_seconds = time.perf_counter() - decode_started
+            relative_rmse = math.sqrt(
+                reconstruction_sse / max(signal_sse, 1e-30)
+            )
+
+            selected = names[:3]
+            selected_started = time.perf_counter()
+            selected_decompressed = 0
+            for name in selected:
+                reader.decode(name)
+                selected_decompressed += reader.records[name]["raw_bytes"]
+            selected_decode_seconds = time.perf_counter() - selected_started
+            selected_compressed_bytes = (
+                reader.header["dictionary_compressed_bytes"]
+                + sum(reader.records[name]["compressed_bytes"] for name in selected)
+            )
+
+            cache = BoundedTensorBuffer(64 * 1024 * 1024)
+            cache_started = time.perf_counter()
+            first = reader.load_tensor(selected[0], cache)
+            reads_after_first = reader.tensor_chunk_reads
+            second = reader.load_tensor(selected[0], cache)
+            cache_seconds = time.perf_counter() - cache_started
+            if first != second or reader.tensor_chunk_reads != reads_after_first:
+                raise ValueError("LRU cache did not reuse the reconstructed tensor")
+
+            archive_bytes = archive_path.stat().st_size
+            configurations.append({
+                "requested_dictionary_atoms": requested_atoms,
+                "global_dictionary_atoms": len(reader.atoms),
+                "atom_id_width_bytes": reader.header["atom_id_width"],
+                "max_atom_id_used": max_atom_id,
+                "terms_per_tile": terms,
+                "residual_keep": residual_keep,
+                "archive_bytes": archive_bytes,
+                "bits_per_weight": archive_bytes * 8.0 / sample_values,
+                "ratio_vs_decoded_fp32": source_fp32_bytes / archive_bytes,
+                "ratio_vs_estimated_mxfp4": mxfp4_total_bytes_estimate / archive_bytes,
+                "relative_rmse": relative_rmse,
+                "max_abs_error": maximum_error,
+                "open_dictionary_seconds": open_seconds,
+                "decode_all_20_tensor_seconds": decode_all_seconds,
+                "decode_selected_3_tensor_seconds": selected_decode_seconds,
+                "selected_3_compressed_bytes_read_including_dictionary": selected_compressed_bytes,
+                "selected_3_decompressed_chunk_bytes": selected_decompressed,
+                "selected_tensor_chunks_read": len(selected),
+                "cache_repeat_seconds": cache_seconds,
+                "cache_stats": cache.stats(),
+                "writer_summary": write_summary,
+                "archive_path": str(archive_path),
+            })
 
     report = {
         "status": "COMPLETED_REAL_KIMI_EXPERT_HOLDOUT_NCAF3_BENCHMARK",
@@ -363,14 +451,18 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         "sample_holdout_mxfp4_packed_bytes": mxfp4_packed_bytes,
         "sample_holdout_mxfp4_scale_bytes_u8_estimate": mxfp4_scale_bytes_u8_estimate,
         "sample_holdout_mxfp4_total_bytes_estimate": mxfp4_total_bytes_estimate,
-        "dictionary_atoms": len(atom_bank_tuple),
         "dictionary_training_tiles": int(len(train)),
+        "dictionary_results": dictionary_results,
+        "wide_atom_id_roundtrip_test": wide_id_test,
+        "requested_atom_counts": list(requested_atom_counts),
+        "terms_tested": sorted({terms for terms, _ in config_pairs}),
+        "residual_keeps_tested": sorted({residual for _, residual in config_pairs}),
         "sample_split_seed": seed,
         "samples_per_expert_for_train_and_holdout": samples_per_expert,
         "source_records": sample_records,
         "ncaf3_configurations": configurations,
         "caveats": [
-            "Only 1,500 training and 1,500 holdout tiles per expert were sampled from Layer 1 W1 experts 0-19.",
+            "Only the requested sample count of training and holdout tiles per expert was sampled from Layer 1 W1 experts 0-19.",
             "The 20 expert tensors are not the complete Kimi checkpoint.",
             "MXFP4 comparison estimates one U8 scale byte per 32-value group; packed nibble bytes are exact from the format.",
             "Relative RMSE measures tensor weights, not model logits, perplexity, or task quality.",
@@ -379,8 +471,20 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         ],
     }
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    output.write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     return report
+
+
+def _parse_csv_ints(value: str) -> tuple[int, ...]:
+    try:
+        values = tuple(int(part.strip()) for part in value.split(",") if part.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected comma-separated integers") from exc
+    if not values:
+        raise argparse.ArgumentTypeError("at least one integer is required")
+    return values
 
 
 def main():
@@ -389,15 +493,29 @@ def main():
     parser.add_argument("--output", type=Path, default=Path("artifacts/kimi-ncaf3-benchmark.json"))
     parser.add_argument("--archive-dir", type=Path, default=Path("artifacts/kimi-ncaf3-holdout"))
     parser.add_argument("--samples-per-expert", type=int, default=1500)
-    parser.add_argument("--atom-count", type=int, default=128)
+    parser.add_argument("--atom-count", type=int, default=128,
+                        help="legacy single dictionary size when --atom-counts is omitted")
+    parser.add_argument("--atom-counts", type=_parse_csv_ints, default=None,
+                        help="comma-separated global dictionary sizes")
+    parser.add_argument("--terms", type=_parse_csv_ints, default=None,
+                        help="comma-separated atom terms per tile")
+    parser.add_argument("--residual-keeps", type=_parse_csv_ints, default=None,
+                        help="comma-separated sparse residual budgets (0..32)")
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
-    result = run(args.artifact, args.output, args.archive_dir,
-                 args.samples_per_expert, args.atom_count, args.seed)
+    result = run(
+        args.artifact, args.output, args.archive_dir,
+        args.samples_per_expert, args.atom_count, args.seed,
+        atom_counts=args.atom_counts,
+        terms_values=args.terms,
+        residual_keeps=args.residual_keeps,
+    )
     print(json.dumps({
         "status": result["status"],
         "sample_holdout_values": result["sample_holdout_values"],
         "sample_holdout_mxfp4_total_bytes_estimate": result["sample_holdout_mxfp4_total_bytes_estimate"],
+        "dictionary_results": result["dictionary_results"],
+        "wide_atom_id_roundtrip_test": result["wide_atom_id_roundtrip_test"],
         "ncaf3_configurations": result["ncaf3_configurations"],
         "report": str(args.output),
     }, indent=2, sort_keys=True))
