@@ -1,0 +1,21 @@
+name: NeuroCore Actions smoke test
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/neurocore_actions_smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm Actions runner starts
+        run: |
+          echo "NEUROCORE_ACTIONS_RUNNER_STARTED"
+          python --version
