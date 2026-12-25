@@ -56,23 +56,24 @@ jobs:
           repository: ${{ github.repository }}
           run-id: 51722347081
           github-token: ${{ github.token }}
-      - name: Run sparse INT8 and dense INT4 NCBAF3 Kimi holdout comparison
+      - name: Run sparse INT8, dense INT4 and adaptive INT4 NCBAF3 Kimi holdout comparison
         run: >-
           python models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py
           --artifact artifacts/source-atlas
-          --output artifacts/kimi-ncaf3-sparse-dense-benchmark.json
-          --archive-dir artifacts/kimi-ncaf3-sparse-dense
+          --output artifacts/kimi-ncaf3-sparse-dense-adaptive-benchmark.json
+          --archive-dir artifacts/kimi-ncaf3-sparse-dense-adaptive
           --samples-per-expert 1500
           --atom-counts 256,512,1024
           --terms 1,2,3
           --residual-keeps 8,16,24,32
-          --residual-modes sparse_int8,dense_int4
+          --residual-modes sparse_int8,dense_int4,adaptive_int4
+          --adaptive-target-rmse 0.06
       - name: Upload reproducible benchmark report and archives
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-ncaf3-sparse-dense-int4-comparison
+          name: neurocore-kimi-ncaf3-sparse-dense-adaptive-int4-comparison
           path: |
-            artifacts/kimi-ncaf3-sparse-dense-benchmark.json
-            artifacts/kimi-ncaf3-sparse-dense/*.ncaf3
+            artifacts/kimi-ncaf3-sparse-dense-adaptive-benchmark.json
+            artifacts/kimi-ncaf3-sparse-dense-adaptive/*.ncaf3
           if-no-files-found: error
           retention-days: 14
