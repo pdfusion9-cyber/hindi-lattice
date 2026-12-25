@@ -76,6 +76,7 @@ class TestKimiGlobalAtomFabric(unittest.TestCase):
         self.assertEqual(classify_tensor_key("model.layers.12.experts.77.w1")["expert"], 77)
         self.assertEqual(classify_tensor_key("model.layers.12.experts.77.w1")["role"], "routed_expert")
         self.assertEqual(classify_tensor_key("model.layers.12.shared_experts.0.w1")["role"], "shared_expert")
+        self.assertEqual(classify_tensor_key("language_model.model.layers.12.block_sparse_moe.shared_experts.down_proj.weight")["role"], "shared_expert")
 
     def test_map_keeps_every_tensor_and_validates_shard_headers(self):
         config, index, headers = self.sample()
