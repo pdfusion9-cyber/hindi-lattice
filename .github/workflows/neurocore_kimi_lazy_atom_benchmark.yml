@@ -64,7 +64,7 @@ jobs:
           --archive-dir artifacts/kimi-ncaf3-adaptive-threshold-sweep
           --samples-per-expert 1500
           --atom-counts 256,512,1024
-          --terms 1,2,3
+          --terms 1,2,3,4,5,6
           --residual-keeps 8,16,24,32
           --residual-modes sparse_int8,dense_int4,adaptive_int4
           --adaptive-target-rmses 0.06,0.08,0.10,0.12,0.15
