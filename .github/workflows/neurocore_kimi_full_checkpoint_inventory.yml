@@ -11,6 +11,8 @@ on:
       - "models/neurocore_edge/test_kimi_remote_tensor_payload_ingest.py"
       - "models/neurocore_edge/kimi_payload_probe_merge.py"
       - "models/neurocore_edge/test_kimi_payload_probe_merge.py"
+      - "models/neurocore_edge/kimi_tensor_payload_decode.py"
+      - "models/neurocore_edge/test_kimi_tensor_payload_decode.py"
       - ".github/workflows/neurocore_kimi_full_checkpoint_inventory.yml"
   workflow_dispatch:
 
@@ -39,8 +41,8 @@ jobs:
       - name: Compile and validate inventory reader
         working-directory: models/neurocore_edge
         run: |
-          python -m py_compile open_model_weight_reader.py kimi_checkpoint_inventory.py test_kimi_checkpoint_inventory.py kimi_remote_tensor_payload_ingest.py test_kimi_remote_tensor_payload_ingest.py kimi_payload_probe_merge.py test_kimi_payload_probe_merge.py
-          python -m unittest -v test_kimi_checkpoint_inventory.py test_kimi_remote_tensor_payload_ingest.py test_kimi_payload_probe_merge.py
+          python -m py_compile open_model_weight_reader.py kimi_checkpoint_inventory.py test_kimi_checkpoint_inventory.py kimi_remote_tensor_payload_ingest.py test_kimi_remote_tensor_payload_ingest.py kimi_payload_probe_merge.py test_kimi_payload_probe_merge.py kimi_tensor_payload_decode.py test_kimi_tensor_payload_decode.py
+          python -m unittest -v test_kimi_checkpoint_inventory.py test_kimi_remote_tensor_payload_ingest.py test_kimi_payload_probe_merge.py test_kimi_tensor_payload_decode.py
       - name: Validate assigned pinned Kimi Safetensors headers
         env:
           HF_HUB_DISABLE_XET: "1"
@@ -169,6 +171,23 @@ jobs:
             --shard-manifest artifacts/kimi-inventory-merged/kimi-all-shards.json \
             --output-dir artifacts/kimi-payload-merged \
             --worker-count 20
+      - name: Decode only complete native BF16/F32 tensors
+        run: |
+          python models/neurocore_edge/kimi_tensor_payload_decode.py \
+            --tensor-manifest artifacts/kimi-inventory-merged/kimi-all-tensors.jsonl \
+            --chunks-manifest artifacts/kimi-payload-merged/neurocore-kimi-payload-chunks.jsonl \
+            --shard-manifest artifacts/kimi-inventory-merged/kimi-all-shards.json \
+            --payload-root artifacts/kimi-payload-merged \
+            --output-dir artifacts/kimi-native-tensor-staging \
+            --source-hidden-size 7168 \
+            --target-hidden-size 2048
+      - name: Upload decoded native tensor staging records
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-native-tensor-staging
+          path: artifacts/kimi-native-tensor-staging/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload verified merged payload probe
         uses: actions/upload-artifact@v4
         with:
