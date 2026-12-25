@@ -313,7 +313,7 @@ def run(output_path: Path, experts: list[int], token: str | None = None) -> dict
     nibble_counts = np.zeros(16, dtype=np.int64)
     scale_counts = np.zeros(256, dtype=np.int64)
     z_stream = zlib.compressobj(level=9)
-    bz_stream = bz2.BZ2Compressor(compresslevel=9)
+    bz_stream = bz2.BZ2Compressor(9)
     lz_stream = lzma.LZMACompressor(preset=6)
     zlib_bytes = 0
     bz2_bytes = 0
