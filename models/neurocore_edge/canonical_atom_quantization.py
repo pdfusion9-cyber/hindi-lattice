@@ -121,8 +121,16 @@ def _quantize(values: Sequence[float], bits: int) -> tuple[float, tuple[int, ...
 
 def encode_dictionary(atoms: Sequence[Sequence[float]], precision: str):
     """Return (raw, decoded_atoms, old_to_new_ID, header_fields)."""
-    if not atoms or not atoms[0]:
+    # Avoid truth-value coercion: NumPy arrays deliberately reject ambiguous
+    # bool(array), and the global sample fitter passes an ndarray here.
+    try:
+        atom_count = len(atoms)
+    except TypeError as exc:
+        raise QuantizationError("global dictionary must be a sized sequence") from exc
+    if atom_count == 0:
         raise QuantizationError("global dictionary is empty")
+    if len(atoms[0]) == 0:
+        raise QuantizationError("global dictionary atoms must not be empty")
     atom_dim = len(atoms[0])
     if any(len(atom) != atom_dim for atom in atoms):
         raise QuantizationError("atom dimensions differ")
