@@ -173,14 +173,35 @@ def aggregate_samples(
     signal_rms = float(np.sqrt(np.mean(holdout.astype(np.float64) ** 2)))
 
     dictionary_results = []
-    codec_results = []
+    tuning_codec_results = []
+    full_validation_results = []
+    dictionary_payloads = {}
+
+    # Use an evenly spaced, per-tensor tuning subset so the first sweep is
+    # bounded while retaining tensor/layer/expert coverage. Full holdout is
+    # reserved for validating the selected finalists.
+    tune_indices: list[int] = []
+    tune_sequence_lengths: list[tuple[str, int]] = []
+    holdout_cursor = 0
+    for sequence_name, sequence_tiles in holdout_sequence_lengths:
+        take = min(4, sequence_tiles)
+        local = np.linspace(0, sequence_tiles - 1, num=take, dtype=np.int64)
+        tune_indices.extend((holdout_cursor + local).tolist())
+        tune_sequence_lengths.append((sequence_name, int(take)))
+        holdout_cursor += sequence_tiles
+    tune_indices_array = np.asarray(tune_indices, dtype=np.int64)
+    tune_holdout = holdout[tune_indices_array]
+    tuning_signal_rms = float(np.sqrt(np.mean(tune_holdout.astype(np.float64) ** 2)))
+
+    # First-stage grid: multi-term expansion plus coefficient precision and
+    # residual-budget variation. Every candidate is evaluated using the exact
+    # quantized dictionary bytes and actual hierarchical/direct ID archive.
     for atom_count in atom_counts:
         if atom_count < 1 or atom_count > len(train) or atom_count > 256:
             raise SampleAggregateError("atom_count must be in 1..min(training_tiles, 256) for this codec")
         centers = fit_spherical_kmeans(
             train, atom_count=atom_count, iterations=iterations, seed=seed + atom_count
         ).astype(np.float32)
-        fp16_centers = centers.astype(np.float16).astype(np.float32)
 
         for precision in ("fp16", "int8", "int6", "int4"):
             dict_raw, decoded_atoms, remap, meta = encode_dictionary(centers, precision)
@@ -191,6 +212,7 @@ def aggregate_samples(
                     "dictionary_code_bytes": meta["dictionary_code_bytes"],
                 }
             ), dtype=np.float32)
+            dictionary_payloads[(atom_count, precision)] = (dict_raw, decoded_bank)
             dictionary_results.append({
                 "base_atom_count": atom_count,
                 "precision": precision,
@@ -199,22 +221,80 @@ def aggregate_samples(
                 "dictionary_bytes": len(dict_raw),
                 "dictionary_bits_per_weight_equivalent": len(dict_raw) * 8 / (len(decoded_bank) * ATOM_DIM),
             })
-            # Evaluate this exact quantized dictionary representation and
-            # store its encoded bytes—not an FP16 substitute—in the stream.
-            measured = evaluate_vector_codec(
-                holdout, decoded_bank, terms=1, residual_keep=4,
-                coefficient_precision="fp16", dictionary_payload=dict_raw,
-                atom_id_sequence_lengths=holdout_sequence_lengths,
-            )
-            codec_results.append({
-                "base_atom_count": atom_count,
-                "dictionary_precision": precision,
-                **measured,
-                "holdout_signal_rms": signal_rms,
-                "relative_rmse": float(measured["rmse"] / max(signal_rms, 1e-30)),
-                "dictionary_bytes": len(dict_raw),
-            })
 
+            for terms in (1, 2, 4):
+                for coefficient_precision in ("fp16", "int8"):
+                    for residual_keep in (4, 16):
+                        measured = evaluate_vector_codec(
+                            tune_holdout, decoded_bank, terms=terms,
+                            residual_keep=residual_keep,
+                            coefficient_precision=coefficient_precision,
+                            dictionary_payload=dict_raw,
+                            atom_id_sequence_lengths=tune_sequence_lengths,
+                        )
+                        tuning_codec_results.append({
+                            "base_atom_count": atom_count,
+                            "dictionary_precision": precision,
+                            "terms_per_tile": terms,
+                            "coefficient_precision": coefficient_precision,
+                            "residual_keep": residual_keep,
+                            **measured,
+                            "holdout_signal_rms": tuning_signal_rms,
+                            "relative_rmse": float(measured["rmse"] / max(tuning_signal_rms, 1e-30)),
+                            "dictionary_bytes": len(dict_raw),
+                            "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
+                        })
+
+    # Select a small, diverse set of finalists by size and quality thresholds.
+    # Then run each finalist on every holdout tile (not just tuning rows).
+    tuning_by_size = sorted(
+        tuning_codec_results,
+        key=lambda item: (item["zlib_archive_bytes"], item["relative_rmse"]),
+    )
+    candidate_keys: list[tuple[int, str, int, str, int]] = []
+
+    def _add_candidate(item: dict[str, Any]) -> None:
+        key = (
+            int(item["base_atom_count"]),
+            str(item["dictionary_precision"]),
+            int(item["terms_per_tile"]),
+            str(item["coefficient_precision"]),
+            int(item["residual_keep"]),
+        )
+        if key not in candidate_keys:
+            candidate_keys.append(key)
+
+    if tuning_by_size:
+        _add_candidate(tuning_by_size[0])
+        _add_candidate(min(tuning_codec_results, key=lambda item: item["relative_rmse"]))
+        for threshold in (0.01, 0.05, 0.10, 0.20, 0.40):
+            eligible = [item for item in tuning_by_size if item["relative_rmse"] <= threshold]
+            if eligible:
+                _add_candidate(eligible[0])
+
+    for atom_count, precision, terms, coefficient_precision, residual_keep in candidate_keys:
+        dict_raw, decoded_bank = dictionary_payloads[(atom_count, precision)]
+        measured = evaluate_vector_codec(
+            holdout, decoded_bank, terms=terms,
+            residual_keep=residual_keep,
+            coefficient_precision=coefficient_precision,
+            dictionary_payload=dict_raw,
+            atom_id_sequence_lengths=holdout_sequence_lengths,
+        )
+        full_validation_results.append({
+            "base_atom_count": atom_count,
+            "dictionary_precision": precision,
+            "terms_per_tile": terms,
+            "coefficient_precision": coefficient_precision,
+            "residual_keep": residual_keep,
+            **measured,
+            "holdout_signal_rms": signal_rms,
+            "relative_rmse": float(measured["rmse"] / max(signal_rms, 1e-30)),
+            "dictionary_bytes": len(dict_raw),
+            "evaluation_split": "all_sampled_tensor_holdout_rows",
+        })
+
+    codec_results = full_validation_results
     codec_results.sort(key=lambda item: (item["zlib_archive_bytes"], item["relative_rmse"]))
     dictionary_results.sort(key=lambda item: (item["base_atom_count"], item["precision"]))
     report = {
@@ -236,6 +316,8 @@ def aggregate_samples(
             "source_mxfp4_packed_plus_scale_bytes": total_source_bytes,
             "decoded_fp32_bytes": total_decoded_bytes,
             "training_tiles_used": training_tiles,
+            "tuning_holdout_tiles": int(len(tune_holdout)),
+            "full_holdout_tiles": holdout_tiles,
             "holdout_tiles": holdout_tiles,
             "holdout_values": holdout_source_values,
             "tile_dimension": ATOM_DIM,
@@ -244,6 +326,10 @@ def aggregate_samples(
         },
         "worker_artifacts": manifests,
         "dictionary_storage": dictionary_results,
+        "tuning_codec_results": tuning_codec_results,
+        "tuning_candidate_count": len(tuning_codec_results),
+        "full_holdout_validation_count": len(codec_results),
+        "finalist_selection": "min-size, min-RMSE, and minimum-size candidates below 1%, 5%, 10%, 20%, and 40% tuning RMSE thresholds",
         "holdout_codec_results": codec_results,
         "targets": {
             "compression_ratio_target": 10000,
