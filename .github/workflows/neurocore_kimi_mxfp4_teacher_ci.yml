@@ -112,6 +112,19 @@ jobs:
           registered = json.loads(Path("artifacts/kimi-atlas-registration.json").read_text())
           source_blob = Path("artifacts/kimi-real-tensor-decoded.f32")
           expected = report["tensor_pair"]["full_tensor_decode"]
+          tensor_pair = report["tensor_pair"]
+          # Pin this run to the smallest previously verified complete routed pair:
+          # layer 1 / expert 0 / w1, with its paired E8M0 scale tensor.
+          assert tensor_pair["packed_key"] == "language_model.model.layers.1.block_sparse_moe.experts.0.w1.weight_packed"
+          assert tensor_pair["scale_key"] == "language_model.model.layers.1.block_sparse_moe.experts.0.w1.weight_scale"
+          assert tensor_pair["packed_shape"] == [3072, 1792]
+          assert tensor_pair["scale_shape"] == [3072, 112]
+          assert tensor_pair["group_size"] == 32
+          assert report["source_bytes_fetched"]["packed_tensor_payload_bytes"] == 5_505_024
+          assert report["source_bytes_fetched"]["scale_tensor_payload_bytes"] == 344_064
+          assert expected["decoded_shape"] == [3072, 3584]
+          assert expected["values_decoded"] == 11_010_048
+          assert expected["decoded_bytes"] == 44_040_192
           source_digest = hashlib.sha256(source_blob.read_bytes()).hexdigest()
           assert source_blob.stat().st_size == expected["decoded_bytes"]
           assert source_digest == expected["decoded_tensor_sha256"]
@@ -119,6 +132,8 @@ jobs:
           assert registered["decoded_sha256"] == source_digest
           assert registered["raw_tensor_transfer_allowed"] is False
           assert registered["neurocore_parameters_modified"] is False
+          assert registered["mapping"]["status"] == "DISTILLATION_REQUIRED_NO_DIRECT_COPY"
+          assert registered["mapping"]["raw_tensor_transfer_allowed"] is False
           atlas_blob = Path(registered["blob_path"])
           assert atlas_blob.is_file()
           assert atlas_blob.stat().st_size == source_blob.stat().st_size
