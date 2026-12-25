@@ -196,111 +196,150 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
 
 def _encode_adaptive_int4(values: np.ndarray, atoms: np.ndarray, terms: int,
                            target_rmse: float = 0.06) -> TensorCodes:
-    """Choose the cheapest sparse/dense signed-INT4 residual per tile under an error target."""
+    """Vectorized per-tile sparse/dense signed-INT4 choice under an error target."""
     rows, atom_dim = values.shape
+    if atom_dim >= 255:
+        raise ValueError("adaptive INT4 currently reserves count 255 for dense tiles; atom_dim must be <255")
     if not 0.0 < target_rmse < 1.0:
         raise ValueError("target_rmse must be between 0 and 1")
+
+    residual = values.astype(np.float32, copy=True)
     atom_norms = np.sum(atoms * atoms, axis=1)
-    ids_all, coeff_all, scales_all = [], [], []
-    counts, positions, sparse_codes, dense_payloads = [], [], [], []
+    row_ids = np.arange(rows)
+    ids_columns = []
+    coefficient_columns = []
+    for _ in range(terms):
+        dots = residual @ atoms.T
+        selected = np.argmax(np.abs(dots), axis=1)
+        denominators = np.maximum(atom_norms[selected], np.float32(1e-30))
+        coefficients = (dots[row_ids, selected] / denominators).astype(np.float16).astype(np.float32)
+        residual -= coefficients[:, None] * atoms[selected]
+        ids_columns.append(selected.astype(np.uint16))
+        coefficient_columns.append(coefficients.astype(np.float16))
 
-    for row in values:
-        residual = row.astype(np.float32).copy()
-        ids, coeffs = [], []
-        for _ in range(terms):
-            dots = atoms @ residual
-            atom_id = int(np.argmax(np.abs(dots)))
-            coefficient = float(dots[atom_id] / max(float(atom_norms[atom_id]), 1e-30))
-            coefficient = float(np.float16(coefficient))
-            residual -= coefficient * atoms[atom_id]
-            ids.append(atom_id)
-            coeffs.append(coefficient)
+    signal = np.sum(values.astype(np.float64) ** 2, axis=1)
+    max_abs = np.max(np.abs(residual), axis=1)
+    scales = (max_abs / 7.0).astype(np.float16).astype(np.float32)
+    scales[(max_abs > 0) & (scales == 0)] = np.float32(5.960464477539063e-08)
+    q_all = np.zeros_like(residual, dtype=np.int8)
+    nonzero_scales = scales > 0
+    q_all[nonzero_scales] = np.clip(
+        np.rint(residual[nonzero_scales] / scales[nonzero_scales, None]),
+        -7, 7
+    ).astype(np.int8)
 
-        signal = float(np.sum(row.astype(np.float64) ** 2))
-        candidates = []
+    order = np.argsort(-np.abs(residual), axis=1)
+    best_feasible_cost = np.full(rows, np.inf, dtype=np.float64)
+    best_feasible_error = np.full(rows, np.inf, dtype=np.float64)
+    best_feasible_k = np.zeros(rows, dtype=np.int16)
+    best_feasible_dense = np.zeros(rows, dtype=bool)
+    best_fallback_error = np.full(rows, np.inf, dtype=np.float64)
+    best_fallback_cost = np.full(rows, np.inf, dtype=np.float64)
+    best_fallback_k = np.zeros(rows, dtype=np.int16)
+    best_fallback_dense = np.zeros(rows, dtype=bool)
 
-        # Sparse candidate: retain the k largest residual coordinates and pack
-        # only their signed INT4 values. Position bytes are stored separately.
-        for k in range(atom_dim + 1):
-            selected = np.argsort(np.abs(residual))[-k:] if k else np.empty(0, dtype=np.int64)
-            scale = float(np.float16(float(np.max(np.abs(residual[selected])) / 7.0))) if k else 0.0
-            q = np.zeros(atom_dim, dtype=np.int8)
-            if scale > 0.0 and selected.size:
-                q[selected] = np.clip(
-                    np.rint(residual[selected] / scale), -7, 7
-                ).astype(np.int8)
-            nz = np.flatnonzero(q)
-            decoded_residual = np.zeros(atom_dim, dtype=np.float64)
-            decoded_residual[nz] = q[nz].astype(np.float64) * scale
-            error = float(np.sum(
-                (residual.astype(np.float64) - decoded_residual) ** 2
-            ))
-            rel = math.sqrt(error / max(signal, 1e-30))
-            sparse_cost = len(nz) + (len(nz) + 1) // 2
-            candidates.append((sparse_cost, rel, "sparse", scale, q))
+    def consider(cost, error, k, dense):
+        nonlocal best_feasible_cost, best_feasible_error, best_feasible_k, best_feasible_dense
+        nonlocal best_fallback_error, best_fallback_cost, best_fallback_k, best_fallback_dense
+        fallback_better = (
+            (error < best_fallback_error - 1e-15)
+            | ((np.abs(error - best_fallback_error) <= 1e-15) & (cost < best_fallback_cost))
+        )
+        best_fallback_error[fallback_better] = error[fallback_better]
+        best_fallback_cost[fallback_better] = cost[fallback_better]
+        best_fallback_k[fallback_better] = k[fallback_better]
+        best_fallback_dense[fallback_better] = dense
+        feasible = error <= target_rmse
+        feasible_better = feasible & (
+            (cost < best_feasible_cost)
+            | ((cost == best_feasible_cost) & (error < best_feasible_error))
+        )
+        best_feasible_cost[feasible_better] = cost[feasible_better]
+        best_feasible_error[feasible_better] = error[feasible_better]
+        best_feasible_k[feasible_better] = k[feasible_better]
+        best_feasible_dense[feasible_better] = dense
 
-        # Dense candidate: quantize all coordinates, with 16 packed nibbles
-        # for a 32-value tile. The -8 code remains reserved.
-        dense_scale = float(np.float16(float(np.max(np.abs(residual))) / 7.0))
-        dense_q = np.zeros(atom_dim, dtype=np.int8)
-        if dense_scale > 0.0:
-            dense_q = np.clip(
-                np.rint(residual / dense_scale), -7, 7
-            ).astype(np.int8)
-        dense_error = float(np.sum(
-            (residual.astype(np.float64) - dense_q.astype(np.float64) * dense_scale) ** 2
-        ))
-        dense_rel = math.sqrt(dense_error / max(signal, 1e-30))
-        dense_cost = (atom_dim + 1) // 2
-        candidates.append((dense_cost, dense_rel, "dense", dense_scale, dense_q))
+    # Sparse candidates: k largest-magnitude residual coordinates.
+    position_width = 1 if atom_dim <= 256 else 2 if atom_dim <= 65536 else 4
+    for k in range(atom_dim + 1):
+        selected_mask = np.zeros((rows, atom_dim), dtype=bool)
+        if k:
+            selected_mask[row_ids[:, None], order[:, :k]] = True
+        q_sparse = np.where(selected_mask, q_all, 0).astype(np.int8)
+        nonzero_count = np.count_nonzero(q_sparse, axis=1)
+        reconstructed = q_sparse.astype(np.float64) * scales[:, None].astype(np.float64)
+        error_sse = np.sum((residual.astype(np.float64) - reconstructed) ** 2, axis=1)
+        relative_error = np.sqrt(error_sse / np.maximum(signal, 1e-30))
+        payload_cost = (
+            nonzero_count * position_width + (nonzero_count + 1) // 2
+        ).astype(np.float64)
+        consider(
+            payload_cost, relative_error,
+            np.full(rows, k, dtype=np.int16), False
+        )
 
-        acceptable = [item for item in candidates if item[1] <= target_rmse]
-        if acceptable:
-            chosen = min(acceptable, key=lambda item: (item[0], item[1]))
-        else:
-            # Preserve the measured error when the requested target is infeasible.
-            chosen = min(candidates, key=lambda item: (item[1], item[0]))
+    # Dense candidate competes with the same error target, not with an arbitrary preference.
+    dense_reconstructed = q_all.astype(np.float64) * scales[:, None].astype(np.float64)
+    dense_sse = np.sum((residual.astype(np.float64) - dense_reconstructed) ** 2, axis=1)
+    dense_error = np.sqrt(dense_sse / np.maximum(signal, 1e-30))
+    dense_cost = np.full(rows, (atom_dim + 1) // 2, dtype=np.float64)
+    consider(
+        dense_cost, dense_error,
+        np.full(rows, atom_dim, dtype=np.int16), True
+    )
 
-        _, measured_rel, mode, scale, quant = chosen
-        ids_all.extend(ids)
-        coeff_all.extend(coeffs)
-        scales_all.append(scale)
+    has_feasible = np.isfinite(best_feasible_cost)
+    chosen_k = np.where(has_feasible, best_feasible_k, best_fallback_k)
+    chosen_dense = np.where(has_feasible, best_feasible_dense, best_fallback_dense)
 
-        if mode == "dense":
-            padded = np.pad(quant.astype(np.int16), (0, atom_dim % 2))
-            nib = np.bitwise_and(padded, 0x0F).astype(np.uint8)
-            packed = nib[0::2] | (nib[1::2] << 4)
-            dense_payloads.extend(packed.astype(np.uint8).tolist())
-            counts.append(255)
-        else:
-            selected = np.flatnonzero(quant)
-            counts.append(int(len(selected)))
-            positions.extend(int(index) for index in selected)
-            sparse_codes.extend(int(value) for value in quant[selected])
+    sparse_rows = ~chosen_dense
+    sparse_mask = np.zeros((rows, atom_dim), dtype=bool)
+    if np.any(sparse_rows):
+        sparse_mask[row_ids[sparse_rows, None], order[sparse_rows, :][
+            np.arange(np.count_nonzero(sparse_rows))[:, None],
+            np.arange(atom_dim)[None, :] < chosen_k[sparse_rows, None]
+        ]] = True
+    sparse_quantized = np.where(sparse_mask, q_all, 0).astype(np.int8)
+    dense_quantized = q_all[chosen_dense].astype(np.int16)
+    packed_dense = b""
+    if dense_quantized.size:
+        padded = np.pad(dense_quantized, ((0, 0), (0, atom_dim % 2)))
+        nibbles = np.bitwise_and(padded, 0x0F).astype(np.uint8)
+        packed_dense = (
+            nibbles[:, 0::2] | (nibbles[:, 1::2] << 4)
+        ).astype(np.uint8).tobytes()
 
-    # Pack sparse codes as one continuous nibble stream. Counts and positions
-    # preserve tile boundaries; a zero high nibble pads an odd final code.
-    sparse_nibbles = np.bitwise_and(
-        np.asarray(sparse_codes, dtype=np.int16), 0x0F
+    position_grid = np.broadcast_to(
+        np.arange(atom_dim, dtype=np.uint8), (rows, atom_dim)
+    )
+    actual_sparse = sparse_quantized != 0
+    sparse_positions = position_grid[sparse_rows][actual_sparse[sparse_rows]]
+    sparse_codes = sparse_quantized[sparse_rows][actual_sparse[sparse_rows]]
+    counts = np.count_nonzero(actual_sparse, axis=1).astype(np.uint8)
+    counts[chosen_dense] = 255
+
+    packed_sparse_nibbles = np.bitwise_and(
+        sparse_codes.astype(np.int16), 0x0F
     ).astype(np.uint8)
-    if sparse_nibbles.size % 2:
-        sparse_nibbles = np.append(sparse_nibbles, np.uint8(0))
+    if packed_sparse_nibbles.size % 2:
+        packed_sparse_nibbles = np.append(packed_sparse_nibbles, np.uint8(0))
     packed_sparse = (
-        sparse_nibbles[0::2] | (sparse_nibbles[1::2] << 4)
-    ).astype(np.uint8)
+        packed_sparse_nibbles[0::2] | (packed_sparse_nibbles[1::2] << 4)
+    ).astype(np.uint8).tobytes()
 
     return TensorCodes(
         shape=(rows, atom_dim),
         terms=terms,
-        atom_ids=tuple(ids_all),
-        coefficients=tuple(coeff_all),
-        residual_scales=tuple(scales_all),
-        residual_counts=tuple(counts),
-        residual_positions=tuple(positions),
-        residual_values=packed_sparse.tobytes(),
+        atom_ids=tuple(int(value) for value in np.stack(ids_columns, axis=1).reshape(-1)),
+        coefficients=tuple(float(value) for value in np.stack(coefficient_columns, axis=1).reshape(-1)),
+        residual_scales=tuple(float(value) for value in scales.astype(np.float16)),
+        residual_counts=tuple(int(value) for value in counts),
+        residual_positions=tuple(int(value) for value in sparse_positions),
+        residual_values=packed_sparse,
         residual_mode="adaptive_int4",
-        dense_residual_values=bytes(dense_payloads),
+        dense_residual_values=packed_dense,
     )
+
 
 def _load_holdout(artifact: Path, samples_per_expert: int, seed: int):
     """Read either the original ZIP or an extracted GitHub Actions artifact directory."""
