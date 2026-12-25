@@ -76,7 +76,7 @@ def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int,
         dense_tiles = sum(count == 255 for count in tensor.residual_counts)
         sparse_total = sum(count for count in tensor.residual_counts if count != 255)
         if (len(tensor.residual_counts) != tile_count
-                or any(count > 32 for count in tensor.residual_counts if count != 255)
+                or any(count > atom_dim for count in tensor.residual_counts if count != 255)
                 or sparse_total != len(tensor.residual_positions)
                 or len(tensor.residual_values) != (sparse_total + 1) // 2
                 or len(tensor.dense_residual_values) != dense_tiles * ((atom_dim + 1) // 2)
