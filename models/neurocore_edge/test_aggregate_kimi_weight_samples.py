@@ -1,0 +1,64 @@
+"""Tests for global canonical atom aggregation over real MXFP4 sample shards."""
+from __future__ import annotations
+
+import hashlib
+import json
+import struct
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+import numpy as np
+
+from aggregate_kimi_weight_samples import SampleAggregateError, _read_worker_archive
+
+
+class SampleArchiveValidationTests(unittest.TestCase):
+    def test_rejects_wrong_model_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"worker.zip"
+            manifest={
+                "schema":"neurocore.kimi.decoded_weight_sample_shard.v1",
+                "status":"REAL_MXFP4_WEIGHT_SAMPLES_DECODED",
+                "model_id":"wrong-model",
+                "revision":"wrong-revision",
+                "plan_sha256":"abc",
+                "worker_id":0,
+                "worker_count":1,
+                "task_count":0,
+                "source_bytes_fetched":0,
+                "decoded_fp32_bytes":0,
+                "records":[],
+            }
+            with zipfile.ZipFile(path,"w") as z:
+                z.writestr("manifest.json",json.dumps(manifest))
+                z.writestr("decoded_samples.f32",b"")
+            with self.assertRaisesRegex(SampleAggregateError,"source model/revision mismatch"):
+                _read_worker_archive(path,"abc")
+
+    def test_rejects_tampered_plan_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"worker.zip"
+            manifest={
+                "schema":"neurocore.kimi.decoded_weight_sample_shard.v1",
+                "status":"REAL_MXFP4_WEIGHT_SAMPLES_DECODED",
+                "model_id":"moonshotai/Kimi-K3.1-Pro",
+                "revision":"c51ef0766d2cef8b78c972f97710245f9866c939",
+                "plan_sha256":"bad",
+                "worker_id":0,
+                "worker_count":1,
+                "task_count":0,
+                "source_bytes_fetched":0,
+                "decoded_fp32_bytes":0,
+                "records":[],
+            }
+            with zipfile.ZipFile(path,"w") as z:
+                z.writestr("manifest.json",json.dumps(manifest))
+                z.writestr("decoded_samples.f32",b"")
+            with self.assertRaisesRegex(SampleAggregateError,"sampling plan digest mismatch"):
+                _read_worker_archive(path,"good")
+
+
+if __name__=="__main__":
+    unittest.main()
