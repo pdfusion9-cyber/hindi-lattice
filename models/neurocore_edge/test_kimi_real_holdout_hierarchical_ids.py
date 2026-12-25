@@ -34,7 +34,11 @@ class RealHoldoutHierarchicalIdTests(unittest.TestCase):
         self.assertGreater(report["atom_id_archive"]["serialized_savings_bytes"], 0)
         self.assertLess(
             report["zlib_archive_bytes"],
-            report["direct_id_zlib_archive_bytes"],
+            report["bitpacked_direct_id_zlib_archive_bytes"],
+        )
+        self.assertEqual(
+            report["zlib_savings_vs_bitpacked_direct_atom_ids_bytes"],
+            report["bitpacked_direct_id_zlib_archive_bytes"] - report["zlib_archive_bytes"],
         )
         self.assertEqual(report["uncompressed_stream_bytes"], (
             report["dictionary_section_bytes"]
