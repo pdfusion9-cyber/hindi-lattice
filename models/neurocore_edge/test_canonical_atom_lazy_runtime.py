@@ -107,6 +107,43 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
                 reader.load_plan({"routing_source": "prompt_guess", "layers": {}})
 
 
+    def test_quantized_dictionary_and_coefficients_archive_roundtrip(self):
+        import numpy as np
+        atoms = (
+            (1.0, 0.0, 0.0, 0.0),
+            (0.99, 0.0, 0.0, 0.0),
+            (0.0, 1.0, 0.0, 0.0),
+            (0.0, 0.0, 1.0, 0.0),
+        )
+        codes = TensorCodes(
+            shape=(2, 4), terms=2,
+            atom_ids=(0, 1, 2, 3),
+            coefficients=(0.75, -0.125, 0.5, 0.25),
+            residual_scales=(0.01, 0.02),
+            residual_counts=(0, 0),
+            residual_positions=(), residual_values=b"",
+            residual_mode="dense_int4",
+            dense_residual_values=bytes(4),
+        )
+        model = ModelAtomPack(atom_dim=4, atoms=atoms, tensors={"qtest": codes})
+        for dictionary_precision in ("fp16", "int8", "int6", "int4"):
+            for coefficient_precision in ("fp16", "int8", "int6", "int4"):
+                with tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "quantized.ncaf3"
+                    summary = write_lazy_archive(
+                        model, path, dictionary_precision=dictionary_precision,
+                        coefficient_precision=coefficient_precision,
+                    )
+                    reader = LazyModelAtomArchive.open(path)
+                    self.assertEqual(reader.header["dictionary_precision"], dictionary_precision)
+                    self.assertEqual(reader.header["coefficient_precision"], coefficient_precision)
+                    self.assertLessEqual(len(reader.atoms), len(atoms))
+                    decoded = reader.decode("qtest")
+                    self.assertEqual(len(decoded), 8)
+                    self.assertEqual(summary["archive_bytes"], path.stat().st_size)
+                    self.assertEqual(summary["dictionary_precision"], dictionary_precision)
+                    self.assertEqual(summary["coefficient_precision"], coefficient_precision)
+
     def test_dense_int4_residual_roundtrip_and_size(self):
         from canonical_basis_factorization import TensorCodes
         from canonical_atom_lazy_runtime import write_lazy_archive
