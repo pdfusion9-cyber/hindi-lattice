@@ -1,0 +1,111 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from canonical_basis_factorization import ModelAtomPack, encode_model
+from canonical_atom_lazy_runtime import (
+    BoundedTensorBuffer,
+    LazyAtomArchiveError,
+    LazyModelAtomArchive,
+    write_lazy_archive,
+)
+
+
+class TestLazyGlobalAtomRuntime(unittest.TestCase):
+    def sample(self):
+        atoms = [
+            (1., 0., 0., 0.), (0., 1., 0., 0.),
+            (0., 0., 1., 0.), (0., 0., 0., 1.),
+        ]
+        tensors = {
+            "layers.0.experts.7.w1": ([1., 0., 2., 0., 0., 3., 0., 0.], (2, 4)),
+            "layers.0.experts.8.w1": ([0., 4., 0., 0., 5., 0., 0., 0.], (2, 4)),
+            "layers.1.attn.q": ([6., 0., 0., 0.], (1, 4)),
+            "embedding": ([0., 1., 0., 1.], (1, 4)),
+        }
+        return atoms, tensors
+
+    def archive(self, directory):
+        atoms, tensors = self.sample()
+        model = encode_model(tensors, atoms, terms=1, residual_keep=4)
+        path = Path(directory) / "sample.ncaf3"
+        summary = write_lazy_archive(model, path)
+        self.assertEqual(summary["global_unique_atoms"], 4)
+        self.assertEqual(summary["tensor_count"], len(tensors))
+        return model, tensors, path
+
+    def test_roundtrip_and_single_shared_dictionary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model, tensors, path = self.archive(directory)
+            reader = LazyModelAtomArchive.open(path)
+            self.assertEqual(reader.atoms, model.atoms)
+            for name, (values, _) in tensors.items():
+                decoded = reader.decode(name)
+                self.assertEqual(decoded, model.decode(name))
+                self.assertEqual(len(decoded), len(values))
+            self.assertEqual(reader.io_stats()["tensor_chunks_read"], 4)
+
+    def test_only_selected_expert_chunks_are_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, _, path = self.archive(directory)
+            reader = LazyModelAtomArchive.open(path)
+            plan = {
+                "routing_source": "actual_model_router_outputs",
+                "global_tensor_keys": ["embedding"],
+                "layers": {"0": ["layers.0.experts.7.w1"], "1": ["layers.1.attn.q"]},
+            }
+            loaded = reader.load_plan(plan)
+            self.assertEqual(set(loaded), {
+                "embedding", "layers.0.experts.7.w1", "layers.1.attn.q"
+            })
+            self.assertEqual(reader.io_stats()["tensor_chunks_read"], 3)
+            self.assertNotIn("layers.0.experts.8.w1", loaded)
+
+    def test_lru_reuses_reconstructed_tensor_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            model, tensors, path = self.archive(directory)
+            reader = LazyModelAtomArchive.open(path)
+            size = len(reader.decode_f32_bytes("embedding"))
+            cache = BoundedTensorBuffer(size * 2)
+            first = reader.load_tensor("embedding", cache)
+            reads = reader.io_stats()["tensor_chunks_read"]
+            second = reader.load_tensor("embedding", cache)
+            self.assertEqual(first, second)
+            self.assertEqual(reader.io_stats()["tensor_chunks_read"], reads)
+            self.assertEqual(cache.stats()["hits"], 1)
+
+    def test_buffer_capacity_and_lru_eviction(self):
+        cache = BoundedTensorBuffer(5)
+        cache.get("a", lambda: b"123")
+        cache.get("b", lambda: b"45")
+        cache.get("a", lambda: b"bad")
+        cache.get("c", lambda: b"789")
+        self.assertLessEqual(cache.current_bytes, 5)
+        self.assertEqual(cache.stats()["hits"], 1)
+        self.assertGreaterEqual(cache.stats()["evictions"], 1)
+
+    def test_corrupt_chunk_digest_fails_on_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, _, path = self.archive(directory)
+            reader = LazyModelAtomArchive.open(path)
+            record = reader.records["embedding"]
+            with path.open("r+b") as handle:
+                handle.seek(record["chunk_offset"])
+                byte = handle.read(1)
+                handle.seek(record["chunk_offset"])
+                handle.write(bytes([byte[0] ^ 0x20]))
+            with self.assertRaises(LazyAtomArchiveError):
+                reader.decode("embedding")
+
+    def test_unknown_tensor_and_fake_routing_plan_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _, _, path = self.archive(directory)
+            reader = LazyModelAtomArchive.open(path)
+            with self.assertRaises(LazyAtomArchiveError):
+                reader.decode("no.such.tensor")
+            with self.assertRaises(LazyAtomArchiveError):
+                reader.load_plan({"routing_source": "prompt_guess", "layers": {}})
+
+
+if __name__ == "__main__":
+    unittest.main()
