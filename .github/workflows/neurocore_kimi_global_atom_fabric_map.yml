@@ -24,14 +24,14 @@ jobs:
           python-version: "3.11"
       - name: Install metadata-map dependencies
         run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
-      - name: Compile map and full-map codec tests
+      - name: Compile map, codec, and full-weight sampling tests
         run: |
-          python -m py_compile models/neurocore_edge/kimi_global_atom_fabric.py models/neurocore_edge/test_kimi_global_atom_fabric.py models/neurocore_edge/kimi_live_checkpoint_probe.py models/neurocore_edge/hierarchical_block_patterns.py models/neurocore_edge/kimi_full_model_map_codec.py models/neurocore_edge/test_kimi_full_model_map_codec.py
-      - name: Run tensor inventory and bounded-buffer tests
+          python -m py_compile models/neurocore_edge/kimi_global_atom_fabric.py models/neurocore_edge/test_kimi_global_atom_fabric.py models/neurocore_edge/kimi_live_checkpoint_probe.py models/neurocore_edge/hierarchical_block_patterns.py models/neurocore_edge/kimi_full_model_map_codec.py models/neurocore_edge/test_kimi_full_model_map_codec.py models/neurocore_edge/kimi_full_weight_sampling_plan.py models/neurocore_edge/test_kimi_full_weight_sampling_plan.py
+      - name: Run tensor inventory, map codec, and sampling-plan tests
         working-directory: models/neurocore_edge
         env:
           PYTHONPATH: .
-        run: python -m unittest -v test_kimi_global_atom_fabric.py test_kimi_full_model_map_codec.py
+        run: python -m unittest -v test_kimi_global_atom_fabric.py test_kimi_full_model_map_codec.py test_kimi_full_weight_sampling_plan.py
 
   full-map:
     needs: unit-tests
@@ -49,20 +49,25 @@ jobs:
       - name: Build pinned complete Kimi tensor map
         working-directory: models/neurocore_edge
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
-          HF_HOME: \${{ github.workspace }}/.hf-cache
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HOME: ${{ github.workspace }}/.hf-cache
         run: python kimi_global_atom_fabric.py --output ../../artifacts/kimi-full-global-atom-map.json
       - name: Build compact full-model metadata archive
         working-directory: models/neurocore_edge
         run: |
           python kimi_full_model_map_codec.py --input ../../artifacts/kimi-full-global-atom-map.json --output ../../artifacts/kimi-full-global-atom-map.ncmap --report ../../artifacts/kimi-full-global-atom-map-codec-report.json
-      - name: Upload complete tensor map and compact archive
+      - name: Build full-checkpoint stratified MXFP4 sampling plan
+        working-directory: models/neurocore_edge
+        run: |
+          python kimi_full_weight_sampling_plan.py             --input ../../artifacts/kimi-full-global-atom-map.json             --output ../../artifacts/kimi-full-weight-sampling-plan.json             --workers 12             --experts-per-layer 8             --sample-rows 4             --atom-dim 32             --chunk-bytes 8388608             --compression-target 10000             --hard-cap-bytes 1000000000
+      - name: Upload complete map, metadata archive, and full-weight sampling plan
         uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-full-model-map-and-ncmap
+          name: neurocore-kimi-full-model-map-and-sampling-plan
           path: |
             artifacts/kimi-full-global-atom-map.json
             artifacts/kimi-full-global-atom-map.ncmap
             artifacts/kimi-full-global-atom-map-codec-report.json
+            artifacts/kimi-full-weight-sampling-plan.json
           if-no-files-found: error
           retention-days: 30
