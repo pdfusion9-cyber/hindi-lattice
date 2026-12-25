@@ -39,7 +39,8 @@ class LazyAtomArchiveError(ValueError):
     """Invalid chunked canonical atom archive."""
 
 
-def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int) -> bytes:
+def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int,
+                  atom_dim: int) -> bytes:
     if len(tensor.atom_ids) != len(tensor.coefficients):
         raise LazyAtomArchiveError("atom ID/coefficient inventory mismatch")
     if len(tensor.residual_scales) < 1:
@@ -78,7 +79,7 @@ def _tensor_chunk(tensor: TensorCodes, id_width: int, pos_width: int) -> bytes:
                 or any(count > 32 for count in tensor.residual_counts if count != 255)
                 or sparse_total != len(tensor.residual_positions)
                 or len(tensor.residual_values) != (sparse_total + 1) // 2
-                or len(tensor.dense_residual_values) != dense_tiles * 16
+                or len(tensor.dense_residual_values) != dense_tiles * ((atom_dim + 1) // 2)
                 or any(not 0 <= value < (1 << (8 * pos_width))
                        for value in tensor.residual_positions)):
             raise LazyAtomArchiveError("adaptive int4 residual inventory is inconsistent")
@@ -129,7 +130,7 @@ def write_lazy_archive(
         seen_names.add(name)
         tensor = model.tensors[name]
         _numel(tensor.shape)
-        raw = _tensor_chunk(tensor, atom_id_width, pos_width)
+        raw = _tensor_chunk(tensor, atom_id_width, pos_width, model.atom_dim)
         compressed = zlib.compress(raw, compression_level)
         tile_count = (_numel(tensor.shape) + model.atom_dim - 1) // model.atom_dim
         if len(tensor.atom_ids) != tile_count * tensor.terms:
