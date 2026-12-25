@@ -117,10 +117,10 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
         codes = TensorCodes(
             shape=(256,), terms=1, atom_ids=ids,
             coefficients=tuple(1.0 for _ in ids),
-            residual_scales=tuple(0.0 for _ in range(64)),
-            residual_counts=tuple(0 for _ in range(64)),
+            residual_scales=tuple(0.0 for _ in range(8)),
+            residual_counts=tuple(0 for _ in range(8)),
             residual_positions=(), residual_values=b"",
-            residual_mode="dense_int4", dense_residual_values=bytes(128),
+            residual_mode="dense_int4", dense_residual_values=bytes(64),
         )
         model = ModelAtomPack(atom_dim=4, atoms=atoms, tensors={"patterned": codes})
         with tempfile.TemporaryDirectory() as directory:
