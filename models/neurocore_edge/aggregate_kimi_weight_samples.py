@@ -129,12 +129,13 @@ def aggregate_samples(
             if width % ATOM_DIM:
                 raise SampleAggregateError(f"{task_id}: row width {width} is not divisible by {ATOM_DIM}")
 
-            # Reserve one complete real row per source tensor as holdout.
-            train_matrix = matrix[:-1]
-            holdout_matrix = matrix[-1:]
-            train_parts.append(train_matrix.reshape(-1, ATOM_DIM).copy())
-            holdout_parts.append(holdout_matrix.reshape(-1, ATOM_DIM).copy())
-            holdout_source_values += int(holdout_matrix.size)
+            # MXFP4 rows consist of independent 32-value scale groups.
+            # Keep one full source row per tensor as holdout, but tile every
+            # row before fitting so atom training never crosses group edges.
+            tile_matrix = matrix.reshape(rows, width // ATOM_DIM, ATOM_DIM)
+            train_parts.append(tile_matrix[:-1].reshape(-1, ATOM_DIM).copy())
+            holdout_parts.append(tile_matrix[-1:].reshape(-1, ATOM_DIM).copy())
+            holdout_source_values += int(tile_matrix[-1:].size)
             cursor = end
 
         if cursor != len(blob):
