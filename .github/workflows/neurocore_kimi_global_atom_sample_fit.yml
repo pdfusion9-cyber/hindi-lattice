@@ -1,0 +1,187 @@
+name: NeuroCore Kimi MXFP4 Real Weight Samples and Global Atom Fit
+
+on:
+  push:
+    branches:
+      - main
+      - feat/neurocore-canonical-basis-factorization-20261225
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sample-and-fit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install sample and atom-fit dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1" "numpy==2.2.2"
+      - name: Compile planner, decoder, and aggregation
+        run: |
+          python -m py_compile \
+            models/neurocore_edge/kimi_full_weight_sampling_plan.py \
+            models/neurocore_edge/kimi_mxfp4_sample_worker.py \
+            models/neurocore_edge/aggregate_kimi_weight_samples.py \
+            models/neurocore_edge/test_kimi_full_weight_sampling_plan.py \
+            models/neurocore_edge/test_kimi_mxfp4_sample_worker.py \
+            models/neurocore_edge/test_aggregate_kimi_weight_samples.py
+      - name: Run planner, decoder, and archive integrity tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m unittest -v \
+            test_kimi_full_weight_sampling_plan.py \
+            test_kimi_mxfp4_sample_worker.py \
+            test_aggregate_kimi_weight_samples.py
+
+  full-map-and-sample-plan:
+    needs: sample-and-fit-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned map dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Build complete pinned checkpoint tensor map
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_HOME: \${{ github.workspace }}/.hf-cache
+        run: python kimi_global_atom_fabric.py --output ../../artifacts/kimi-full-global-atom-map.json
+      - name: Build compact metadata archive
+        working-directory: models/neurocore_edge
+        run: |
+          python kimi_full_model_map_codec.py \
+            --input ../../artifacts/kimi-full-global-atom-map.json \
+            --output ../../artifacts/kimi-full-global-atom-map.ncmap \
+            --report ../../artifacts/kimi-full-global-atom-map-codec-report.json
+      - name: Build 12-worker full checkpoint sample plan
+        working-directory: models/neurocore_edge
+        run: |
+          python kimi_full_weight_sampling_plan.py \
+            --input ../../artifacts/kimi-full-global-atom-map.json \
+            --output ../../artifacts/kimi-full-weight-sampling-plan.json \
+            --workers 12 --experts-per-layer 8 --sample-rows 4 \
+            --atom-dim 32 --chunk-bytes 8388608 \
+            --compression-target 10000 --hard-cap-bytes 1000000000
+      - name: Upload verified map and sample plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-map-and-sample-plan
+          path: |
+            artifacts/kimi-full-global-atom-map.json
+            artifacts/kimi-full-global-atom-map.ncmap
+            artifacts/kimi-full-global-atom-map-codec-report.json
+            artifacts/kimi-full-weight-sampling-plan.json
+          if-no-files-found: error
+          retention-days: 30
+
+  real-weight-sample-workers:
+    needs: full-map-and-sample-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ranged sample dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download sample plan from this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-full-map-and-sample-plan
+          path: artifacts
+      - name: Extract sampling plan JSON
+        run: |
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("artifacts/neurocore-kimi-full-map-and-sample-plan.zip") as z:
+              z.extract("artifacts/kimi-full-weight-sampling-plan.json")
+          PY
+      - name: Fetch and decode assigned real MXFP4 rows
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+        run: |
+          python kimi_mxfp4_sample_worker.py \
+            --plan ../../artifacts/kimi-full-weight-sampling-plan.json \
+            --worker-id \${{ matrix.worker_id }} \
+            --output ../../artifacts/kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}.zip
+      - name: Upload decoded worker sample shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}
+          path: artifacts/kimi-real-mxfp4-samples-worker-\${{ matrix.worker_id }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate-global-atom-dictionary:
+    needs: real-weight-sample-workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install aggregation and codebook dependencies
+        run: python -m pip install "numpy==2.2.2" "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download plan from this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-full-map-and-sample-plan
+          path: artifacts
+      - name: Extract sampling plan JSON
+        run: |
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("artifacts/neurocore-kimi-full-map-and-sample-plan.zip") as z:
+              z.extract("artifacts/kimi-full-weight-sampling-plan.json")
+          PY
+      - name: Download all 12 worker sample archives from this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-real-mxfp4-samples-worker-*
+          path: artifacts/worker-samples
+          merge-multiple: true
+      - name: Fit one global canonical atom dictionary and evaluate holdout
+        working-directory: models/neurocore_edge
+        run: |
+          python aggregate_kimi_weight_samples.py \
+            --plan ../../artifacts/kimi-full-weight-sampling-plan.json \
+            --shards-dir ../../artifacts/worker-samples \
+            --output ../../artifacts/kimi-global-canonical-atom-sample-report.json \
+            --max-training-tiles 100000 \
+            --atom-counts 128,256 \
+            --iterations 6
+      - name: Upload global dictionary sample report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-global-canonical-atom-sample-report
+          path: artifacts/kimi-global-canonical-atom-sample-report.json
+          if-no-files-found: error
+          retention-days: 30
