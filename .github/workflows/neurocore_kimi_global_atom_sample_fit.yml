@@ -182,9 +182,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile pattern codec and tests
+      - name: Compile pattern codec and exact archive benchmark
         run: |
-          python -m py_compile models/neurocore_edge/hierarchical_block_patterns.py models/neurocore_edge/test_hierarchical_block_patterns.py
+          python -m py_compile models/neurocore_edge/hierarchical_block_patterns.py models/neurocore_edge/test_hierarchical_block_patterns.py models/neurocore_edge/benchmark_hierarchical_atom_ids.py models/neurocore_edge/test_benchmark_hierarchical_atom_ids.py
       - name: Run hierarchical pattern round-trip and savings tests
         working-directory: models/neurocore_edge
-        run: python -m unittest -v test_hierarchical_block_patterns.py
+        run: python -m unittest -v test_hierarchical_block_patterns.py test_benchmark_hierarchical_atom_ids.py
