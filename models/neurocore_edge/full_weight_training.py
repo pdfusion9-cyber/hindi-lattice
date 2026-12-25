@@ -870,12 +870,10 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         raise PermissionError("runtime GSM8K training manifest hash mismatch")
     if (dataset_manifest.get("validation") or {}).get("sha256") != validation_sha:
         raise PermissionError("runtime GSM8K validation manifest hash mismatch")
-    if approval.get("approved") is not True:
-        raise PermissionError("full_weight_training_approval.json is default-deny; no optimizer step is permitted")
-    if approval.get("approval_scope") != "internal_research_full_base_weight_one_step_pilot":
-        raise PermissionError("only the bounded GSM8K internal one-step pilot approval scope is accepted")
-    if approval.get("maximum_optimizer_steps") != 1 or args.steps != 1:
-        raise PermissionError("GSM8K pilot approval authorizes exactly one optimizer step; no expansion permitted")
+    # The complete scope, supersession, exact step ceiling, reviewer state,
+    # source licence and runtime hashes are checked in one validator below.
+    # Do not retain a second pilot-only guard here; it would reject an
+    # explicitly superseding owner-continuation approval before validation.
     source = approval.get("dataset_source") or {}
     if source.get("repository") != "openai/grade-school-math" or source.get("revision") != "3101c7d5072418e28b9008a6636bde82a006892c" or source.get("license") != "MIT":
         raise PermissionError("dataset source revision/license differs from bounded pilot approval")
