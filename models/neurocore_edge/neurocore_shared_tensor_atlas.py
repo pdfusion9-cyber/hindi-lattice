@@ -232,8 +232,8 @@ def register_decoded_tensor(
     mapping_id = hashlib.sha256(
         f"{atom_id}:{canonical_json(target)}".encode("utf-8")
     ).hexdigest()[:32]
-    layer_match = re.search(r"\\.layers\\.(\\d+)\\.", key)
-    expert_match = re.search(r"\\.experts\\.(\\d+)\\.", key)
+    layer_match = re.search(r"\.layers\.(\d+)\.", key)
+    expert_match = re.search(r"\.experts\.(\d+)\.", key)
     source_layer = int(layer_match.group(1)) if layer_match else None
     source_expert = int(expert_match.group(1)) if expert_match else None
 

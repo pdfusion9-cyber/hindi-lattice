@@ -12,9 +12,9 @@ from typing import Any, Iterable
 from neurocore_shared_tensor_atlas import register_decoded_tensor
 
 _KEY_RE = re.compile(
-    r"^language_model\\.model\\.layers\\.(?P<layer>\\d+)\\."
-    r"block_sparse_moe\\.experts\\.(?P<expert>\\d+)\\."
-    r"(?P<projection>[a-z0-9_]+)\\.weight_packed$"
+    r"^language_model\.model\.layers\.(?P<layer>\d+)\."
+    r"block_sparse_moe\.experts\.(?P<expert>\d+)\."
+    r"(?P<projection>[a-z0-9_]+)\.weight_packed$"
 )
 
 
@@ -128,7 +128,7 @@ def merge_worker_reports(
         raise ValueError("one or more expert mappings did not fail closed")
     destination = Path(summary_path).expanduser().resolve()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    destination.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return summary
 
 
