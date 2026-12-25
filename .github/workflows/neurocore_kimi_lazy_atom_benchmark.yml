@@ -7,6 +7,7 @@ on:
       - models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py
       - models/neurocore_edge/canonical_basis_factorization.py
       - models/neurocore_edge/canonical_atom_lazy_runtime.py
+      - models/neurocore_edge/test_canonical_atom_lazy_runtime.py
       - models/neurocore_edge/canonical_atom_sharing.py
       - models/neurocore_edge/benchmark_kimi_canonical_atoms.py
       - .github/workflows/neurocore_kimi_lazy_atom_benchmark.yml
@@ -43,6 +44,10 @@ jobs:
         run: python -m pip install --disable-pip-version-check numpy
       - name: Compile benchmark runtime
         run: python -m py_compile models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py models/neurocore_edge/canonical_basis_factorization.py models/neurocore_edge/canonical_atom_lazy_runtime.py models/neurocore_edge/canonical_atom_sharing.py models/neurocore_edge/benchmark_kimi_canonical_atoms.py
+      - name: Run canonical atom unit tests
+        run: |
+          cd models/neurocore_edge
+          python -m unittest test_canonical_basis_factorization.py test_canonical_atom_lazy_runtime.py -v
       - name: Download verified 20-expert atlas artifact
         uses: actions/download-artifact@v4
         with:
