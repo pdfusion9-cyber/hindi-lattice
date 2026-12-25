@@ -151,6 +151,69 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
         dense_residual_values=dense_array,
     )
 
+def _encode_adaptive_int4(values: np.ndarray, atoms: np.ndarray, terms: int,
+                           target_rmse: float = 0.06) -> TensorCodes:
+    """Per-tile choose sparse packed INT4 or dense packed INT4 by target error and byte cost."""
+    rows, atom_dim = values.shape
+    if not 0.0 < target_rmse < 1.0:
+        raise ValueError("target_rmse must be between 0 and 1")
+    atom_norms = np.sum(atoms * atoms, axis=1)
+    ids_all, coeff_all, scales_all = [], [], []
+    counts, positions, sparse_values, dense_values = [], [], [], []
+    for row in values:
+        residual = row.astype(np.float32).copy()
+        ids, coeffs = [], []
+        for _ in range(terms):
+            dots = atoms @ residual
+            idx = int(np.argmax(np.abs(dots)))
+            coefficient = float(dots[idx] / max(float(atom_norms[idx]), 1e-30))
+            coefficient = float(np.float16(coefficient))
+            residual -= coefficient * atoms[idx]
+            ids.append(idx); coeffs.append(coefficient)
+        signal = float(np.sum(row.astype(np.float64) ** 2))
+        candidates = []
+        for k in range(atom_dim + 1):
+            selected = np.argsort(np.abs(residual))[-k:] if k else np.empty(0,dtype=np.int64)
+            quant = np.zeros(atom_dim,dtype=np.int8)
+            scale = float(np.max(np.abs(residual[selected])) / 7.0) if k else 0.0
+            scale = float(np.float16(scale))
+            if scale and selected.size:
+                quant[selected] = np.clip(np.rint(residual[selected] / scale),-7,7).astype(np.int8)
+            decoded = quant.astype(np.float32) * scale
+            err = float(np.sum((residual.astype(np.float64)-decoded.astype(np.float64))**2))
+            rel = math.sqrt(err/max(signal,1e-30))
+            # sparse: count + position byte + packed nibble per two selected entries; dense: full packed vector
+            sparse_cost = 1 + k + (k+1)//2 + 2
+            dense_cost = (atom_dim+1)//2 + 2
+            if rel <= target_rmse:
+                candidates.append((sparse_cost, "sparse", k, scale, quant, rel))
+            if k == atom_dim and rel <= target_rmse:
+                candidates.append((dense_cost, "dense", k, scale, quant, rel))
+        if not candidates:
+            k=atom_dim; selected=np.arange(atom_dim)
+            scale=float(np.float16(np.max(np.abs(residual))/7.0))
+            quant=np.clip(np.rint(residual/max(scale,1e-30)),-7,7).astype(np.int8)
+            candidates=[((atom_dim+1)//2+2,"dense",k,scale,quant,0.0)]
+        _, mode, k, scale, quant, rel=min(candidates,key=lambda x:(x[0],x[5]))
+        ids_all.extend(ids); coeff_all.extend(coeffs); scales_all.append(scale)
+        if mode=="dense":
+            padded=np.pad(quant.astype(np.int16), (0,atom_dim%2))
+            nib=np.bitwise_and(padded,0x0F).astype(np.uint8)
+            dense_values.extend((nib[0::2] | (nib[1::2]<<4)).astype(np.uint8).tolist())
+            counts.append(255)
+        else:
+            selected=np.flatnonzero(quant)
+            counts.append(len(selected))
+            positions.extend(selected.tolist())
+            sparse_values.extend(quant[selected].view(np.uint8).tolist())
+    return TensorCodes(
+        shape=(rows,atom_dim),terms=terms,atom_ids=tuple(ids_all),
+        coefficients=tuple(coeff_all),residual_scales=tuple(scales_all),
+        residual_counts=tuple(counts),residual_positions=tuple(positions),
+        residual_values=bytes(sparse_values),residual_mode="adaptive_int4",
+        dense_residual_values=bytes(dense_values),
+    )
+
 def _load_holdout(artifact: Path, samples_per_expert: int, seed: int):
     """Read either the original ZIP or an extracted GitHub Actions artifact directory."""
     rng = np.random.default_rng(seed)
