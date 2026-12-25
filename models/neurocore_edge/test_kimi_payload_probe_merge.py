@@ -86,6 +86,13 @@ class KimiPayloadProbeMergeTests(unittest.TestCase):
             self.assertEqual(summary["verified_chunk_count"], 2)
             self.assertEqual(summary["verified_payload_bytes"], 8)
             self.assertTrue(summary["all_sqlite_states_verified"])
+            self.assertEqual(summary["merged_sqlite_worker_rows"], 2)
+            self.assertEqual(summary["merged_sqlite_chunk_rows"], 2)
+            merged_db = sqlite3.connect(root / "merged" / "merged-payload-state.sqlite3")
+            self.assertEqual(merged_db.execute("SELECT COUNT(*) FROM workers").fetchone()[0], 2)
+            self.assertEqual(merged_db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0], 2)
+            merged_db.close()
+            self.assertFalse((root / "merged" / "workers" / "worker-00" / "state.sqlite3-wal").exists())
             merged_rows = [
                 json.loads(line) for line in
                 (root / "merged" / "neurocore-kimi-payload-chunks.jsonl").read_text().splitlines()

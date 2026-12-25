@@ -153,6 +153,7 @@ def _read_worker(worker_dir: Path, worker_count: int, shards: dict[str, dict[str
     row["worker_index"] = worker_index
     row["blob_relpath"] = f"blobs/{row['atom_id']}/{row['chunk_index']:08d}.bin"
     return {"worker_index": worker_index, "summary": summary, "row": row,
+            "db_meta": meta, "summary_path": summaries[0], "manifest_path": manifests[0],
             "blob_path": blob_path, "worker_dir": worker_dir}, blob_path.read_bytes()
 
 
@@ -196,32 +197,87 @@ def merge_worker_payloads(workers_dir: Path, shard_manifest: Path, output_dir: P
     output = output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     merged_rows = []
-    for worker_index in range(worker_count):
-        info, payload = by_index[worker_index]
-        row = info["row"]
-        atom = row["atom_id"]
-        if atom in atom_ids:
-            raise ValueError(f"duplicate Atlas atom ID: {atom}")
-        if row["tensor_key"] in tensor_keys:
-            raise ValueError(f"duplicate tensor key in bounded probe: {row['tensor_key']}")
-        if row["source_shard"] in source_shards:
-            raise ValueError(f"multiple workers unexpectedly probed the same source shard: {row['source_shard']}")
-        atom_ids.add(atom)
-        tensor_keys.add(row["tensor_key"])
-        source_shards.add(row["source_shard"])
-        ranges[row["source_shard"]].append((row["source_start"], row["source_start"] + row["nbytes"]))
-        blob_destination = _safe_child(output, row["blob_relpath"])
-        blob_destination.parent.mkdir(parents=True, exist_ok=True)
-        blob_destination.write_bytes(payload)
-        if _sha_file(blob_destination) != row["sha256"]:
-            raise ValueError(f"merged blob SHA-256 mismatch for worker {worker_index}")
-        worker_copy = output / "workers" / f"worker-{worker_index:02d}"
-        worker_copy.mkdir(parents=True, exist_ok=True)
-        for source in info["worker_dir"].iterdir():
-            if source.is_file():
+    merged_state_path = output / "merged-payload-state.sqlite3"
+    merged_db = sqlite3.connect(merged_state_path)
+    merged_db.execute("PRAGMA journal_mode=DELETE")
+    merged_db.execute("PRAGMA synchronous=FULL")
+    merged_db.executescript("""
+        CREATE TABLE IF NOT EXISTS workers(
+            worker_index INTEGER PRIMARY KEY,
+            model_id TEXT NOT NULL,
+            revision TEXT NOT NULL,
+            index_sha256 TEXT NOT NULL,
+            worker_count INTEGER NOT NULL,
+            chunk_bytes INTEGER NOT NULL,
+            verified_chunk_count INTEGER NOT NULL,
+            verified_payload_bytes INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS chunks(
+            worker_index INTEGER NOT NULL,
+            atom_id TEXT NOT NULL,
+            tensor_key TEXT NOT NULL,
+            source_shard TEXT NOT NULL,
+            chunk_index INTEGER NOT NULL,
+            relative_offset INTEGER NOT NULL,
+            source_start INTEGER NOT NULL,
+            nbytes INTEGER NOT NULL,
+            sha256 TEXT NOT NULL,
+            blob_relpath TEXT NOT NULL,
+            PRIMARY KEY(worker_index, atom_id, chunk_index),
+            FOREIGN KEY(worker_index) REFERENCES workers(worker_index)
+        );
+    """)
+    try:
+        for worker_index in range(worker_count):
+            info, payload = by_index[worker_index]
+            row = info["row"]
+            atom = row["atom_id"]
+            if atom in atom_ids:
+                raise ValueError(f"duplicate Atlas atom ID: {atom}")
+            if row["tensor_key"] in tensor_keys:
+                raise ValueError(f"duplicate tensor key in bounded probe: {row['tensor_key']}")
+            if row["source_shard"] in source_shards:
+                raise ValueError(f"multiple workers unexpectedly probed the same source shard: {row['source_shard']}")
+            atom_ids.add(atom)
+            tensor_keys.add(row["tensor_key"])
+            source_shards.add(row["source_shard"])
+            ranges[row["source_shard"]].append((row["source_start"], row["source_start"] + row["nbytes"]))
+            blob_destination = _safe_child(output, row["blob_relpath"])
+            blob_destination.parent.mkdir(parents=True, exist_ok=True)
+            blob_destination.write_bytes(payload)
+            if _sha_file(blob_destination) != row["sha256"]:
+                raise ValueError(f"merged blob SHA-256 mismatch for worker {worker_index}")
+            worker_copy = output / "workers" / f"worker-{worker_index:02d}"
+            worker_copy.mkdir(parents=True, exist_ok=True)
+            # Copy only stable JSON metadata. SQLite WAL/SHM sidecars are transient:
+            # the verified state is consolidated below instead of copying live files.
+            for source in (info["summary_path"], info["manifest_path"]):
                 shutil.copy2(source, worker_copy / source.name)
-        merged_rows.append(row)
-        total_bytes += row["nbytes"]
+
+            meta = info["db_meta"]
+            merged_db.execute(
+                """INSERT INTO workers(worker_index,model_id,revision,index_sha256,
+                   worker_count,chunk_bytes,verified_chunk_count,verified_payload_bytes)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (worker_index, meta["model_id"], meta["revision"], meta["index_sha256"],
+                 int(meta["worker_count"]), int(meta["chunk_bytes"]), 1, row["nbytes"]),
+            )
+            merged_db.execute(
+                """INSERT INTO chunks(worker_index,atom_id,tensor_key,source_shard,
+                   chunk_index,relative_offset,source_start,nbytes,sha256,blob_relpath)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (worker_index, row["atom_id"], row["tensor_key"], row["source_shard"],
+                 row["chunk_index"], row["relative_offset"], row["source_start"],
+                 row["nbytes"], row["sha256"], row["blob_relpath"]),
+            )
+            merged_rows.append(row)
+            total_bytes += row["nbytes"]
+        merged_db.commit()
+    except Exception:
+        merged_db.rollback()
+        raise
+    finally:
+        merged_db.close()
 
     for shard_name, intervals in ranges.items():
         intervals.sort()
@@ -248,6 +304,9 @@ def merge_worker_payloads(workers_dir: Path, shard_manifest: Path, output_dir: P
         "verified_payload_mib": total_bytes / (1024 * 1024),
         "all_chunk_sha256_verified": True,
         "all_sqlite_states_verified": True,
+        "merged_sqlite_state": "merged-payload-state.sqlite3",
+        "merged_sqlite_worker_rows": worker_count,
+        "merged_sqlite_chunk_rows": len(merged_rows),
         "all_worker_indexes_unique": True,
         "all_source_shards_unique": True,
         "safety": {
