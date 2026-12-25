@@ -21,12 +21,13 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
   real-tensor-benchmark:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,11 +40,15 @@ jobs:
       - name: Compile benchmark runtime
         run: python -m py_compile models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py models/neurocore_edge/canonical_basis_factorization.py models/neurocore_edge/canonical_atom_lazy_runtime.py models/neurocore_edge/canonical_atom_sharing.py models/neurocore_edge/benchmark_kimi_canonical_atoms.py
       - name: Download verified 20-expert atlas artifact
-        env:
-          GH_TOKEN: \${{ github.token }}
-        run: gh run download 51756251079 -R \${{ github.repository }} -n neurocore-kimi-20-expert-decoded-atlas -D artifacts/source-atlas
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-20-expert-decoded-atlas
+          path: artifacts/source-atlas
+          repository: ${{ github.repository }}
+          run-id: 51722347081
+          github-token: ${{ github.token }}
       - name: Run actual NCBAF3 writer-reader benchmark
-        run: python models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py --artifact artifacts/source-atlas/neurocore-kimi-20-expert-decoded-atlas.zip --output artifacts/kimi-ncaf3-benchmark.json --archive-dir artifacts/kimi-ncaf3-holdout
+        run: python models/neurocore_edge/benchmark_kimi_lazy_atom_archive.py --artifact artifacts/source-atlas --output artifacts/kimi-ncaf3-benchmark.json --archive-dir artifacts/kimi-ncaf3-holdout
       - name: Upload reproducible benchmark report and archives
         uses: actions/upload-artifact@v4
         with:
