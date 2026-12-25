@@ -1,0 +1,37 @@
+name: NeuroCore lazy global atom runtime CPU tests
+on:
+  push:
+    branches:
+      - feat/neurocore-canonical-basis-factorization-20261225
+    paths:
+      - models/neurocore_edge/canonical_atom_lazy_runtime.py
+      - models/neurocore_edge/test_canonical_atom_lazy_runtime.py
+      - models/neurocore_edge/canonical_basis_factorization.py
+      - .github/workflows/neurocore_canonical_atom_lazy_runtime.yml
+  pull_request:
+    paths:
+      - models/neurocore_edge/canonical_atom_lazy_runtime.py
+      - models/neurocore_edge/test_canonical_atom_lazy_runtime.py
+      - models/neurocore_edge/canonical_basis_factorization.py
+      - .github/workflows/neurocore_canonical_atom_lazy_runtime.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lazy-atom-cpu-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile lazy runtime and tests
+        run: python -m py_compile models/neurocore_edge/canonical_basis_factorization.py models/neurocore_edge/canonical_atom_lazy_runtime.py models/neurocore_edge/test_canonical_atom_lazy_runtime.py
+      - name: Run lazy tensor read and buffer tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_canonical_atom_lazy_runtime.py
