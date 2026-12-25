@@ -3,7 +3,7 @@ import hashlib, json, math, struct, zlib
 from dataclasses import dataclass
 from typing import Sequence
 
-MAGIC=b'NCBAF1\\0\\0'; VERSION=1
+MAGIC=b'NCBAF1'+bytes(2); VERSION=1
 class AtomFactorizationError(ValueError): pass
 def _f16(x): return struct.unpack('<e',struct.pack('<e',float(x)))[0]
 def _f16pack(xs): return b''.join(struct.pack('<e',float(x)) for x in xs)
@@ -87,6 +87,40 @@ class ModelAtomPack:
         obj=cls(dim,bank,ts)
         for name in ts: obj.decode(name)
         return obj
+
+def fit_model_atoms(tensors, atom_dim, atom_count, max_samples=10000, iterations=8):
+    """Fit one shared codebook from deterministic samples across every tensor.
+
+    tensors maps names to (flattened_values, shape). Tiles from all layers and
+    experts participate in one global fit; the returned bank is then reused
+    for every tensor by encode_model().
+    """
+    if not isinstance(tensors, dict) or not tensors:
+        raise AtomFactorizationError("empty model tensor inventory")
+    if type(atom_dim) is not int or atom_dim < 1 or type(max_samples) is not int or max_samples < 1:
+        raise AtomFactorizationError("invalid sampling configuration")
+    ordered = []
+    total_tiles = 0
+    for name in sorted(tensors):
+        values, shape = tensors[name]
+        if len(values) != _n(shape):
+            raise AtomFactorizationError("tensor value/shape mismatch: " + name)
+        total_tiles += (len(values) + atom_dim - 1) // atom_dim
+        ordered.append((name, values))
+    stride = max(1, (total_tiles + max_samples - 1) // max_samples)
+    samples = []
+    global_tile = 0
+    for name, values in ordered:
+        for start in range(0, len(values), atom_dim):
+            if global_tile % stride == 0 and len(samples) < max_samples:
+                tile = [float(x) for x in values[start:start + atom_dim]]
+                tile.extend([0.0] * (atom_dim - len(tile)))
+                samples.append(tuple(tile))
+            global_tile += 1
+    if not samples:
+        raise AtomFactorizationError("no model weight tiles sampled")
+    return fit_atoms(samples, atom_count=atom_count, iterations=iterations)
+
 def encode_model(tensors,atoms,terms=2):
     bank,_=canonicalize_atoms(atoms); dim=len(bank[0]); ts={}
     if not tensors: raise AtomFactorizationError('empty model')
