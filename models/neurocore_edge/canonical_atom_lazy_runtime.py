@@ -444,6 +444,8 @@ class LazyModelAtomArchive:
                 pos_width = int(header["position_width"])
                 dictionary_offset = int(header["dictionary_offset"])
                 dictionary_raw_bytes = int(header["dictionary_raw_bytes"])
+                atom_dictionary_raw_bytes = int(header.get("atom_dictionary_raw_bytes", dictionary_raw_bytes))
+                block_pattern_raw_bytes = int(header.get("block_pattern_raw_bytes", 0))
                 dictionary_compressed_bytes = int(header["dictionary_compressed_bytes"])
                 dictionary_precision = header.get("dictionary_precision", "fp16")
                 dictionary_scale_bytes = int(header.get("dictionary_scale_bytes", 0))
@@ -460,7 +462,9 @@ class LazyModelAtomArchive:
             if (atom_dim < 1 or atom_count < 1 or id_width != _id_width(atom_count)
                     or pos_width != _position_width(atom_dim)
                     or dictionary_offset != 12 + header_length
-                    or dictionary_raw_bytes != dictionary_scale_bytes + dictionary_code_bytes
+                    or atom_dictionary_raw_bytes != dictionary_scale_bytes + dictionary_code_bytes
+                    or dictionary_raw_bytes != atom_dictionary_raw_bytes + block_pattern_raw_bytes
+                    or block_pattern_raw_bytes < 0
                     or dictionary_compressed_bytes < 1
                     or not isinstance(records, list) or not records):
                 raise LazyAtomArchiveError("invalid NCBAF3 dimensions or dictionary range")
@@ -627,10 +631,10 @@ class LazyModelAtomArchive:
         id_count = record["id_count"]
         base_atom_id_count = int(record.get("base_atom_id_count", id_count))
         coefficient_count = int(record.get("coefficient_count", id_count))
+        id_width = self.header["atom_id_width"]
         id_code_bytes = int(record.get("id_code_bytes", id_count * id_width))
         scale_count = record["scale_count"]
         residual_total = record["residual_total"]
-        id_width = self.header["atom_id_width"]
         pos_width = self.header["position_width"]
         position = 0
 
