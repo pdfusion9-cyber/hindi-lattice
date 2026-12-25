@@ -55,11 +55,11 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 
 def _check_identity(db: sqlite3.Connection, model_id: str, revision: str,
-                    index_sha256: str, chunk_bytes: int, worker_count: int) -> None:
+                    index_sha256: str, chunk_bytes: int, worker_count: int, worker_index: int) -> None:
     expected = {
         "schema": "1", "model_id": model_id, "revision": revision,
         "index_sha256": index_sha256, "chunk_bytes": str(chunk_bytes),
-        "worker_count": str(worker_count),
+        "worker_count": str(worker_count), "worker_index": str(worker_index),
     }
     existing = {row["key"]: row["value"] for row in db.execute("SELECT key,value FROM meta")}
     if existing and any(existing.get(k) != v for k, v in expected.items()):
@@ -239,7 +239,7 @@ def ingest_remote_payload(
     paused = False
     urls: dict[str, str] = {}
     try:
-        _check_identity(db, model_id, revision, index_sha, chunk_bytes, worker_count)
+        _check_identity(db, model_id, revision, index_sha, chunk_bytes, worker_count, worker_index)
         with tensor_manifest.open("r", encoding="utf-8") as stream:
             for line_number, line in enumerate(stream, 1):
                 if not line.strip():

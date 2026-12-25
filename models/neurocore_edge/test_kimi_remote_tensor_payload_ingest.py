@@ -102,6 +102,23 @@ class KimiRemoteTensorPayloadTests(unittest.TestCase):
                 ingest_remote_payload(tensor_manifest, shard_manifest, state, output,
                                       chunk_bytes=4, max_new_chunks=1, range_get=fake_range)
 
+
+    def test_resume_db_rejects_different_worker_index(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            tensor_manifest, shard_manifest, _ = self.make_manifests(root)
+            output = root / "store"
+            state = root / "state.sqlite3"
+            def fake_range(url, start, end, token, total):
+                return b"x" * (end - start + 1)
+            ingest_remote_payload(tensor_manifest, shard_manifest, state, output,
+                                  worker_count=2, worker_index=0, chunk_bytes=4,
+                                  max_new_chunks=1, range_get=fake_range)
+            with self.assertRaisesRegex(ValueError, "resume DB identity mismatch"):
+                ingest_remote_payload(tensor_manifest, shard_manifest, state, output,
+                                      worker_count=2, worker_index=1, chunk_bytes=4,
+                                      max_new_chunks=1, range_get=fake_range)
+
     def test_rejects_server_that_ignores_range(self):
         fake = FakeResponse(200, {"Content-Length": "4"}, b"data")
         with patch("kimi_remote_tensor_payload_ingest.requests.get", return_value=fake) as get:
