@@ -513,7 +513,8 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         terms_values: tuple[int, ...] | None = None,
         residual_keeps: tuple[int, ...] | None = None,
         residual_modes: tuple[str, ...] | None = None,
-        adaptive_target_rmse: float = 0.06) -> dict:
+        adaptive_target_rmse: float = 0.06,
+        adaptive_target_rmses: tuple[float, ...] | None = None) -> dict:
     summary, train, tests, names, verified, sample_records = _load_holdout(
         artifact, samples_per_expert, seed
     )
@@ -528,8 +529,10 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         if not requested_atom_counts or any(value < 1 for value in requested_atom_counts):
             raise ValueError("atom_counts must contain positive integers")
 
-    if not 0.0 < adaptive_target_rmse < 1.0:
-        raise ValueError("adaptive_target_rmse must be between 0 and 1")
+    target_values = tuple(adaptive_target_rmses or (adaptive_target_rmse,))
+    if (not target_values or any(not 0.0 < value < 1.0 for value in target_values)
+            or len(set(target_values)) != len(target_values)):
+        raise ValueError("adaptive target RMSE values must be unique numbers between 0 and 1")
     requested_modes = tuple(residual_modes or ("sparse_int8",))
     if (not requested_modes
             or any(mode not in ("sparse_int8", "dense_int4", "adaptive_int4") for mode in requested_modes)
@@ -560,12 +563,16 @@ def run(artifact: Path, output: Path, archive_dir: Path,
     for mode in requested_modes:
         if mode == "sparse_int8":
             config_specs.extend(
-                (mode, terms, residual_keep) for terms, residual_keep in sparse_pairs
+                (mode, terms, residual_keep, None) for terms, residual_keep in sparse_pairs
             )
         elif mode == "dense_int4":
-            config_specs.extend((mode, terms, None) for terms in requested_terms)
+            config_specs.extend((mode, terms, None, None) for terms in requested_terms)
         else:
-            config_specs.extend((mode, terms, None) for terms in requested_terms)
+            config_specs.extend(
+                (mode, terms, None, target)
+                for target in target_values
+                for terms in requested_terms
+            )
 
     all_test = np.concatenate(tests, axis=0)
     sample_tiles = int(len(all_test))
@@ -605,12 +612,12 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             "id_width_bytes": 1 if len(atom_bank_tuple) <= 256 else 2,
         })
 
-        for residual_mode, terms, residual_keep in config_specs:
+        for residual_mode, terms, residual_keep, adaptive_target in config_specs:
             tensor_codes = {}
             max_atom_id = 0
             for name, values in zip(names, tests):
                 codes = (
-                    _encode_adaptive_int4(values, atom_bank, terms, adaptive_target_rmse)
+                    _encode_adaptive_int4(values, atom_bank, terms, adaptive_target)
                     if residual_mode == "adaptive_int4"
                     else _encode_numpy(values, atom_bank, terms, residual_keep, residual_mode)
                 )
@@ -626,7 +633,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             archive_suffix = (
                 f"r{residual_keep}" if residual_mode == "sparse_int8"
                 else ("dense_int4" if residual_mode == "dense_int4"
-                      else f"adaptive_int4_e{adaptive_target_rmse:.3f}")
+                      else f"adaptive_int4_e{adaptive_target:.3f}")
             )
             archive_path = archive_dir / (
                 f"ncaf3_a{requested_atoms}_t{terms}_{archive_suffix}.ncaf3"
@@ -646,6 +653,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             reconstruction_sse = 0.0
             signal_sse = 0.0
             maximum_error = 0.0
+            adaptive_tile_relative_errors = []
             decode_started = time.perf_counter()
             for name, original in zip(names, tests):
                 reconstructed = np.asarray(
@@ -655,6 +663,12 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 reconstruction_sse += float(np.sum(error * error))
                 signal_sse += float(np.sum(original.astype(np.float64) ** 2))
                 maximum_error = max(maximum_error, float(np.max(np.abs(error))))
+                if residual_mode == "adaptive_int4":
+                    tile_signal = np.sum(original.astype(np.float64) ** 2, axis=1)
+                    tile_sse = np.sum(error ** 2, axis=1)
+                    adaptive_tile_relative_errors.extend(
+                        np.sqrt(tile_sse / np.maximum(tile_signal, 1e-30)).tolist()
+                    )
             decode_all_seconds = time.perf_counter() - decode_started
             relative_rmse = math.sqrt(
                 reconstruction_sse / max(signal_sse, 1e-30)
@@ -682,6 +696,19 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 raise ValueError("LRU cache did not reuse the reconstructed tensor")
 
             archive_bytes = archive_path.stat().st_size
+            adaptive_counts = [
+                count
+                for codes in tensor_codes.values()
+                for count in codes.residual_counts
+            ] if residual_mode == "adaptive_int4" else []
+            adaptive_dense_tiles = sum(count == 255 for count in adaptive_counts)
+            adaptive_sparse_tiles = sum(count != 255 for count in adaptive_counts)
+            adaptive_sparse_positions = sum(
+                count for count in adaptive_counts if count != 255
+            )
+            adaptive_target_met_tiles = sum(
+                value <= adaptive_target for value in adaptive_tile_relative_errors
+            ) if residual_mode == "adaptive_int4" else None
             configurations.append({
                 "requested_dictionary_atoms": requested_atoms,
                 "global_dictionary_atoms": len(reader.atoms),
@@ -689,7 +716,18 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 "max_atom_id_used": max_atom_id,
                 "terms_per_tile": terms,
                 "residual_mode": residual_mode,
-                "adaptive_target_rmse": adaptive_target_rmse if residual_mode == "adaptive_int4" else None,
+                "adaptive_target_rmse": adaptive_target if residual_mode == "adaptive_int4" else None,
+                "adaptive_sparse_tiles": adaptive_sparse_tiles if residual_mode == "adaptive_int4" else None,
+                "adaptive_dense_tiles": adaptive_dense_tiles if residual_mode == "adaptive_int4" else None,
+                "adaptive_sparse_positions": adaptive_sparse_positions if residual_mode == "adaptive_int4" else None,
+                "adaptive_target_met_tiles": adaptive_target_met_tiles,
+                "adaptive_target_missed_tiles": (
+                    len(adaptive_tile_relative_errors) - adaptive_target_met_tiles
+                    if residual_mode == "adaptive_int4" else None
+                ),
+                "adaptive_worst_tile_relative_rmse": (
+                    max(adaptive_tile_relative_errors) if adaptive_tile_relative_errors else None
+                ),
                 "residual_keep": residual_keep,
                 "archive_bytes": archive_bytes,
                 "bits_per_weight": archive_bytes * 8.0 / sample_values,
@@ -732,12 +770,13 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         "dictionary_results": dictionary_results,
         "wide_atom_id_roundtrip_test": wide_id_test,
         "requested_atom_counts": list(requested_atom_counts),
-        "terms_tested": sorted({terms for _, terms, _ in config_specs}),
+        "terms_tested": sorted({terms for _, terms, _, _ in config_specs}),
         "residual_modes_tested": list(requested_modes),
         "residual_keeps_tested": sorted({
-            residual for mode, _, residual in config_specs
+            residual for mode, _, residual, _ in config_specs
             if mode == "sparse_int8" and residual is not None
         }),
+        "adaptive_target_rmses_tested": list(target_values) if "adaptive_int4" in requested_modes else [],
         "sample_split_seed": seed,
         "samples_per_expert_for_train_and_holdout": samples_per_expert,
         "source_records": sample_records,
@@ -748,6 +787,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             "MXFP4 comparison estimates one U8 scale byte per 32-value group; packed nibble bytes are exact from the format.",
             "Relative RMSE measures tensor weights, not model logits, perplexity, or task quality.",
             "Dense INT4 uses symmetric signed residual codes in [-7, +7]; -8 is reserved.",
+            "Adaptive INT4 reports per-tile sparse/dense selection counts and target-hit coverage for each tested threshold.",
             "No Kimi inference, model-level quality test, NeuroCore parameter update, or distillation was run.",
             "No 10,000x or lossless compression guarantee is implied by this sample experiment.",
         ],
@@ -787,7 +827,10 @@ def main():
         part.strip() for part in value.split(",") if part.strip()
     ), default=None, help="comma-separated residual modes: sparse_int8,dense_int4,adaptive_int4")
     parser.add_argument("--adaptive-target-rmse", type=float, default=0.06,
-                        help="adaptive INT4 per-tile relative error target (default 0.06)")
+                        help="single adaptive INT4 per-tile relative error target")
+    parser.add_argument("--adaptive-target-rmses", type=lambda value: tuple(
+        float(part.strip()) for part in value.split(",") if part.strip()
+    ), default=None, help="comma-separated adaptive INT4 per-tile relative error targets")
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
     result = run(
@@ -798,6 +841,7 @@ def main():
         residual_keeps=args.residual_keeps,
         residual_modes=args.residual_modes,
         adaptive_target_rmse=args.adaptive_target_rmse,
+        adaptive_target_rmses=args.adaptive_target_rmses,
     )
     print(json.dumps({
         "status": result["status"],
