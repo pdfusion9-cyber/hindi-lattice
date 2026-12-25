@@ -39,12 +39,22 @@ CONFIGS = ((1, 0), (1, 2), (1, 4), (2, 2), (2, 4), (3, 4))
 
 
 def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
-                  residual_keep: int) -> TensorCodes:
+                  residual_keep: int | None,
+                  residual_mode: str = "sparse_int8") -> TensorCodes:
+    """Encode tiles with either sparse signed INT8 or dense signed INT4 residuals."""
     rows, atom_dim = values.shape
+    if residual_mode not in ("sparse_int8", "dense_int4"):
+        raise ValueError(f"unsupported residual mode: {residual_mode}")
+    if residual_mode == "sparse_int8":
+        if residual_keep is None or not 0 <= residual_keep <= atom_dim:
+            raise ValueError("sparse residual_keep must be between 0 and atom_dim")
+    elif residual_keep is not None:
+        raise ValueError("dense_int4 does not use a sparse residual_keep budget")
+
     atom_norms = np.sum(atoms * atoms, axis=1)
     ids_parts, coefficient_parts = [], []
     scale_parts, count_parts = [], []
-    position_parts, residual_parts = [], []
+    position_parts, residual_parts, dense_parts = [], [], []
 
     for start in range(0, rows, 4096):
         block = values[start:start + 4096]
@@ -61,25 +71,52 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
             ids.append(selected.astype(np.uint16))
             coefficients.append(coefficient.astype(np.float16))
 
-        if residual_keep:
-            positions = np.argsort(np.abs(residual), axis=1)[:, -residual_keep:]
-            selected_values = np.take_along_axis(residual, positions, axis=1)
-            max_abs = np.max(np.abs(selected_values), axis=1)
+        if residual_mode == "sparse_int8":
+            if residual_keep:
+                positions = np.argsort(np.abs(residual), axis=1)[:, -residual_keep:]
+                selected_values = np.take_along_axis(residual, positions, axis=1)
+                max_abs = np.max(np.abs(selected_values), axis=1)
+            else:
+                positions = np.empty((len(block), 0), dtype=np.int64)
+                selected_values = np.empty((len(block), 0), dtype=np.float32)
+                max_abs = np.zeros(len(block), dtype=np.float32)
             scales = (max_abs / 127.0).astype(np.float16).astype(np.float32)
             scales[(max_abs > 0) & (scales == 0)] = np.float32(5.960464477539063e-08)
             quantized = np.zeros_like(selected_values, dtype=np.int8)
             nonzero = scales > 0
-            quantized[nonzero] = np.clip(
-                np.rint(selected_values[nonzero] / scales[nonzero, None]),
-                -127, 127
-            ).astype(np.int8)
+            if selected_values.shape[1]:
+                quantized[nonzero] = np.clip(
+                    np.rint(selected_values[nonzero] / scales[nonzero, None]),
+                    -127, 127
+                ).astype(np.int8)
             for row in range(len(block)):
                 present = quantized[row] != 0
                 position_parts.append(positions[row, present].astype(np.uint8))
                 residual_parts.append(quantized[row, present].view(np.uint8))
             counts = np.count_nonzero(quantized, axis=1).astype(np.uint8)
         else:
-            scales = np.zeros(len(block), dtype=np.float32)
+            # Dense signed INT4 reserves -8; valid residual codes are [-7, +7].
+            max_abs = np.max(np.abs(residual), axis=1)
+            scales = (max_abs / 7.0).astype(np.float16).astype(np.float32)
+            scales[(max_abs > 0) & (scales == 0)] = np.float32(5.960464477539063e-08)
+            quantized = np.zeros_like(residual, dtype=np.int8)
+            nonzero = scales > 0
+            quantized[nonzero] = np.clip(
+                np.rint(residual[nonzero] / scales[nonzero, None]),
+                -7, 7
+            ).astype(np.int8)
+            # Low nibble stores the even coordinate; high nibble the odd coordinate.
+            padded = np.pad(
+                quantized.astype(np.int16),
+                ((0, 0), (0, atom_dim % 2)),
+                mode="constant",
+            )
+            unsigned_nibbles = np.bitwise_and(padded, 0x0F).astype(np.uint8)
+            packed = (
+                unsigned_nibbles[:, 0::2]
+                | (unsigned_nibbles[:, 1::2] << 4)
+            ).astype(np.uint8)
+            dense_parts.append(packed.reshape(-1))
             counts = np.zeros(len(block), dtype=np.uint8)
 
         ids_parts.append(np.stack(ids, axis=1))
@@ -91,8 +128,15 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
     coefficient_array = np.concatenate(coefficient_parts).reshape(-1)
     scale_array = np.concatenate(scale_parts)
     count_array = np.concatenate(count_parts)
-    position_array = np.concatenate(position_parts) if position_parts else np.empty(0, dtype=np.uint8)
-    residual_array = np.concatenate(residual_parts) if residual_parts else np.empty(0, dtype=np.uint8)
+    position_array = (
+        np.concatenate(position_parts) if position_parts else np.empty(0, dtype=np.uint8)
+    )
+    residual_array = (
+        np.concatenate(residual_parts) if residual_parts else np.empty(0, dtype=np.uint8)
+    )
+    dense_array = (
+        np.concatenate(dense_parts).tobytes() if dense_parts else b""
+    )
 
     return TensorCodes(
         shape=(rows, atom_dim),
@@ -102,9 +146,10 @@ def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
         residual_scales=tuple(float(v) for v in scale_array),
         residual_counts=tuple(int(v) for v in count_array),
         residual_positions=tuple(int(v) for v in position_array),
-        residual_values=position_array.tobytes()[:0] + residual_array.tobytes(),
+        residual_values=residual_array.tobytes(),
+        residual_mode=residual_mode,
+        dense_residual_values=dense_array,
     )
-
 
 def _load_holdout(artifact: Path, samples_per_expert: int, seed: int):
     """Read either the original ZIP or an extracted GitHub Actions artifact directory."""
@@ -274,7 +319,8 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         samples_per_expert: int = 1500, atom_count: int = 128,
         seed: int = 20261225, atom_counts: tuple[int, ...] | None = None,
         terms_values: tuple[int, ...] | None = None,
-        residual_keeps: tuple[int, ...] | None = None) -> dict:
+        residual_keeps: tuple[int, ...] | None = None,
+        residual_modes: tuple[str, ...] | None = None) -> dict:
     summary, train, tests, names, verified, sample_records = _load_holdout(
         artifact, samples_per_expert, seed
     )
@@ -284,22 +330,46 @@ def run(artifact: Path, output: Path, archive_dir: Path,
     wide_id_test = _assert_wide_atom_id_roundtrip()
     if atom_counts is None:
         requested_atom_counts = (atom_count,)
-        config_pairs = CONFIGS
     else:
         requested_atom_counts = tuple(atom_counts)
-        terms_values = tuple(terms_values or (1, 2, 3))
-        residual_keeps = tuple(residual_keeps or (8, 16, 24, 32))
         if not requested_atom_counts or any(value < 1 for value in requested_atom_counts):
             raise ValueError("atom_counts must contain positive integers")
-        if not terms_values or any(value < 1 for value in terms_values):
+
+    requested_modes = tuple(residual_modes or ("sparse_int8",))
+    if (not requested_modes
+            or any(mode not in ("sparse_int8", "dense_int4") for mode in requested_modes)
+            or len(set(requested_modes)) != len(requested_modes)):
+        raise ValueError("residual_modes must be unique values from sparse_int8,dense_int4")
+
+    legacy_default = (
+        atom_counts is None and terms_values is None and residual_keeps is None
+    )
+    if legacy_default:
+        sparse_pairs = CONFIGS
+        requested_terms = tuple(sorted({terms for terms, _ in CONFIGS}))
+        requested_keeps = tuple(sorted({keep for _, keep in CONFIGS}))
+    else:
+        requested_terms = tuple(terms_values or (1, 2, 3))
+        requested_keeps = tuple(residual_keeps or (8, 16, 24, 32))
+        if not requested_terms or any(value < 1 for value in requested_terms):
             raise ValueError("terms must contain positive integers")
-        if not residual_keeps or any(value < 0 or value > 32 for value in residual_keeps):
+        if not requested_keeps or any(value < 0 or value > 32 for value in requested_keeps):
             raise ValueError("residual_keeps must be between 0 and atom_dim=32")
-        config_pairs = tuple(
+        sparse_pairs = tuple(
             (terms, residual_keep)
-            for terms in terms_values
-            for residual_keep in residual_keeps
+            for terms in requested_terms
+            for residual_keep in requested_keeps
         )
+
+    config_specs = []
+    for mode in requested_modes:
+        if mode == "sparse_int8":
+            config_specs.extend(
+                (mode, terms, residual_keep) for terms, residual_keep in sparse_pairs
+            )
+        else:
+            # Dense INT4 always quantizes all 32 residual coordinates; no top-k budget.
+            config_specs.extend((mode, terms, None) for terms in requested_terms)
 
     all_test = np.concatenate(tests, axis=0)
     sample_tiles = int(len(all_test))
@@ -339,11 +409,13 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             "id_width_bytes": 1 if len(atom_bank_tuple) <= 256 else 2,
         })
 
-        for terms, residual_keep in config_pairs:
+        for residual_mode, terms, residual_keep in config_specs:
             tensor_codes = {}
             max_atom_id = 0
             for name, values in zip(names, tests):
-                codes = _encode_numpy(values, atom_bank, terms, residual_keep)
+                codes = _encode_numpy(
+                    values, atom_bank, terms, residual_keep, residual_mode
+                )
                 if codes.atom_ids:
                     max_atom_id = max(max_atom_id, max(codes.atom_ids))
                 tensor_codes[name] = codes
@@ -353,8 +425,11 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 atoms=atom_bank_tuple,
                 tensors=tensor_codes,
             )
+            archive_suffix = (
+                f"r{residual_keep}" if residual_mode == "sparse_int8" else "dense_int4"
+            )
             archive_path = archive_dir / (
-                f"ncaf3_a{requested_atoms}_t{terms}_r{residual_keep}.ncaf3"
+                f"ncaf3_a{requested_atoms}_t{terms}_{archive_suffix}.ncaf3"
             )
             write_summary = write_lazy_archive(
                 model_pack, archive_path, compression_level=6
@@ -413,6 +488,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 "atom_id_width_bytes": reader.header["atom_id_width"],
                 "max_atom_id_used": max_atom_id,
                 "terms_per_tile": terms,
+                "residual_mode": residual_mode,
                 "residual_keep": residual_keep,
                 "archive_bytes": archive_bytes,
                 "bits_per_weight": archive_bytes * 8.0 / sample_values,
@@ -455,8 +531,12 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         "dictionary_results": dictionary_results,
         "wide_atom_id_roundtrip_test": wide_id_test,
         "requested_atom_counts": list(requested_atom_counts),
-        "terms_tested": sorted({terms for terms, _ in config_pairs}),
-        "residual_keeps_tested": sorted({residual for _, residual in config_pairs}),
+        "terms_tested": sorted({terms for _, terms, _ in config_specs}),
+        "residual_modes_tested": list(requested_modes),
+        "residual_keeps_tested": sorted({
+            residual for mode, _, residual in config_specs
+            if mode == "sparse_int8" and residual is not None
+        }),
         "sample_split_seed": seed,
         "samples_per_expert_for_train_and_holdout": samples_per_expert,
         "source_records": sample_records,
@@ -466,6 +546,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             "The 20 expert tensors are not the complete Kimi checkpoint.",
             "MXFP4 comparison estimates one U8 scale byte per 32-value group; packed nibble bytes are exact from the format.",
             "Relative RMSE measures tensor weights, not model logits, perplexity, or task quality.",
+            "Dense INT4 uses symmetric signed residual codes in [-7, +7]; -8 is reserved.",
             "No Kimi inference, model-level quality test, NeuroCore parameter update, or distillation was run.",
             "No 10,000x or lossless compression guarantee is implied by this sample experiment.",
         ],
@@ -501,6 +582,9 @@ def main():
                         help="comma-separated atom terms per tile")
     parser.add_argument("--residual-keeps", type=_parse_csv_ints, default=None,
                         help="comma-separated sparse residual budgets (0..32)")
+    parser.add_argument("--residual-modes", type=lambda value: tuple(
+        part.strip() for part in value.split(",") if part.strip()
+    ), default=None, help="comma-separated residual modes: sparse_int8,dense_int4")
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
     result = run(
@@ -509,6 +593,7 @@ def main():
         atom_counts=args.atom_counts,
         terms_values=args.terms,
         residual_keeps=args.residual_keeps,
+        residual_modes=args.residual_modes,
     )
     print(json.dumps({
         "status": result["status"],
