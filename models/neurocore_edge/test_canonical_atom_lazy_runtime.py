@@ -163,6 +163,38 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
                 for left, right in zip(decoded, in_memory)
             ))
 
+    def test_dense_int4_numpy_encoder_roundtrip(self):
+        import numpy as np
+        from benchmark_kimi_lazy_atom_archive import _encode_numpy
+
+        atoms = np.eye(4, dtype=np.float32)
+        originals = np.asarray([
+            [1.10, -0.20, 0.30, -0.40],
+            [0.50, -1.20, 1.70, -0.80],
+        ], dtype=np.float32)
+        codes = _encode_numpy(
+            originals, atoms, terms=1, residual_keep=None,
+            residual_mode="dense_int4",
+        )
+        self.assertEqual(codes.residual_mode, "dense_int4")
+        self.assertEqual(len(codes.dense_residual_values), 4)
+        self.assertEqual(codes.residual_positions, ())
+        self.assertEqual(codes.residual_values, b"")
+        model = ModelAtomPack(atom_dim=4, atoms=tuple(map(tuple, atoms.tolist())),
+                              tensors={"dense-test": codes})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dense-encoder.ncaf3"
+            write_lazy_archive(model, path)
+            reader = LazyModelAtomArchive.open(path)
+            decoded = reader.decode("dense-test")
+            self.assertEqual(reader.records["dense-test"]["residual_mode"], "dense_int4")
+            errors = [
+                decoded[index] - float(originals.reshape(-1)[index])
+                for index in range(originals.size)
+            ]
+            rmse = (sum(error * error for error in errors) / len(errors)) ** 0.5
+            self.assertLess(rmse, 0.10)
+
     def test_dense_int4_rejects_reserved_negative_eight(self):
         from canonical_basis_factorization import TensorCodes, AtomFactorizationError
         codes = TensorCodes(
