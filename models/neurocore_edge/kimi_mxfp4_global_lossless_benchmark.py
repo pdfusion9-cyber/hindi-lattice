@@ -123,6 +123,7 @@ def huffman_encode(data: bytes, lengths: Iterable[int]) -> tuple[bytes, int]:
     codes = canonical_codes(lengths)
     accumulator = 0
     bit_count = 0
+    total_bits = 0
     output = bytearray()
     for symbol in data:
         try:
@@ -131,13 +132,14 @@ def huffman_encode(data: bytes, lengths: Iterable[int]) -> tuple[bytes, int]:
             raise ValueError(f"symbol {symbol} absent from Huffman dictionary") from exc
         accumulator = (accumulator << width) | code
         bit_count += width
+        total_bits += width
         while bit_count >= 8:
             bit_count -= 8
             output.append((accumulator >> bit_count) & 0xFF)
             accumulator &= (1 << bit_count) - 1 if bit_count else 0
     if bit_count:
         output.append((accumulator << (8 - bit_count)) & 0xFF)
-    return bytes(output), sum(canonical_codes(lengths)[s][1] for s in data)
+    return bytes(output), total_bits
 
 
 def huffman_decode(payload: bytes, bit_count: int, lengths: Iterable[int],
