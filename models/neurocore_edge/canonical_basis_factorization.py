@@ -178,6 +178,8 @@ class TensorCodes:
     residual_counts: tuple[int, ...]
     residual_positions: tuple[int, ...]
     residual_values: bytes
+    residual_mode: str = "sparse_int8"
+    dense_residual_values: bytes = b""
 
     def decode(self, atoms, atom_dim: int):
         value_count = _numel(self.shape)
@@ -186,15 +188,35 @@ class TensorCodes:
             raise AtomFactorizationError("atom ID count does not match tensor shape")
         if len(self.coefficients) != len(self.atom_ids):
             raise AtomFactorizationError("coefficient count does not match atom IDs")
-        if (len(self.residual_scales) != tile_count
-                or len(self.residual_counts) != tile_count
-                or sum(self.residual_counts) != len(self.residual_positions)
-                or len(self.residual_positions) != len(self.residual_values)):
-            raise AtomFactorizationError("sparse residual inventory is inconsistent")
+        if len(self.residual_scales) != tile_count:
+            raise AtomFactorizationError("residual scale count does not match tensor tiles")
+
+        dense_bytes_per_tile = (atom_dim + 1) // 2
+        if self.residual_mode == "sparse_int8":
+            if (len(self.residual_counts) != tile_count
+                    or sum(self.residual_counts) != len(self.residual_positions)
+                    or len(self.residual_positions) != len(self.residual_values)
+                    or self.dense_residual_values):
+                raise AtomFactorizationError("sparse residual inventory is inconsistent")
+        elif self.residual_mode == "dense_int4":
+            if (len(self.residual_counts) != tile_count
+                    or any(self.residual_counts)
+                    or self.residual_positions
+                    or self.residual_values
+                    or len(self.dense_residual_values) != tile_count * dense_bytes_per_tile):
+                raise AtomFactorizationError("dense int4 residual inventory is inconsistent")
+            if atom_dim % 2 and any(
+                self.dense_residual_values[offset + dense_bytes_per_tile - 1] & 0xF0
+                for offset in range(0, len(self.dense_residual_values), dense_bytes_per_tile)
+            ):
+                raise AtomFactorizationError("dense int4 padding nibble must be zero")
+        else:
+            raise AtomFactorizationError("unsupported residual mode")
 
         output = []
         reference = 0
         residual_offset = 0
+        dense_offset = 0
         for tile in range(tile_count):
             block = [0.0] * atom_dim
             for _ in range(self.terms):
@@ -209,18 +231,31 @@ class TensorCodes:
                 for index, value in enumerate(atom):
                     block[index] += coefficient * value
 
-            count = self.residual_counts[tile]
             scale = self.residual_scales[tile]
-            seen = set()
-            for offset in range(residual_offset, residual_offset + count):
-                position = self.residual_positions[offset]
-                if not 0 <= position < atom_dim or position in seen:
-                    raise AtomFactorizationError("invalid or duplicate sparse residual position")
-                seen.add(position)
-                quantized = self.residual_values[offset]
-                signed = quantized if quantized < 128 else quantized - 256
-                block[position] += signed * scale
-            residual_offset += count
+            if self.residual_mode == "sparse_int8":
+                count = self.residual_counts[tile]
+                seen = set()
+                for offset in range(residual_offset, residual_offset + count):
+                    position = self.residual_positions[offset]
+                    if not 0 <= position < atom_dim or position in seen:
+                        raise AtomFactorizationError("invalid or duplicate sparse residual position")
+                    seen.add(position)
+                    quantized = self.residual_values[offset]
+                    signed = quantized if quantized < 128 else quantized - 256
+                    block[position] += signed * scale
+                residual_offset += count
+            else:
+                packed = self.dense_residual_values[
+                    dense_offset:dense_offset + dense_bytes_per_tile
+                ]
+                dense_offset += dense_bytes_per_tile
+                for index in range(atom_dim):
+                    byte = packed[index // 2]
+                    nibble = (byte & 0x0F) if index % 2 == 0 else (byte >> 4)
+                    signed = nibble if nibble < 8 else nibble - 16
+                    if signed == -8:
+                        raise AtomFactorizationError("dense int4 residual uses reserved -8 code")
+                    block[index] += signed * scale
             output.extend(block)
         return tuple(output[:value_count])
 
@@ -297,6 +332,10 @@ class ModelAtomPack:
             if not name:
                 raise AtomFactorizationError("tensor names cannot be empty")
             tensor = self.tensors[name]
+            if tensor.residual_mode != "sparse_int8":
+                raise AtomFactorizationError(
+                    "NCBAF2 serialization supports sparse_int8 residuals only; use NCBAF3 for dense_int4"
+                )
             if len(tensor.atom_ids) != len(tensor.coefficients):
                 raise AtomFactorizationError(f"{name}: atom ID/coefficient count mismatch")
             if sum(tensor.residual_counts) != len(tensor.residual_positions):
