@@ -34,7 +34,7 @@ def fake_catalog():
             for projection in ("w1", "w2", "w3"):
                 packed = f"model.layers.{layer}.experts.{expert}.{projection}.weight_packed"
                 scale = packed[:-len(".weight_packed")] + ".weight_scale"
-                add(packed, "s0", "U8", [64, 8], "mxfp4_packed", "routed_expert", layer, expert)
+                add(packed, "s0", "U8", [64, 16], "mxfp4_packed", "routed_expert", layer, expert)
                 add(scale, "s1", "U8", [64, 1], "mxfp4_e8m0_scale", "routed_expert", layer, expert)
     add("model.embed_tokens.weight", "s0", "BF16", [8, 8], "native", "embedding")
     for shard in ("s0", "s1"):
@@ -73,7 +73,10 @@ class FullWeightSamplingPlanTests(unittest.TestCase):
 
     def test_rejects_missing_scale_tensor(self):
         catalog = fake_catalog()
-        del catalog["tensors"]["model.layers.0.experts.0.w1.weight_scale"]
+        removed = catalog["tensors"].pop("model.layers.0.experts.0.w1.weight_scale")
+        catalog["indexed_payload_bytes"] -= removed["payload_bytes"]
+        catalog["shards"][removed["shard"]]["payload_bytes"] -= removed["payload_bytes"]
+        catalog["shards"][removed["shard"]]["tensor_count"] -= 1
         with self.assertRaisesRegex(ValueError, "matching MXFP4 scale tensor is missing"):
             build_sampling_plan(catalog)
 
