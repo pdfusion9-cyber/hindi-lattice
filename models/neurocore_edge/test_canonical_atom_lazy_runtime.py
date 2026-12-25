@@ -195,6 +195,42 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
             rmse = (sum(error * error for error in errors) / len(errors)) ** 0.5
             self.assertLess(rmse, 0.10)
 
+    def test_adaptive_int4_mixed_sparse_dense_packed_roundtrip(self):
+        import numpy as np
+        from benchmark_kimi_lazy_atom_archive import _encode_adaptive_int4
+
+        atoms = np.eye(4, dtype=np.float32)
+        values = np.asarray([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.25, -0.30, 0.40, -0.20],
+            [0.11, 0.23, -0.17, 0.31],
+        ], dtype=np.float32)
+        codes = _encode_adaptive_int4(values, atoms, terms=1, target_rmse=0.06)
+        self.assertEqual(codes.residual_mode, "adaptive_int4")
+        self.assertEqual(len(codes.residual_scales), 4)
+        self.assertEqual(len(codes.residual_values), (sum(
+            count for count in codes.residual_counts if count != 255
+        ) + 1) // 2)
+        dense_tiles = sum(count == 255 for count in codes.residual_counts)
+        self.assertEqual(len(codes.dense_residual_values), dense_tiles * 2)
+        self.assertIn(255, codes.residual_counts)
+        self.assertTrue(any(count != 255 for count in codes.residual_counts))
+
+        model = ModelAtomPack(
+            atom_dim=4, atoms=tuple(map(tuple, atoms.tolist())),
+            tensors={"adaptive-mixed": codes},
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "adaptive-mixed.ncaf3"
+            write_lazy_archive(model, path)
+            reader = LazyModelAtomArchive.open(path)
+            decoded = np.asarray(reader.decode("adaptive-mixed"), dtype=np.float32)
+            self.assertEqual(reader.records["adaptive-mixed"]["residual_mode"], "adaptive_int4")
+            rmse = float(np.sqrt(np.mean((decoded - values.reshape(-1)) ** 2)))
+            self.assertLess(rmse, 0.10)
+            self.assertEqual(reader.decode("adaptive-mixed"), model.decode("adaptive-mixed"))
+
     def test_dense_int4_rejects_reserved_negative_eight(self):
         from canonical_basis_factorization import TensorCodes, AtomFactorizationError
         codes = TensorCodes(
