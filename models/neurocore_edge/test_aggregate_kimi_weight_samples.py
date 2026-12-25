@@ -60,5 +60,22 @@ class SampleArchiveValidationTests(unittest.TestCase):
                 _read_worker_archive(path,"good")
 
 
+class CodecSweepArgumentTests(unittest.TestCase):
+    def test_rejects_empty_dictionary_precision_sweep(self):
+        from aggregate_kimi_weight_samples import aggregate_samples
+        with self.assertRaisesRegex(SampleAggregateError, "dictionary_precisions"):
+            aggregate_samples(Path("missing-plan.json"), [], output_path=Path("out.json"), dictionary_precisions=())
+
+    def test_rejects_residual_keep_above_atom_dimension(self):
+        from aggregate_kimi_weight_samples import aggregate_samples
+        with self.assertRaisesRegex(SampleAggregateError, "residual_keeps"):
+            aggregate_samples(Path("missing-plan.json"), [], output_path=Path("out.json"), residual_keeps=(33,))
+
+    def test_rejects_term_count_outside_supported_range(self):
+        from aggregate_kimi_weight_samples import aggregate_samples
+        with self.assertRaisesRegex(SampleAggregateError, "term_counts"):
+            aggregate_samples(Path("missing-plan.json"), [], output_path=Path("out.json"), term_counts=(65,))
+
+
 if __name__=="__main__":
     unittest.main()
