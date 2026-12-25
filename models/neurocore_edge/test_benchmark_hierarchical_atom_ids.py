@@ -39,7 +39,7 @@ class HierarchicalAtomIdArchiveTests(unittest.TestCase):
 
     def test_empty_sequences_are_preserved(self):
         sequences = {"tensor0": (), "tensor1": (1, 2, 3, 4) * 8}
-        report = encode_atom_id_archive(sequences, 4, group_width=2, max_levels=4)
+        report = encode_atom_id_archive(sequences, 5, group_width=2, max_levels=4)
         self.assertEqual(report["status"], "EXACT_ROUNDTRIP_MEASURED")
         self.assertEqual(report["sequence_count"], 2)
 
