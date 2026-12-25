@@ -51,7 +51,7 @@ class KimiNativeTensorDecodeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             tm, cm, sm, payload, atom, _ = self._fixture(root)
-            summary = decode_complete_tensors(tm, cm, sm, payload, root / "out")
+            summary = decode_complete_tensors(tm, cm, sm, payload, root / "out", target_hidden_size=2)
             self.assertEqual(summary["status"], "COMPLETE_NATIVE_TENSOR_DECODE_PASS")
             self.assertEqual(summary["decoded_complete_tensor_count"], 1)
             self.assertFalse(summary["neurocore_parameters_modified"])
@@ -90,7 +90,7 @@ class KimiNativeTensorDecodeTests(unittest.TestCase):
             root = Path(temp)
             tm, cm, sm, payload, atom, row = self._fixture(root)
             blob = payload / row["blob_relpath"]
-            blob.write_bytes(b"tampered")
+            blob.write_bytes(b"zzzz")
             with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
                 decode_complete_tensors(tm, cm, sm, payload, root / "out")
 
