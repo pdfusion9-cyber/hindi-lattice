@@ -31,7 +31,7 @@ def classify_tensor_key(key: str) -> dict[str, Any]:
     layer_match = _LAYER_RE.search(key)
     layer = int(layer_match.group(1)) if layer_match else None
 
-    shared_match = re.search(r"(?:^|\.)(?:shared_experts|shared_expert)\.(\d+)(?:\.|$)", key, re.I)
+    shared_match = re.search(r"(?:^|\\.)(?:shared_experts|shared_expert)(?:\\.(\\d+))?(?:\\.|$)", key, re.I)
     expert_match = _EXPERT_RE.search(key)
     if any(token in lowered for token in ("vision", "moonvit", "visual")):
         role = "vision"
