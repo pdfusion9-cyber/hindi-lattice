@@ -107,5 +107,56 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
                 reader.load_plan({"routing_source": "prompt_guess", "layers": {}})
 
 
+    def test_dense_int4_residual_roundtrip_and_size(self):
+        import numpy as np
+        from canonical_basis_factorization import TensorCodes
+        from canonical_atom_lazy_runtime import write_lazy_archive
+
+        atoms = ((1., 0., 0., 0.), (0., 1., 0., 0.))
+        originals = np.asarray([
+            [1.10, -0.20, 0.30, -0.40],
+            [0.50, -1.20, 1.70, -0.80],
+        ], dtype=np.float32)
+        base = np.asarray([
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, -1.0, 1.0, 0.0],
+        ], dtype=np.float32)
+        residual = originals - base
+        scale = np.max(np.abs(residual), axis=1) / 7.0
+        quantized = np.clip(np.rint(residual / scale[:, None]), -7, 7).astype(np.int8)
+        packed = bytearray()
+        for row in quantized:
+            for i in range(0, 4, 2):
+                lo = int(row[i]) & 0xF
+                hi = int(row[i + 1]) & 0xF
+                packed.append(lo | (hi << 4))
+        codes = TensorCodes(
+            shape=(2, 4), terms=1, atom_ids=(0, 1), coefficients=(1., 1.),
+            residual_scales=tuple(float(v) for v in scale),
+            residual_counts=(0, 0), residual_positions=(), residual_values=b"",
+            residual_mode="dense_int4", dense_residual_values=bytes(packed),
+        )
+        model = ModelAtomPack(atom_dim=4, atoms=atoms, tensors={"tiny": codes})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "dense.ncaf3"
+            write_lazy_archive(model, path)
+            reader = LazyModelAtomArchive.open(path)
+            decoded = np.asarray(reader.decode("tiny"), dtype=np.float32).reshape(2, 4)
+            self.assertLess(float(np.sqrt(np.mean((decoded - originals) ** 2))), 0.08)
+            self.assertEqual(reader.records["tiny"]["residual_mode"], "dense_int4")
+            self.assertEqual(len(reader.decode("tiny")), originals.size)
+
+    def test_dense_int4_rejects_reserved_negative_eight(self):
+        from canonical_basis_factorization import TensorCodes, AtomFactorizationError
+        codes = TensorCodes(
+            shape=(2,), terms=1, atom_ids=(0,), coefficients=(1.,),
+            residual_scales=(1.,), residual_counts=(0,), residual_positions=(),
+            residual_values=b"", residual_mode="dense_int4",
+            dense_residual_values=bytes([0x08]),
+        )
+        with self.assertRaises(AtomFactorizationError):
+            codes.decode(((1., 0.),), atom_dim=2)
+
+
 if __name__ == "__main__":
     unittest.main()
