@@ -25,7 +25,7 @@ class TestKimiGlobalAtomFabric(unittest.TestCase):
         }
         index = {"weight_map": {
             "model.embed_tokens.weight": "s0.safetensors",
-            "model.layers.0.router.weight": "s0.safetensors",
+            "model.layers.0.router.weight": "s1.safetensors",
             "model.layers.0.self_attn.q_proj.weight": "s1.safetensors",
             "model.layers.0.experts.7.gate_proj.weight_packed": "s1.safetensors",
             "model.layers.0.experts.7.gate_proj.weight_scale": "s1.safetensors",
