@@ -85,20 +85,17 @@ def validate_full_weight_authorization(
     model_id: str = DEFAULT_MODEL_ID,
     model_revision: str = BASE_REVISION,
 ) -> dict[str, Any]:
-    """Validate either a separately reviewed approval or the narrow GSM8K pilot.
-
-    The pilot path is deliberately limited to one internal step on a pinned MIT
-    source. Its hashes are generated at runtime by the importer and checked
-    against the runtime manifest; this does not pretend that independent
-    human review has occurred.
-    """
+    """Validate owner-authorized bounded continuation or independently reviewed training."""
     if approval.get("approved") is not True:
         raise PermissionError("full-weight training approval is not approved")
     scope = approval.get("approval_scope")
     pilot_scope = "internal_research_full_base_weight_one_step_pilot"
+    owner_scope = "internal_research_full_base_weight_owner_authorized_continuation"
     independent_scope = "internal_research_full_base_weight"
     is_pilot = scope == pilot_scope
-    if scope not in (pilot_scope, independent_scope):
+    is_owner_continuation = scope == owner_scope
+    is_runtime_scoped = is_pilot or is_owner_continuation
+    if scope not in (pilot_scope, owner_scope, independent_scope):
         raise PermissionError("approval scope must explicitly authorize full-base-weight training")
     if approval.get("dataset_id") != DATASET_ID:
         raise PermissionError("dataset ID does not match the pinned candidate")
@@ -117,7 +114,7 @@ def validate_full_weight_authorization(
         declared = hashes.get(key)
         if not observed:
             raise PermissionError(f"runtime content hash is missing: {key}")
-        if declared != observed and not (is_pilot and declared == "runtime_manifest_required"):
+        if declared != observed and not (is_runtime_scoped and declared == "runtime_manifest_required"):
             raise PermissionError(f"full-weight approval hash mismatch: {key}")
 
     if approval.get("validation_held_out") is not True:
@@ -131,7 +128,7 @@ def validate_full_weight_authorization(
 
     reviewers = approval.get("independent_reviewers")
     reviewer_count = 0
-    if is_pilot:
+    if is_runtime_scoped:
         source = approval.get("dataset_source") or {}
         if (
             source.get("repository") != "openai/grade-school-math"
@@ -139,9 +136,9 @@ def validate_full_weight_authorization(
             or source.get("license") != "MIT"
             or source.get("attribution_required") is not True
         ):
-            raise PermissionError("GSM8K pilot source, revision, license, or attribution declaration mismatch")
+            raise PermissionError("GSM8K runtime scope source, revision, license, or attribution mismatch")
         if reviewers != []:
-            raise PermissionError("pilot must not invent or imply independent human reviewers")
+            raise PermissionError("runtime-scoped approval must not invent independent human reviewers")
         checks = approval.get("automated_checks") or {}
         required_checks = (
             "pinned_source_revision",
@@ -153,7 +150,15 @@ def validate_full_weight_authorization(
             "sha256_manifest",
         )
         if any(checks.get(name) is not True for name in required_checks):
-            raise PermissionError("GSM8K pilot automated provenance checks are incomplete")
+            raise PermissionError("GSM8K runtime-scope automated provenance checks are incomplete")
+        if is_owner_continuation:
+            owner_record = approval.get("owner_authorization") or {}
+            if owner_record.get("basis") != "explicit_project_owner_instruction_in_conversation":
+                raise PermissionError("owner continuation requires an explicit project-owner authorization record")
+            if owner_record.get("independent_review_claimed") is not False:
+                raise PermissionError("owner continuation must not claim independent human review")
+            if approval.get("supersedes_approval_id") != "neurocore-gsm8k-mit-internal-pilot-20261220":
+                raise PermissionError("owner continuation must explicitly supersede the one-step pilot approval")
     else:
         if not isinstance(reviewers, list) or len(reviewers) < 2:
             raise PermissionError("two independent human reviewers are required")
@@ -184,6 +189,8 @@ def validate_full_weight_authorization(
         raise PermissionError("approval must specify a positive maximum_optimizer_steps")
     if is_pilot and maximum != 1:
         raise PermissionError("GSM8K pilot approval authorizes exactly one optimizer step")
+    if is_owner_continuation and maximum != 2:
+        raise PermissionError("owner continuation authorizes exactly two total optimizer steps")
     if isinstance(requested_steps, bool) or not isinstance(requested_steps, int) or requested_steps < 1:
         raise ValueError("requested_steps must be a positive integer")
     if requested_steps > maximum:
@@ -200,6 +207,21 @@ def validate_full_weight_authorization(
         "content_hashes": observed_hashes,
     }
 
+
+def validate_resume_approval_transition(previous_approval_id: str | None, approval: Mapping[str, Any]) -> None:
+    """Permit resuming a checkpoint only under the same or explicitly superseding approval."""
+    current = str(approval.get("approval_id", "")).strip()
+    previous = str(previous_approval_id or "").strip()
+    if not current or not previous:
+        raise PermissionError("resume checkpoint and current approval must both carry approval IDs")
+    if previous == current:
+        return
+    if (
+        approval.get("approval_scope") == "internal_research_full_base_weight_owner_authorized_continuation"
+        and approval.get("supersedes_approval_id") == previous
+    ):
+        return
+    raise PermissionError("resume approval does not explicitly authorize continuation from the source checkpoint")
 def enable_full_dense_training(backbone: torch.nn.Module) -> dict[str, int]:
     """Unfreeze every existing dense parameter and reject adapter/expert paths."""
     named = list(backbone.named_parameters())
@@ -292,6 +314,41 @@ def encode_prompt_response(
         "attention_mask": torch.ones_like(input_ids),
         "labels": labels,
     }
+
+
+def next_fitting_training_batch(
+    rows: list[dict[str, Any]],
+    tokenizer: NeuroCoreTokenizer,
+    *,
+    start_index: int,
+    max_sequence_length: int,
+) -> tuple[dict[str, Any], dict[str, torch.Tensor], int, list[dict[str, Any]]]:
+    """Select the next complete training example; overlength rows are reported, never truncated."""
+    if not rows:
+        raise ValueError("training rows are empty")
+    if not 0 <= start_index < len(rows):
+        raise ValueError("training cursor outside row set")
+    skipped: list[dict[str, Any]] = []
+    for offset in range(len(rows)):
+        index = (start_index + offset) % len(rows)
+        row = rows[index]
+        try:
+            batch = encode_prompt_response(
+                tokenizer, row["prompt"], row["response"],
+                max_sequence_length=max_sequence_length,
+            )
+        except SequenceLengthError as exc:
+            skipped.append({
+                "id": str(row.get("id", "")),
+                "sequence_length": exc.sequence_length,
+                "max_sequence_length": exc.max_sequence_length,
+            })
+            continue
+        return row, batch, (index + 1) % len(rows), skipped
+    raise RuntimeError(
+        f"no complete training example fits the {max_sequence_length}-token limit; "
+        f"{len(skipped)} rows were skipped without truncation"
+    )
 
 
 def training_step(
@@ -917,36 +974,55 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "full_dense_parameters": parameter_audit["total_parameters"],
     }
     if checkpoint_state is not None:
+        previous_approval_id = (checkpoint_state.get("metadata") or {}).get("approval_id")
+        validate_resume_approval_transition(previous_approval_id, approval)
+        # The optimizer slots and data/model fingerprints must match. Approval ID
+        # may change only through the explicit supersedes_approval_id transition.
+        resume_metadata = {
+            key: value for key, value in metadata.items() if key != "approval_id"
+        }
         completed_before = restore_optimizer_state(
             optimizer,
             checkpoint_state,
-            expected_metadata=metadata,
+            expected_metadata=resume_metadata,
         )
 
     started = time.monotonic()
     losses: list[float] = []
     completed = completed_before
+    training_cursor = completed_before % len(rows)
+    if checkpoint_state is not None:
+        training_cursor = int(
+            (checkpoint_state.get("metadata") or {}).get(
+                "training_data_cursor", training_cursor
+            )
+        ) % len(rows)
+    training_row_ids: list[str] = []
+    training_skipped_overlength: list[dict[str, Any]] = []
     for target_step in range(completed_before + 1, args.steps + 1):
         if (time.monotonic() - started) >= args.max_walltime_minutes * 60:
             break
-        row = rows[(target_step - 1) % len(rows)]
-        batch = encode_prompt_response(
-            tokenizer,
-            row["prompt"],
-            row["response"],
+        row, batch, training_cursor, skipped = next_fitting_training_batch(
+            rows, tokenizer, start_index=training_cursor,
             max_sequence_length=args.max_sequence_length,
         )
+        training_skipped_overlength.extend(skipped)
         loss = training_step(backbone, optimizer, batch)
         losses.append(loss)
+        training_row_ids.append(str(row.get("id", "")))
         completed = target_step
         if completed % args.checkpoint_every_steps == 0 or completed == args.steps:
+            checkpoint_metadata = {
+                **metadata,
+                "training_data_cursor": training_cursor,
+            }
             save_full_weight_checkpoint(
                 backbone,
                 tokenizer,
                 optimizer,
                 output_dir,
                 steps_completed=completed,
-                metadata=metadata,
+                metadata=checkpoint_metadata,
             )
 
     if completed == completed_before and not args.validation_only:
@@ -967,7 +1043,8 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
             raise RuntimeError("validation-only checkpoint manifest step count mismatch")
         save_full_weight_checkpoint(
             backbone, tokenizer, optimizer, output_dir,
-            steps_completed=completed, metadata=metadata,
+            steps_completed=completed,
+            metadata={**metadata, "training_data_cursor": training_cursor},
         )
     validation_metrics = evaluate_loss(
         backbone, tokenizer, validation_rows,
@@ -985,6 +1062,9 @@ def run_training(args: argparse.Namespace) -> dict[str, Any]:
         "steps_completed_total": completed,
         "steps_completed_this_session": len(losses),
         "step_losses_this_session": losses,
+        "training_row_ids_this_session": training_row_ids,
+        "training_rows_skipped_overlength_this_session": training_skipped_overlength,
+        "training_data_cursor_after_session": training_cursor,
         "held_out_validation_loss": validation_metrics["loss"],
         "held_out_validation_examples_total": validation_metrics["examples_total"],
         "held_out_validation_examples_evaluated": validation_metrics["examples_evaluated"],

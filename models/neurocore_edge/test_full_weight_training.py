@@ -16,6 +16,8 @@ from full_weight_training import (
     enable_full_dense_training,
     enable_gradient_checkpointing,
     evaluate_loss,
+    next_fitting_training_batch,
+    validate_resume_approval_transition,
     load_jsonl,
     resolve_checkpoint_dir,
     SequenceLengthError,
@@ -75,6 +77,120 @@ class FakeDhirCore(nn.Module):
         self.layers = nn.ModuleList([nn.Linear(4, 4)])
         self.gradient_checkpointing = False
         self.config = type("Config", (), {"use_cache": True})()
+
+
+
+class OwnerAuthorizedContinuationTests(unittest.TestCase):
+    def test_owner_continuation_requires_explicit_supersession_and_no_fake_reviewers(self):
+        approval = {
+            "approved": True,
+            "approval_scope": "internal_research_full_base_weight_owner_authorized_continuation",
+            "dataset_id": DATASET_ID,
+            "dataset_source": {
+                "repository": "openai/grade-school-math",
+                "revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+                "license": "MIT",
+                "attribution_required": True,
+            },
+            "base_model_id": DEFAULT_MODEL_ID,
+            "base_model_revision": BASE_REVISION,
+            "architecture_version": ARCHITECTURE_VERSION,
+            "content_hashes": {
+                "train_sha256": "runtime_manifest_required",
+                "validation_sha256": "runtime_manifest_required",
+                "tokenizer_vocab_sha256": "runtime_manifest_required",
+            },
+            "validation_held_out": True,
+            "internal_training_allowed": True,
+            "commercial_training_allowed": False,
+            "public_redistribution_allowed": False,
+            "maximum_optimizer_steps": 2,
+            "approval_id": "test-owner-continuation",
+            "supersedes_approval_id": "neurocore-gsm8k-mit-internal-pilot-20261220",
+            "owner_authorization": {
+                "basis": "explicit_project_owner_instruction_in_conversation",
+                "independent_review_claimed": False,
+            },
+            "independent_reviewers": [],
+            "automated_checks": {
+                "pinned_source_revision": True,
+                "permissive_license_source_file_checked_at_import": True,
+                "train_test_split_separated": True,
+                "question_deduplication": True,
+                "calculator_annotation_arithmetic_validation": True,
+                "normalized_question_cross_split_leakage_check": True,
+                "sha256_manifest": True,
+            },
+        }
+        result = validate_full_weight_authorization(
+            approval,
+            train_sha256="train",
+            validation_sha256="validation",
+            tokenizer_vocab_sha256="tokenizer",
+            requested_steps=2,
+        )
+        self.assertEqual(result["approved_maximum_optimizer_steps"], 2)
+        self.assertEqual(result["reviewer_count"], 0)
+        with self.assertRaises(PermissionError):
+            validate_full_weight_authorization(
+                {**approval, "maximum_optimizer_steps": 3},
+                train_sha256="train", validation_sha256="validation",
+                tokenizer_vocab_sha256="tokenizer", requested_steps=2,
+            )
+        with self.assertRaises(PermissionError):
+            validate_full_weight_authorization(
+                {**approval, "independent_reviewers": [{"reviewer_id": "fake"}]},
+                train_sha256="train", validation_sha256="validation",
+                tokenizer_vocab_sha256="tokenizer", requested_steps=2,
+            )
+
+    def test_checkpoint_approval_must_be_superseded_explicitly(self):
+        approval = {
+            "approval_id": "new",
+            "approval_scope": "internal_research_full_base_weight_owner_authorized_continuation",
+            "supersedes_approval_id": "old",
+        }
+        validate_resume_approval_transition("old", approval)
+        validate_resume_approval_transition("new", approval)
+        with self.assertRaises(PermissionError):
+            validate_resume_approval_transition("other", approval)
+
+
+class TrainingCursorTests(unittest.TestCase):
+    def test_skips_overlength_training_rows_without_truncating(self):
+        from unittest.mock import patch
+
+        rows = [
+            {"id": "long", "prompt": "long", "response": "answer"},
+            {"id": "fits", "prompt": "short", "response": "answer"},
+        ]
+
+        def fake_encode(tokenizer, prompt, response, *, max_sequence_length):
+            if prompt == "long":
+                raise SequenceLengthError(400, max_sequence_length)
+            tokens = torch.tensor([[1, 2]], dtype=torch.long)
+            return {"input_ids": tokens, "attention_mask": tokens, "labels": tokens}
+
+        with patch("full_weight_training.encode_prompt_response", side_effect=fake_encode):
+            row, batch, next_cursor, skipped = next_fitting_training_batch(
+                rows, object(), start_index=0, max_sequence_length=256
+            )
+        self.assertEqual(row["id"], "fits")
+        self.assertEqual(batch["input_ids"].tolist(), [[1, 2]])
+        self.assertEqual(next_cursor, 0)
+        self.assertEqual(skipped[0]["id"], "long")
+        self.assertEqual(skipped[0]["sequence_length"], 400)
+
+    def test_fails_when_no_training_row_fits(self):
+        from unittest.mock import patch
+
+        rows = [{"id": "long", "prompt": "long", "response": "answer"}]
+        with patch(
+            "full_weight_training.encode_prompt_response",
+            side_effect=SequenceLengthError(400, 256),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "no complete training example fits"):
+                next_fitting_training_batch(rows, object(), start_index=0, max_sequence_length=256)
 
 
 class ValidationOnlyCheckpointPathTests(unittest.TestCase):

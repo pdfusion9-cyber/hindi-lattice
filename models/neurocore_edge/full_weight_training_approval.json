@@ -15,13 +15,13 @@
   "base_model_revision": "7cbe444cd1e45e25197cfa0f683b2cb575858169",
   "architecture_version": "0.5.0-dhir-native-noexperts",
   "approved": true,
-  "approval_scope": "internal_research_full_base_weight_one_step_pilot",
+  "approval_scope": "internal_research_full_base_weight_owner_authorized_continuation",
   "internal_training_allowed": true,
   "commercial_training_allowed": false,
   "public_redistribution_allowed": false,
   "validation_held_out": true,
-  "maximum_optimizer_steps": 1,
-  "approval_id": "neurocore-gsm8k-mit-internal-pilot-20261220",
+  "maximum_optimizer_steps": 2,
+  "approval_id": "neurocore-gsm8k-mit-owner-continuation-20261225",
   "content_hashes": {
     "train_sha256": "runtime_manifest_required",
     "validation_sha256": "runtime_manifest_required",
@@ -38,12 +38,19 @@
     "sha256_manifest": true
   },
   "restrictions": [
-    "One-step internal pilot only; do not automatically expand optimizer-step ceiling.",
-    "Commercial training is not authorized by this project record.",
-    "Public redistribution of resulting checkpoint is not authorized by this project record.",
+    "This owner-authorized continuation permits exactly two total optimizer steps, including the one already completed in the source checkpoint.",
+    "This is an internal research continuation only; commercial training remains disabled.",
+    "Public redistribution of the resulting checkpoint remains unauthorized.",
     "GSM8K MIT copyright and license notice must accompany the dataset and any redistributed derivatives.",
-    "This automated approval is a bounded internal research pilot, not a claim of independent human row-by-row review.",
+    "This owner authorization is not independent human review and does not certify row-by-row answer accuracy.",
     "Validation/test rows must never be used for optimizer updates.",
     "Experts, LoRA, adapters and routers are forbidden; all existing Dhīr dense backbone parameters are the only trainable model weights."
-  ]
+  ],
+  "supersedes_approval_id": "neurocore-gsm8k-mit-internal-pilot-20261220",
+  "owner_authorization": {
+    "basis": "explicit_project_owner_instruction_in_conversation",
+    "date": "2026-12-25",
+    "scope": "continue the existing Dhīr-2B full-dense checkpoint from optimizer step 1 to total optimizer step 2",
+    "independent_review_claimed": false
+  }
 }
