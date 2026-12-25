@@ -72,7 +72,29 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def select_routed_pair(weight_map: dict[str, str]) -> tuple[str, str, str]:
+def select_routed_pair(
+    weight_map: dict[str, str],
+    requested_packed_key: str | None = None,
+) -> tuple[str, str, str]:
+    """Select a deterministic routed pair, or validate one exact requested key."""
+    if requested_packed_key is not None:
+        if not requested_packed_key.endswith(".weight_packed"):
+            raise ValueError("requested packed key must end with .weight_packed")
+        lowered = requested_packed_key.casefold()
+        if "shared_expert" in lowered or "shared_experts" in lowered:
+            raise ValueError("shared-expert tensors are not accepted by the routed-expert probe")
+        if "experts" not in lowered and "routed_expert" not in lowered:
+            raise ValueError("requested tensor is not a routed-expert tensor")
+        if requested_packed_key not in weight_map:
+            raise ValueError(f"requested routed-expert tensor is absent from the pinned index: {requested_packed_key}")
+        scale_key = requested_packed_key[:-len(".weight_packed")] + ".weight_scale"
+        if scale_key not in weight_map:
+            raise ValueError(f"requested routed-expert tensor has no paired scale tensor: {scale_key}")
+        packed_shard = weight_map[requested_packed_key]
+        scale_shard = weight_map[scale_key]
+        shard_pair = packed_shard if packed_shard == scale_shard else packed_shard + "|" + scale_shard
+        return requested_packed_key, scale_key, shard_pair
+
     candidates = []
     for packed_key, shard in weight_map.items():
         if not packed_key.endswith(".weight_packed"):
@@ -93,6 +115,14 @@ def select_routed_pair(weight_map: dict[str, str]) -> tuple[str, str, str]:
     _, packed_key, scale_key, packed_shard = candidates[0]
     scale_shard = weight_map[scale_key]
     return packed_key, scale_key, packed_shard if packed_shard == scale_shard else packed_shard + "|" + scale_shard
+
+
+def sha256_file(path: str | Path) -> str:
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(8 * 1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def request_range(url: str, start: int, end: int, token: str | None) -> tuple[bytes, int]:
@@ -257,20 +287,44 @@ def decode_full_tensor_rows(
         "decoded_tensor_file": str(destination) if destination is not None else None,
     }
 
-def run(output: Path, token: str | None = None, decoded_output: Path | None = None) -> dict[str, Any]:
+def run(
+    output: Path,
+    token: str | None = None,
+    decoded_output: Path | None = None,
+    *,
+    requested_packed_key: str | None = None,
+    config_json: Path | None = None,
+    index_json: Path | None = None,
+    expected_index_sha256: str | None = None,
+) -> dict[str, Any]:
     api = HfApi(token=token)
     info = api.model_info(MODEL_ID, revision=REVISION, files_metadata=True)
     if info.sha != REVISION:
         raise ValueError(f"Hub returned revision {info.sha}, expected pinned {REVISION}")
-    config_path = hf_hub_download(MODEL_ID, "config.json", revision=REVISION, token=token)
-    index_path = hf_hub_download(MODEL_ID, "model.safetensors.index.json", revision=REVISION, token=token)
-    config = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    config_path = (
+        Path(config_json).expanduser().resolve()
+        if config_json is not None
+        else Path(hf_hub_download(MODEL_ID, "config.json", revision=REVISION, token=token))
+    )
+    index_path = (
+        Path(index_json).expanduser().resolve()
+        if index_json is not None
+        else Path(hf_hub_download(MODEL_ID, "model.safetensors.index.json", revision=REVISION, token=token))
+    )
+    if not config_path.is_file() or not index_path.is_file():
+        raise FileNotFoundError("pinned Kimi config/index metadata file is missing")
+    actual_index_sha256 = sha256_file(index_path)
+    if expected_index_sha256 is not None and actual_index_sha256 != expected_index_sha256:
+        raise ValueError(
+            f"preflight index SHA-256 mismatch: {actual_index_sha256} != {expected_index_sha256}"
+        )
+    config = json.loads(config_path.read_text(encoding="utf-8"))
     config_report = validate_config(config)
-    index = json.loads(Path(index_path).read_text(encoding="utf-8"))
+    index = json.loads(index_path.read_text(encoding="utf-8"))
     weight_map = index.get("weight_map")
     if not isinstance(weight_map, dict) or not weight_map:
         raise ValueError("Safetensors index has no weight_map")
-    packed_key, scale_key, _ = select_routed_pair(weight_map)
+    packed_key, scale_key, _ = select_routed_pair(weight_map, requested_packed_key)
     packed_shard = weight_map[packed_key]
     scale_shard = weight_map[scale_key]
 
@@ -329,6 +383,7 @@ def run(output: Path, token: str | None = None, decoded_output: Path | None = No
         "source_model": MODEL_ID,
         "source_revision": REVISION,
         "hub_commit": info.sha,
+        "index_sha256": actual_index_sha256,
         "config": config_report,
         "tensor_pair": {
             "packed_key": packed_key,
@@ -369,8 +424,20 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=Path("artifacts/kimi-real-tensor-probe.json"))
     parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
     parser.add_argument("--decoded-output", type=Path, default=None, help="persist decoded little-endian FP32 tensor bytes")
+    parser.add_argument("--packed-key", default=None, help="decode this exact routed-expert .weight_packed key")
+    parser.add_argument("--config-json", type=Path, default=None, help="use a preflight-pinned local config.json")
+    parser.add_argument("--index-json", type=Path, default=None, help="use a preflight-pinned local Safetensors index")
+    parser.add_argument("--expected-index-sha256", default=None, help="required digest for a shared preflight index")
     args = parser.parse_args()
-    report = run(args.output, args.token, args.decoded_output)
+    report = run(
+        args.output,
+        args.token,
+        args.decoded_output,
+        requested_packed_key=args.packed_key,
+        config_json=args.config_json,
+        index_json=args.index_json,
+        expected_index_sha256=args.expected_index_sha256,
+    )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0
 

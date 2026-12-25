@@ -232,6 +232,11 @@ def register_decoded_tensor(
     mapping_id = hashlib.sha256(
         f"{atom_id}:{canonical_json(target)}".encode("utf-8")
     ).hexdigest()[:32]
+    layer_match = re.search(r"\\.layers\\.(\\d+)\\.", key)
+    expert_match = re.search(r"\\.experts\\.(\\d+)\\.", key)
+    source_layer = int(layer_match.group(1)) if layer_match else None
+    source_expert = int(expert_match.group(1)) if expert_match else None
+
     atom_record = {
         "schema_version": 1,
         "atom_id": atom_id,
@@ -239,8 +244,8 @@ def register_decoded_tensor(
         "source_revision": revision,
         "source_tensor_key": key,
         "source_scale_key": scale_key,
-        "source_layer": 1 if ".layers.1." in key else None,
-        "source_expert": 0 if ".experts.0." in key else None,
+        "source_layer": source_layer,
+        "source_expert": source_expert,
         "source_shard": source_shard,
         "stored_shape": tensor.get("packed_shape"),
         "logical_shape": logical_shape,

@@ -11,7 +11,7 @@ from neurocore_shared_tensor_atlas import (
 )
 
 
-def make_report(blob: bytes):
+def make_report(blob: bytes, expert: int = 0):
     decoded_hash = hashlib.sha256(blob).hexdigest()
     packed = bytes(range(16))
     scales = bytes([121])
@@ -21,8 +21,8 @@ def make_report(blob: bytes):
         "source_revision": "c51ef0766d2cef8b78c972f97710245f9866c939",
         "config": {"layers": 93, "experts": 896, "quantization": "mxfp4-pack-quantized"},
         "tensor_pair": {
-            "packed_key": "language_model.model.layers.1.block_sparse_moe.experts.0.w1.weight_packed",
-            "scale_key": "language_model.model.layers.1.block_sparse_moe.experts.0.w1.weight_scale",
+            "packed_key": f"language_model.model.layers.1.block_sparse_moe.experts.{expert}.w1.weight_packed",
+            "scale_key": f"language_model.model.layers.1.block_sparse_moe.experts.{expert}.w1.weight_scale",
             "packed_shard": "model-00002-of-000096.safetensors",
             "packed_shape": [2, 16],
             "scale_shape": [2, 1],
@@ -67,7 +67,21 @@ class SharedTensorAtlasTests(unittest.TestCase):
             self.assertTrue(Path(result["blob_path"]).is_file())
             saved = json.loads(Path(result["record_path"]).read_text())
             self.assertEqual(saved["source_revision"], report["source_revision"])
+            self.assertEqual(saved["source_layer"], 1)
+            self.assertEqual(saved["source_expert"], 0)
             self.assertEqual(saved["mapping"]["status"], "DISTILLATION_REQUIRED_NO_DIRECT_COPY")
+
+
+    def test_records_true_nonzero_source_expert_id(self):
+        blob = struct.pack("<64f", *[float(i) / 64 for i in range(64)])
+        report = make_report(blob, expert=7)
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "decoded.f32"
+            source.write_bytes(blob)
+            result = register_decoded_tensor(report, source, Path(temp) / "atlas")
+            record = json.loads(Path(result["record_path"]).read_text())
+            self.assertEqual(record["source_expert"], 7)
+            self.assertEqual(record["source_layer"], 1)
 
     def test_refuses_corrupted_decoded_blob(self):
         blob = bytes(64 * 4)

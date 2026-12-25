@@ -62,6 +62,27 @@ class LiveKimiProbeTests(unittest.TestCase):
         self.assertEqual(scale, "model.layers.1.experts.7.gate_proj.weight_scale")
         self.assertEqual(shard, "model-00001-of-00096.safetensors")
 
+
+    def test_selects_requested_expert_pair_exactly(self):
+        weight_map = {
+            "language_model.model.layers.1.block_sparse_moe.experts.0.w1.weight_packed": "model-00002-of-000096.safetensors",
+            "language_model.model.layers.1.block_sparse_moe.experts.0.w1.weight_scale": "model-00002-of-000096.safetensors",
+            "language_model.model.layers.1.block_sparse_moe.experts.7.w1.weight_packed": "model-00003-of-000096.safetensors",
+            "language_model.model.layers.1.block_sparse_moe.experts.7.w1.weight_scale": "model-00003-of-000096.safetensors",
+        }
+        packed, scale, shard = select_routed_pair(
+            weight_map,
+            "language_model.model.layers.1.block_sparse_moe.experts.7.w1.weight_packed",
+        )
+        self.assertEqual(packed, "language_model.model.layers.1.block_sparse_moe.experts.7.w1.weight_packed")
+        self.assertEqual(scale, "language_model.model.layers.1.block_sparse_moe.experts.7.w1.weight_scale")
+        self.assertEqual(shard, "model-00003-of-000096.safetensors")
+
+    def test_requested_tensor_must_have_its_exact_scale_pair(self):
+        key = "language_model.model.layers.1.block_sparse_moe.experts.7.w1.weight_packed"
+        with self.assertRaisesRegex(ValueError, "no paired scale"):
+            select_routed_pair({key: "model-00003-of-000096.safetensors"}, key)
+
     def test_decode_persists_fp32_tensor_and_checks_digest(self):
         packed = bytes([0x10] * 32)
         scales = bytes([127, 127])
