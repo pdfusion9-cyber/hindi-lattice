@@ -75,6 +75,9 @@ class TestKimiGlobalAtomFabric(unittest.TestCase):
         self.assertEqual(classify_tensor_key("model.layers.12.experts.77.w1")["layer"], 12)
         self.assertEqual(classify_tensor_key("model.layers.12.experts.77.w1")["expert"], 77)
         self.assertEqual(classify_tensor_key("model.layers.12.experts.77.w1")["role"], "routed_expert")
+        self.assertEqual(classify_tensor_key("language_model.model.layers.12.block_sparse_moe.routed_expert_down_proj.weight")["role"], "routed_latent")
+        self.assertEqual(classify_tensor_key("language_model.model.layers.12.input_layernorm.weight")["role"], "normalization")
+        self.assertEqual(classify_tensor_key("mm_projector.proj.0.weight")["role"], "multimodal_projector")
         self.assertEqual(classify_tensor_key("model.layers.12.shared_experts.0.w1")["role"], "shared_expert")
         self.assertEqual(classify_tensor_key("language_model.model.layers.12.block_sparse_moe.shared_experts.down_proj.weight")["role"], "shared_expert")
 
