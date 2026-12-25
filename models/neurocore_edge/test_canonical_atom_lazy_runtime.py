@@ -111,7 +111,7 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
         from canonical_basis_factorization import TensorCodes
         from canonical_atom_lazy_runtime import write_lazy_archive
 
-        atoms = ((1., 0., 0., 0.), (0., 1., 0., 0.))
+        atoms = ((1., 0., 0., 0.), (0., -1., 1., 0.))
         originals = [
             [1.10, -0.20, 0.30, -0.40],
             [0.50, -1.20, 1.70, -0.80],
