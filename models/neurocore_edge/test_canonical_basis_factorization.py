@@ -18,4 +18,21 @@ class Tests(unittest.TestCase):
   with self.assertRaises(Exception): ModelAtomPack.decode_archive(bytes(b))
  def test_fit(self):
   bank=fit_atoms([(1.,0.),(1.1,0.),(0.,1.),(0.,1.1)],2,4); self.assertEqual(len(bank),2)
+
+ def test_same_canonical_ids_are_shared_across_layers(self):
+  atoms=[(1.,0.,0.,0.),(0.,1.,0.,0.)]
+  data={'layer.0':([1.,0.,0.,0.],(1,4)),'layer.1':([1.,0.,0.,0.],(1,4)),'expert.0':([0.,1.,0.,0.],(1,4))}
+  m=encode_model(data,atoms,terms=1)
+  self.assertEqual(m.tensors['layer.0'].ids,m.tensors['layer.1'].ids)
+  self.assertEqual(m.tensors['layer.0'].ids[0],m.tensors['layer.1'].ids[0])
+  archive=m.encode_archive()
+  loaded=ModelAtomPack.decode_archive(archive)
+  self.assertEqual(loaded.tensors['layer.0'].ids[0],loaded.tensors['layer.1'].ids[0])
+  self.assertEqual(len(loaded.atoms),2)  # one model-wide dictionary, not one per tensor
+ def test_dictionary_is_fitted_jointly_from_all_tensors(self):
+  tensors={'layer.0':([1.,0.,0.,1.],(2,2)),'layer.1':([0.,1.,1.,0.],(2,2))}
+  bank=fit_model_atoms(tensors,atom_dim=2,atom_count=2,max_samples=8,iterations=4)
+  self.assertEqual(len(bank),2)
+  packed=encode_model(tensors,bank,terms=1)
+  self.assertEqual(packed.atoms,bank)
 if __name__=='__main__': unittest.main()
