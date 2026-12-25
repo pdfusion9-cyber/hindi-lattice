@@ -439,6 +439,7 @@ class LazyModelAtomArchive:
             try:
                 atom_dim = int(header["atom_dim"])
                 atom_count = int(header["atom_count"])
+                block_pattern_levels_meta = header.get("block_pattern_levels", [])
                 id_width = int(header["atom_id_width"])
                 pos_width = int(header["position_width"])
                 dictionary_offset = int(header["dictionary_offset"])
@@ -477,9 +478,15 @@ class LazyModelAtomArchive:
             if (len(dictionary_raw) != dictionary_raw_bytes
                     or _sha(dictionary_raw) != header.get("dictionary_sha256")):
                 raise LazyAtomArchiveError("NCBAF3 dictionary size or digest mismatch")
+            atom_dictionary_raw_bytes = int(header.get("atom_dictionary_raw_bytes", dictionary_raw_bytes))
+            block_pattern_raw_bytes = int(header.get("block_pattern_raw_bytes", 0))
+            if atom_dictionary_raw_bytes + block_pattern_raw_bytes != dictionary_raw_bytes:
+                raise LazyAtomArchiveError("atom dictionary and block pattern section lengths mismatch")
+            atom_dictionary_raw = dictionary_raw[:atom_dictionary_raw_bytes]
+            block_pattern_raw = dictionary_raw[atom_dictionary_raw_bytes:]
             try:
                 atoms = decode_dictionary(
-                    dictionary_raw,
+                    atom_dictionary_raw,
                     atom_count,
                     atom_dim,
                     {
@@ -488,8 +495,13 @@ class LazyModelAtomArchive:
                         "dictionary_code_bytes": dictionary_code_bytes,
                     },
                 )
+                decoded_pattern_levels = deserialize_pattern_dictionaries(
+                    block_pattern_raw, block_pattern_levels_meta
+                )
             except QuantizationError as exc:
                 raise LazyAtomArchiveError("invalid quantized NCBAF3 dictionary") from exc
+            except BlockPatternError as exc:
+                raise LazyAtomArchiveError("invalid NCBAF3 hierarchical block dictionary") from exc
             if (dictionary_precision == "fp16"
                     and len({_pack_f16(atom) for atom in atoms}) != atom_count):
                 raise LazyAtomArchiveError("NCBAF3 FP16 dictionary has duplicate canonical atoms")
@@ -502,6 +514,9 @@ class LazyModelAtomArchive:
                 shape = tuple(record["shape"])
                 terms = int(record["terms"])
                 id_count = int(record["id_count"])
+                base_atom_id_count = int(record.get("base_atom_id_count", id_count))
+                coefficient_count = int(record.get("coefficient_count", id_count))
+                id_code_bytes = int(record.get("id_code_bytes", id_count * id_width))
                 coefficient_scale_bytes = int(record.get("coefficient_scale_bytes", 0))
                 coefficient_code_bytes = int(record.get("coefficient_code_bytes", id_count * 2))
                 scale_count = int(record["scale_count"])
@@ -522,7 +537,7 @@ class LazyModelAtomArchive:
             tile_count = (count + atom_dim - 1) // atom_dim
             try:
                 expected_coeff_scale_bytes, expected_coeff_code_bytes = _coefficient_section_lengths(
-                    coefficient_precision, id_count, terms
+                    coefficient_precision, coefficient_count, terms
                 )
             except (LazyAtomArchiveError, QuantizationError) as exc:
                 raise LazyAtomArchiveError(f"{name}: invalid coefficient quantization metadata") from exc
@@ -530,7 +545,7 @@ class LazyModelAtomArchive:
                     or coefficient_code_bytes != expected_coeff_code_bytes):
                 raise LazyAtomArchiveError(f"{name}: coefficient section byte counts mismatch")
             common_raw_bytes = (
-                id_count * id_width + coefficient_scale_bytes
+                id_code_bytes + coefficient_scale_bytes
                 + coefficient_code_bytes + scale_count * 2
             )
             if residual_mode == "sparse_int8":
@@ -560,7 +575,10 @@ class LazyModelAtomArchive:
                 )
             else:
                 raise LazyAtomArchiveError(f"{name}: unsupported residual mode")
-            if (id_count != tile_count * terms or scale_count != tile_count
+            if (base_atom_id_count != tile_count * terms
+                    or coefficient_count != base_atom_id_count
+                    or id_count < 0 or id_code_bytes != pattern_packed_size(id_count, int(header.get("id_stream_bits", id_width * 8)))
+                    or scale_count != tile_count
                     or residual_total > tile_count * atom_dim
                     or not residual_layout_valid
                     or raw_bytes != expected_raw_bytes
@@ -575,7 +593,11 @@ class LazyModelAtomArchive:
             cursor = end
         if cursor != file_size:
             raise LazyAtomArchiveError("NCBAF3 archive has trailing bytes or missing chunks")
-        return cls(source, header, atoms)
+        instance = cls(source, header, atoms)
+        instance._decoded_pattern_levels = decoded_pattern_levels
+        instance._id_stream_vocab_size = int(header.get("id_stream_vocab_size", atom_count))
+        instance._id_stream_bits = int(header.get("id_stream_bits", id_width * 8))
+        return instance
 
     def tensor_names(self) -> tuple[str, ...]:
         return tuple(sorted(self.records))
@@ -603,6 +625,9 @@ class LazyModelAtomArchive:
                 or _sha(raw) != record["chunk_sha256"]):
             raise LazyAtomArchiveError(f"{name}: tensor chunk size or digest mismatch")
         id_count = record["id_count"]
+        base_atom_id_count = int(record.get("base_atom_id_count", id_count))
+        coefficient_count = int(record.get("coefficient_count", id_count))
+        id_code_bytes = int(record.get("id_code_bytes", id_count * id_width))
         scale_count = record["scale_count"]
         residual_total = record["residual_total"]
         id_width = self.header["atom_id_width"]
@@ -628,7 +653,23 @@ class LazyModelAtomArchive:
             position += size
             return _unpack_f16(section)
 
-        ids = read_ids(id_count, id_width)
+        id_raw = raw[position:position + id_code_bytes]
+        if len(id_raw) != id_code_bytes:
+            raise LazyAtomArchiveError(f"{name}: truncated hierarchical atom reference stream")
+        position += id_code_bytes
+        id_stream_bits = int(self.header.get("id_stream_bits", id_width * 8))
+        try:
+            encoded_ids = unpack_unsigned(id_raw, id_count, id_stream_bits)
+            pattern_levels = deserialize_pattern_dictionaries(
+                self.header.get("block_pattern_raw_bytes_data", b""),
+                self.header.get("block_pattern_levels", []),
+            ) if False else self._decoded_pattern_levels
+            base_ids = decode_hierarchical_sequence(
+                encoded_ids, base_atom_id_count, pattern_levels
+            )
+        except BlockPatternError as exc:
+            raise LazyAtomArchiveError(f"{name}: invalid hierarchical atom reference stream") from exc
+        ids = tuple(base_ids)
         coefficient_scale_bytes = int(record.get("coefficient_scale_bytes", 0))
         coefficient_code_bytes = int(record.get("coefficient_code_bytes", id_count * 2))
         coefficient_scale_raw = raw[position:position + coefficient_scale_bytes]
@@ -641,7 +682,7 @@ class LazyModelAtomArchive:
         position += coefficient_code_bytes
         try:
             coefficients = decode_coefficients(
-                coefficient_scale_raw, coefficient_code_raw, id_count,
+                coefficient_scale_raw, coefficient_code_raw, coefficient_count,
                 int(record["terms"]), self.header.get("coefficient_precision", "fp16"),
             )
         except QuantizationError as exc:
