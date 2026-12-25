@@ -28,7 +28,8 @@ class TestGlobalLosslessBenchmark(unittest.TestCase):
         with self.assertRaises(ValueError): huffman_encode(bytes([3]),lengths)
 
     def test_invalid_stream_fails(self):
-        lengths=build_canonical_code_lengths([1,1]+[0]*14)
-        with self.assertRaises(ValueError): huffman_decode(b'\xff',1,lengths,1)
+        # Two 2-bit codewords (00 and 01); a leading one has no tree edge.
+        lengths=[2,2]+[0]*14
+        with self.assertRaises(ValueError): huffman_decode(bytes([0x80]),1,lengths,1)
 
 if __name__=='__main__': unittest.main()
