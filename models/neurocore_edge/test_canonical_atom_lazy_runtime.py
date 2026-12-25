@@ -107,6 +107,33 @@ class TestLazyGlobalAtomRuntime(unittest.TestCase):
                 reader.load_plan({"routing_source": "prompt_guess", "layers": {}})
 
 
+    def test_hierarchical_atom_id_archive_roundtrip(self):
+        from canonical_basis_factorization import ModelAtomPack, TensorCodes
+        atoms = tuple(
+            tuple(float((index + offset) % 7) / 7.0 for offset in range(4))
+            for index in range(4)
+        )
+        ids = tuple([0, 1, 2, 3] * 64)
+        codes = TensorCodes(
+            shape=(256,), terms=1, atom_ids=ids,
+            coefficients=tuple(1.0 for _ in ids),
+            residual_scales=tuple(0.0 for _ in range(64)),
+            residual_counts=tuple(0 for _ in range(64)),
+            residual_positions=(), residual_values=b"",
+            residual_mode="dense_int4", dense_residual_values=bytes(128),
+        )
+        model = ModelAtomPack(atom_dim=4, atoms=atoms, tensors={"patterned": codes})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "patterns.ncaf3"
+            summary = write_lazy_archive(model, path)
+            reader = LazyModelAtomArchive.open(path)
+            decoded = reader.decode("patterned")
+            self.assertEqual(len(decoded), 256)
+            self.assertEqual(summary["format"], "NCBAF3")
+            self.assertIn("reference_pattern_statistics", summary)
+            self.assertEqual(summary["original_atom_references"], 256)
+            self.assertLessEqual(summary["encoded_block_references"], 256)
+
     def test_quantized_dictionary_and_coefficients_archive_roundtrip(self):
         import numpy as np
         atoms = (
