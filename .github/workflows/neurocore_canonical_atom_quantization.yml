@@ -34,3 +34,6 @@ jobs:
       - name: Run NCBAF3 archive integration tests
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_canonical_atom_lazy_runtime.py
+      - name: Compile and test full-model archive budget estimator
+        working-directory: models/neurocore_edge
+        run: python -m py_compile estimate_full_model_map_budget.py test_estimate_full_model_map_budget.py && python -m unittest -v test_estimate_full_model_map_budget.py
