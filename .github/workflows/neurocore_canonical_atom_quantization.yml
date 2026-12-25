@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install NCBAF3 integration dependency
+        run: python -m pip install --disable-pip-version-check numpy
       - name: Run bit-packed quantizer tests
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_canonical_atom_quantization.py
