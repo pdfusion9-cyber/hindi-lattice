@@ -205,7 +205,9 @@ def evaluate_vector_codec(
 
     id_raw = ids.tobytes()
     id_section = id_raw
+    bitpacked_direct_id_section = id_raw
     id_archive_report = None
+    hierarchical_id_selected = False
     if atom_id_sequence_lengths is not None:
         from benchmark_hierarchical_atom_ids import encode_atom_id_archive
 
@@ -223,24 +225,40 @@ def evaluate_vector_codec(
             id_sequences[name] = tuple(int(value) for value in ids[cursor:end].reshape(-1))
             cursor = end
         id_archive_report = encode_atom_id_archive(id_sequences, len(atoms))
+        bitpacked_direct_id_section = id_archive_report["serialized_baseline_section"]
         id_section = id_archive_report["serialized_selected_section"]
+        hierarchical_id_selected = bool(id_archive_report["hierarchical_selected"])
 
     residual_scale_raw = b"".join(all_scales)
     residual_count_raw = np.concatenate(all_counts).tobytes()
     residual_position_raw = b"".join(all_positions)
     residual_value_raw = b"".join(all_values)
-    payload = (
+    selected_payload = (
         dictionary_section + id_section + coefficient_scale_raw + coefficient_code_raw
         + residual_scale_raw + residual_count_raw
         + residual_position_raw + residual_value_raw
     )
-    direct_payload = (
+    bitpacked_direct_payload = (
+        dictionary_section + bitpacked_direct_id_section + coefficient_scale_raw + coefficient_code_raw
+        + residual_scale_raw + residual_count_raw
+        + residual_position_raw + residual_value_raw
+    )
+    uint8_direct_payload = (
         dictionary_section + id_raw + coefficient_scale_raw + coefficient_code_raw
         + residual_scale_raw + residual_count_raw
         + residual_position_raw + residual_value_raw
     )
+    bitpacked_direct_compressed_size = len(zlib.compress(bitpacked_direct_payload, 9))
+    candidate_compressed_size = len(zlib.compress(selected_payload, 9))
+    uint8_direct_compressed_size = len(zlib.compress(uint8_direct_payload, 9))
+    # Compare the entire combined archive, not just the isolated ID section.
+    # A raw-section win that worsens the complete zlib archive is rejected.
+    if hierarchical_id_selected and candidate_compressed_size < bitpacked_direct_compressed_size:
+        payload = selected_payload
+    else:
+        payload = bitpacked_direct_payload
+        hierarchical_id_selected = False
     compressed_size = len(zlib.compress(payload, 9))
-    direct_compressed_size = len(zlib.compress(direct_payload, 9))
     value_count = int(test.size)
     return {
         "atom_dim": dim,
@@ -255,21 +273,32 @@ def evaluate_vector_codec(
         "max_abs_error": maximum_error,
         "dictionary_section_bytes": len(dictionary_section),
         "atom_id_bytes": len(id_raw),
-        "atom_id_archive_section_bytes": len(id_section),
+        "atom_id_archive_section_bytes": len(payload) - len(dictionary_section)
+            - len(coefficient_scale_raw) - len(coefficient_code_raw)
+            - len(residual_scale_raw) - len(residual_count_raw)
+            - len(residual_position_raw) - len(residual_value_raw),
         "atom_id_archive": None if id_archive_report is None else {
-            "codec_selected": id_archive_report["codec_selected"],
-            "hierarchical_selected": id_archive_report["hierarchical_selected"],
+            "codec_selected": "hierarchical" if hierarchical_id_selected else "direct-bitpacked-fallback",
+            "hierarchical_selected": hierarchical_id_selected,
             "baseline_serialized_bytes": id_archive_report["baseline"]["serialized_section_bytes"],
-            "selected_serialized_bytes": id_archive_report["hierarchical_candidate"]["serialized_section_bytes"],
-            "serialized_savings_bytes": id_archive_report["savings"]["serialized_bytes"],
+            "selected_serialized_bytes": (
+                len(id_section) if hierarchical_id_selected
+                else len(bitpacked_direct_id_section)
+            ),
+            "serialized_savings_bytes": (
+                len(bitpacked_direct_id_section) - len(id_section) if hierarchical_id_selected else 0
+            ),
             "baseline_zlib_bytes": id_archive_report["baseline"]["zlib_section_bytes"],
-            "selected_zlib_bytes": id_archive_report["hierarchical_candidate"]["zlib_section_bytes"],
-            "levels": id_archive_report["hierarchical_candidate"]["levels"],
-            "pattern_group_widths": id_archive_report["hierarchical_candidate"]["group_widths"],
+            "candidate_zlib_bytes": id_archive_report["hierarchical_candidate"]["zlib_section_bytes"],
+            "levels": id_archive_report["hierarchical_candidate"]["levels"] if hierarchical_id_selected else 0,
+            "pattern_group_widths": id_archive_report["hierarchical_candidate"]["group_widths"] if hierarchical_id_selected else [],
         },
-        "direct_id_uncompressed_stream_bytes": len(direct_payload),
-        "direct_id_zlib_archive_bytes": direct_compressed_size,
-        "zlib_savings_vs_direct_atom_ids_bytes": direct_compressed_size - compressed_size,
+        "direct_id_uncompressed_stream_bytes": len(uint8_direct_payload),
+        "direct_id_zlib_archive_bytes": uint8_direct_compressed_size,
+        "bitpacked_direct_id_uncompressed_stream_bytes": len(bitpacked_direct_payload),
+        "bitpacked_direct_id_zlib_archive_bytes": bitpacked_direct_compressed_size,
+        "zlib_savings_vs_direct_atom_ids_bytes": uint8_direct_compressed_size - compressed_size,
+        "zlib_savings_vs_bitpacked_direct_atom_ids_bytes": bitpacked_direct_compressed_size - compressed_size,
         "coefficient_scale_bytes": len(coefficient_scale_raw),
         "coefficient_value_bytes": len(coefficient_code_raw),
         "residual_scale_bytes": len(residual_scale_raw),
@@ -277,6 +306,7 @@ def evaluate_vector_codec(
         "residual_position_bytes": len(residual_position_raw),
         "residual_value_bytes": len(residual_value_raw),
         "uncompressed_stream_bytes": len(payload),
+        "complete_archive_baseline_selection": "hierarchical only when full combined zlib bytes beat bitpacked direct-ID baseline",
         "zlib_archive_bytes": compressed_size,
         "zlib_bits_per_weight": compressed_size * 8.0 / value_count,
         "archive_framing_and_tensor_metadata_included": False,
