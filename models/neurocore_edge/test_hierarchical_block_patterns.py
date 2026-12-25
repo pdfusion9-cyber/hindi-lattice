@@ -106,6 +106,34 @@ class HierarchicalBlockPatternTests(unittest.TestCase):
         with self.assertRaises(BlockPatternError):
             deserialize_pattern_dictionaries(raw, metadata)
 
+
+    def test_large_repeated_atom_id_stream_has_real_byte_savings(self):
+        sequences = {
+            "tensor.a": tuple([2, 7, 4, 1, 2, 7, 4, 1] * 4096),
+            "tensor.b": tuple([2, 7, 4, 1, 2, 7, 4, 1] * 4096),
+            "tensor.c": tuple([2, 7, 4, 1, 2, 7, 4, 1] * 4096),
+        }
+        encoded = build_hierarchical_patterns(sequences, 16, group_width=4, max_levels=6)
+        stats = encoded["statistics"]
+        self.assertGreater(stats["marginal_total_saving_bytes"], 0)
+        restored = decode_all_sequences(
+            encoded["encoded_sequences"],
+            {name: len(values) for name, values in sequences.items()},
+            encoded["levels"],
+        )
+        self.assertEqual(restored, sequences)
+
+    def test_global_pattern_dictionary_is_exact_and_shared(self):
+        sequences = {
+            "layer0.expert0": tuple([1, 1, 3, 5] * 512),
+            "layer0.expert1": tuple([1, 1, 3, 5] * 512),
+            "layer1.expert2": tuple([1, 1, 3, 5] * 512),
+        }
+        encoded = build_hierarchical_patterns(sequences, 8, group_width=4)
+        first = encoded["levels"][0]
+        self.assertEqual(first["pattern_count"], 1)
+        self.assertEqual(first["patterns"], ((1, 1, 3, 5),))
+
     def test_out_of_range_symbols_rejected(self):
         with self.assertRaises(BlockPatternError):
             build_hierarchical_patterns({"bad": (0, 4)}, 4)
