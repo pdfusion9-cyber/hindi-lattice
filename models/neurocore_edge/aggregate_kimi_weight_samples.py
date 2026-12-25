@@ -83,6 +83,7 @@ def aggregate_samples(
     seen_workers = set()
     seen_tasks = set()
     train_parts, holdout_parts = [], []
+    holdout_sequence_lengths: list[tuple[str, int]] = []
     total_source_bytes = 0
     total_decoded_bytes = 0
     holdout_source_values = 0
@@ -135,6 +136,7 @@ def aggregate_samples(
             tile_matrix = matrix.reshape(rows, width // ATOM_DIM, ATOM_DIM)
             train_parts.append(tile_matrix[:-1].reshape(-1, ATOM_DIM).copy())
             holdout_parts.append(tile_matrix[-1:].reshape(-1, ATOM_DIM).copy())
+            holdout_sequence_lengths.append((task_id, int(tile_matrix.shape[1])))
             holdout_source_values += int(tile_matrix[-1:].size)
             cursor = end
 
@@ -202,6 +204,7 @@ def aggregate_samples(
             measured = evaluate_vector_codec(
                 holdout, decoded_bank, terms=1, residual_keep=4,
                 coefficient_precision="fp16", dictionary_payload=dict_raw,
+                atom_id_sequence_lengths=holdout_sequence_lengths,
             )
             codec_results.append({
                 "base_atom_count": atom_count,
@@ -252,8 +255,8 @@ def aggregate_samples(
             "This report covers stratified samples from routed-expert W1/W2/W3 MXFP4 tensors, not every source tensor's full payload.",
             "The dictionary is trained once globally across sampled layers, experts, and projections.",
             "The holdout is a separate complete sampled row per source tensor, not a model-output or perplexity evaluation.",
-            "The benchmark's zlib archive bytes include shared FP16 dictionary, atom IDs, FP16 coefficients, residual scales, positions, and values; metadata framing and NCBAF3 writer overhead are not included.",
-            "Dictionary precision byte counts are exact for the encoded dictionary section; codec results use decoded quantized atoms but the current benchmark's vector-stream estimate still serializes an FP16 dictionary.",
+            "The benchmark's zlib archive bytes include the exact dictionary_payload emitted by encode_dictionary (FP16/INT8/INT6/INT4), the selected direct or hierarchical atom-ID section, FP16 coefficients, residual scales, positions, and values; per-tensor NCBAF3 framing and writer overhead are not included.",
+            "Hierarchical atom-ID byte savings are measured on the actual sampled holdout ID streams; they are not extrapolated as a proven full-checkpoint compression ratio.",
             "No full-checkpoint atom archive, 1 GB result, or 10,000x weight compression result is claimed.",
         ],
     }
