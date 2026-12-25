@@ -426,7 +426,8 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         seed: int = 20261225, atom_counts: tuple[int, ...] | None = None,
         terms_values: tuple[int, ...] | None = None,
         residual_keeps: tuple[int, ...] | None = None,
-        residual_modes: tuple[str, ...] | None = None) -> dict:
+        residual_modes: tuple[str, ...] | None = None,
+        adaptive_target_rmse: float = 0.06) -> dict:
     summary, train, tests, names, verified, sample_records = _load_holdout(
         artifact, samples_per_expert, seed
     )
@@ -441,9 +442,11 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         if not requested_atom_counts or any(value < 1 for value in requested_atom_counts):
             raise ValueError("atom_counts must contain positive integers")
 
+    if not 0.0 < adaptive_target_rmse < 1.0:
+        raise ValueError("adaptive_target_rmse must be between 0 and 1")
     requested_modes = tuple(residual_modes or ("sparse_int8",))
     if (not requested_modes
-            or any(mode not in ("sparse_int8", "dense_int4") for mode in requested_modes)
+            or any(mode not in ("sparse_int8", "dense_int4", "adaptive_int4") for mode in requested_modes)
             or len(set(requested_modes)) != len(requested_modes)):
         raise ValueError("residual_modes must be unique values from sparse_int8,dense_int4")
 
@@ -473,8 +476,9 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             config_specs.extend(
                 (mode, terms, residual_keep) for terms, residual_keep in sparse_pairs
             )
+        elif mode == "dense_int4":
+            config_specs.extend((mode, terms, None) for terms in requested_terms)
         else:
-            # Dense INT4 always quantizes all 32 residual coordinates; no top-k budget.
             config_specs.extend((mode, terms, None) for terms in requested_terms)
 
     all_test = np.concatenate(tests, axis=0)
@@ -519,8 +523,10 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             tensor_codes = {}
             max_atom_id = 0
             for name, values in zip(names, tests):
-                codes = _encode_numpy(
-                    values, atom_bank, terms, residual_keep, residual_mode
+                codes = (
+                    _encode_adaptive_int4(values, atom_bank, terms, adaptive_target_rmse)
+                    if residual_mode == "adaptive_int4"
+                    else _encode_numpy(values, atom_bank, terms, residual_keep, residual_mode)
                 )
                 if codes.atom_ids:
                     max_atom_id = max(max_atom_id, max(codes.atom_ids))
@@ -532,7 +538,9 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 tensors=tensor_codes,
             )
             archive_suffix = (
-                f"r{residual_keep}" if residual_mode == "sparse_int8" else "dense_int4"
+                f"r{residual_keep}" if residual_mode == "sparse_int8"
+                else ("dense_int4" if residual_mode == "dense_int4"
+                      else f"adaptive_int4_e{adaptive_target_rmse:.3f}")
             )
             archive_path = archive_dir / (
                 f"ncaf3_a{requested_atoms}_t{terms}_{archive_suffix}.ncaf3"
@@ -595,6 +603,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                 "max_atom_id_used": max_atom_id,
                 "terms_per_tile": terms,
                 "residual_mode": residual_mode,
+                "adaptive_target_rmse": adaptive_target_rmse if residual_mode == "adaptive_int4" else None,
                 "residual_keep": residual_keep,
                 "archive_bytes": archive_bytes,
                 "bits_per_weight": archive_bytes * 8.0 / sample_values,
@@ -690,7 +699,9 @@ def main():
                         help="comma-separated sparse residual budgets (0..32)")
     parser.add_argument("--residual-modes", type=lambda value: tuple(
         part.strip() for part in value.split(",") if part.strip()
-    ), default=None, help="comma-separated residual modes: sparse_int8,dense_int4")
+    ), default=None, help="comma-separated residual modes: sparse_int8,dense_int4,adaptive_int4")
+    parser.add_argument("--adaptive-target-rmse", type=float, default=0.06,
+                        help="adaptive INT4 per-tile relative error target (default 0.06)")
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
     result = run(
@@ -700,6 +711,7 @@ def main():
         terms_values=args.terms,
         residual_keeps=args.residual_keeps,
         residual_modes=args.residual_modes,
+        adaptive_target_rmse=args.adaptive_target_rmse,
     )
     print(json.dumps({
         "status": result["status"],
