@@ -38,6 +38,63 @@ from canonical_atom_sharing import TensorPayload, encode_tensors, decode_tensors
 CONFIGS = ((1, 0), (1, 2), (1, 4), (2, 2), (2, 4), (3, 4))
 
 
+def _activation_projection_probe_metrics(
+    originals: list[np.ndarray],
+    reconstructions: list[np.ndarray],
+    probe_count: int,
+    seed: int,
+) -> dict:
+    """Measure sampled tile linear-operator sensitivity under seeded synthetic probes.
+
+    Each 32-value weight tile is treated as a local projection row. This is not
+    a full Kimi expert/transformer forward pass and probes are not model-derived
+    hidden states; it is a reproducible operator-level stress test.
+    """
+    if probe_count < 1 or probe_count > 128:
+        raise ValueError("projection probe count must be between 1 and 128")
+    original = np.concatenate(originals, axis=0).astype(np.float32, copy=False)
+    reconstructed = np.concatenate(reconstructions, axis=0).astype(np.float32, copy=False)
+    if original.shape != reconstructed.shape or original.ndim != 2 or original.shape[1] != 32:
+        raise ValueError("projection probe inputs must be matching [tiles, 32] arrays")
+
+    rng = np.random.default_rng(seed)
+    distributions = {
+        "isotropic_gaussian": rng.standard_normal((probe_count, 32)),
+        "relu_positive": np.maximum(rng.standard_normal((probe_count, 32)), 0.0),
+        "student_t3_clipped": np.clip(rng.standard_t(3, (probe_count, 32)), -8.0, 8.0),
+        "sparse_25_percent": (
+            rng.standard_normal((probe_count, 32))
+            * (rng.random((probe_count, 32)) < 0.25)
+        ),
+    }
+    results = {}
+    for name, probes in distributions.items():
+        probes = np.asarray(probes, dtype=np.float32)
+        rms = np.sqrt(np.mean(probes.astype(np.float64) ** 2, axis=1, keepdims=True))
+        probes = probes / np.maximum(rms, 1e-12).astype(np.float32)
+        reference_outputs = original @ probes.T
+        reconstructed_outputs = reconstructed @ probes.T
+        diff = reference_outputs.astype(np.float64) - reconstructed_outputs.astype(np.float64)
+        ref64 = reference_outputs.astype(np.float64)
+        rel_rmse = math.sqrt(float(np.sum(diff * diff)) / max(float(np.sum(ref64 * ref64)), 1e-30))
+        denominator = math.sqrt(
+            max(float(np.sum(ref64 * ref64)), 1e-30)
+            * max(float(np.sum(reconstructed_outputs.astype(np.float64) ** 2)), 1e-30)
+        )
+        cosine = float(np.sum(ref64 * reconstructed_outputs.astype(np.float64)) / denominator)
+        results[name] = {
+            "relative_projection_rmse": rel_rmse,
+            "projection_cosine_similarity": cosine,
+            "probe_count": probe_count,
+            "tile_count": int(original.shape[0]),
+        }
+    return {
+        "scope": "sampled_32_value_tile_linear_operator_only",
+        "probe_source": "seeded_synthetic_not_model_hidden_states",
+        "distributions": results,
+    }
+
+
 def _encode_numpy(values: np.ndarray, atoms: np.ndarray, terms: int,
                   residual_keep: int | None,
                   residual_mode: str = "sparse_int8") -> TensorCodes:
@@ -514,7 +571,8 @@ def run(artifact: Path, output: Path, archive_dir: Path,
         residual_keeps: tuple[int, ...] | None = None,
         residual_modes: tuple[str, ...] | None = None,
         adaptive_target_rmse: float = 0.06,
-        adaptive_target_rmses: tuple[float, ...] | None = None) -> dict:
+        adaptive_target_rmses: tuple[float, ...] | None = None,
+        projection_probes: int = 0) -> dict:
     summary, train, tests, names, verified, sample_records = _load_holdout(
         artifact, samples_per_expert, seed
     )
@@ -654,11 +712,14 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             signal_sse = 0.0
             maximum_error = 0.0
             adaptive_tile_relative_errors = []
+            reconstructed_parts = [] if projection_probes else None
             decode_started = time.perf_counter()
             for name, original in zip(names, tests):
                 reconstructed = np.asarray(
                     reader.decode(name), dtype=np.float32
                 ).reshape(original.shape)
+                if reconstructed_parts is not None:
+                    reconstructed_parts.append(reconstructed)
                 error = original.astype(np.float64) - reconstructed.astype(np.float64)
                 reconstruction_sse += float(np.sum(error * error))
                 signal_sse += float(np.sum(original.astype(np.float64) ** 2))
@@ -672,6 +733,10 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             decode_all_seconds = time.perf_counter() - decode_started
             relative_rmse = math.sqrt(
                 reconstruction_sse / max(signal_sse, 1e-30)
+            )
+            projection_metrics = (
+                _activation_projection_probe_metrics(tests, reconstructed_parts, projection_probes, seed)
+                if reconstructed_parts is not None else None
             )
 
             selected = names[:3]
@@ -729,6 +794,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
                     max(adaptive_tile_relative_errors) if adaptive_tile_relative_errors else None
                 ),
                 "residual_keep": residual_keep,
+                "activation_projection_probe_metrics": projection_metrics,
                 "archive_bytes": archive_bytes,
                 "bits_per_weight": archive_bytes * 8.0 / sample_values,
                 "ratio_vs_decoded_fp32": source_fp32_bytes / archive_bytes,
@@ -786,6 +852,7 @@ def run(artifact: Path, output: Path, archive_dir: Path,
             "The 20 expert tensors are not the complete Kimi checkpoint.",
             "MXFP4 comparison estimates one U8 scale byte per 32-value group; packed nibble bytes are exact from the format.",
             "Relative RMSE measures tensor weights, not model logits, perplexity, or task quality.",
+            "Activation projection probes are seeded synthetic 32-value tile-level operator checks, not model-derived Kimi hidden states or end-to-end transformer inference.",
             "Dense INT4 uses symmetric signed residual codes in [-7, +7]; -8 is reserved.",
             "Adaptive INT4 reports per-tile sparse/dense selection counts and target-hit coverage for each tested threshold.",
             "No Kimi inference, model-level quality test, NeuroCore parameter update, or distillation was run.",
@@ -831,6 +898,8 @@ def main():
     parser.add_argument("--adaptive-target-rmses", type=lambda value: tuple(
         float(part.strip()) for part in value.split(",") if part.strip()
     ), default=None, help="comma-separated adaptive INT4 per-tile relative error targets")
+    parser.add_argument("--projection-probes", type=int, default=0,
+                        help="per-distribution synthetic 32-value activation probes; 0 disables projection sensitivity checks")
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
     result = run(
@@ -842,6 +911,7 @@ def main():
         residual_modes=args.residual_modes,
         adaptive_target_rmse=args.adaptive_target_rmse,
         adaptive_target_rmses=args.adaptive_target_rmses,
+        projection_probes=args.projection_probes,
     )
     print(json.dumps({
         "status": result["status"],
