@@ -140,6 +140,7 @@ jobs:
           --residual-modes sparse_int8,dense_int4,adaptive_int4
           --adaptive-target-rmses 0.02,0.04,0.06,0.08,0.10,0.12,0.15
           --projection-probes 8
+          --sample-rows-per-expert 24
       - name: Keep representative archives from every tested shard
         run: |
           python - <<'PY'
