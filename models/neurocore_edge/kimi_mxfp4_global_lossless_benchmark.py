@@ -313,6 +313,9 @@ def run(output_path: Path, experts: list[int], token: str | None = None) -> dict
     z_stream = zlib.compressobj(level=9)
     bz_stream = bz2.BZ2Compressor(compresslevel=9)
     lz_stream = lzma.LZMACompressor(preset=6)
+    zlib_bytes = 0
+    bz2_bytes = 0
+    lzma_bytes = 0
     expert_reports = []
     source_packed_bytes = 0
     source_scale_bytes = 0
@@ -335,9 +338,12 @@ def run(output_path: Path, experts: list[int], token: str | None = None) -> dict
         nibble_counts += np.bincount(raw & 0x0F, minlength=16)
         nibble_counts += np.bincount(raw >> 4, minlength=16)
         scale_counts += np.bincount(np.frombuffer(scales, dtype=np.uint8), minlength=256)
-        z_stream.compress(packed); z_stream.compress(scales)
-        bz_stream.compress(packed); bz_stream.compress(scales)
-        lz_stream.compress(packed); lz_stream.compress(scales)
+        zlib_bytes += len(z_stream.compress(packed))
+        zlib_bytes += len(z_stream.compress(scales))
+        bz2_bytes += len(bz_stream.compress(packed))
+        bz2_bytes += len(bz_stream.compress(scales))
+        lzma_bytes += len(lz_stream.compress(packed))
+        lzma_bytes += len(lz_stream.compress(scales))
 
         weight_count = math.prod(packed_shape[:-1]) * packed_shape[-1] * 2
         source_packed_bytes += len(packed)
@@ -359,9 +365,9 @@ def run(output_path: Path, experts: list[int], token: str | None = None) -> dict
             ),
         })
 
-    zlib_bytes = len(z_stream.flush())
-    bz2_bytes = len(bz_stream.flush())
-    lzma_bytes = len(lz_stream.flush())
+    zlib_bytes += len(z_stream.flush())
+    bz2_bytes += len(bz_stream.flush())
+    lzma_bytes += len(lz_stream.flush())
     nibble_summary = _huffman_length_summary(nibble_counts.tolist())
     scale_summary = _huffman_length_summary(scale_counts.tolist())
     huffman_payload_bytes = (
