@@ -234,7 +234,7 @@ def merge_worker_payloads(workers_dir: Path, shard_manifest: Path, output_dir: P
         for row in merged_rows:
             stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
     summary = {
-        "status": "VERIFIED_20_WORKER_PAYLOAD_PROBE",
+        "status": "VERIFIED_BOUNDED_PAYLOAD_PROBE",
         "source_model": model_id,
         "source_revision": revision,
         "index_sha256": index_sha,

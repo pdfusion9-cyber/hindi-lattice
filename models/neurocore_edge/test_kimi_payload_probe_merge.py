@@ -62,6 +62,7 @@ class KimiPayloadProbeMergeTests(unittest.TestCase):
         ))
         db.commit()
         db.close()
+        return folder
 
     def make_shards(self, path):
         path.write_text(json.dumps([
@@ -81,7 +82,7 @@ class KimiPayloadProbeMergeTests(unittest.TestCase):
             summary = merge_worker_payloads(
                 workers, shards, root / "merged", worker_count=2
             )
-            self.assertEqual(summary["status"], "VERIFIED_20_WORKER_PAYLOAD_PROBE")
+            self.assertEqual(summary["status"], "VERIFIED_BOUNDED_PAYLOAD_PROBE")
             self.assertEqual(summary["verified_chunk_count"], 2)
             self.assertEqual(summary["verified_payload_bytes"], 8)
             self.assertTrue(summary["all_sqlite_states_verified"])

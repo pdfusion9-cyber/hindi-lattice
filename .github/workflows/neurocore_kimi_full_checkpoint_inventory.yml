@@ -9,6 +9,8 @@ on:
       - "models/neurocore_edge/test_kimi_checkpoint_inventory.py"
       - "models/neurocore_edge/kimi_remote_tensor_payload_ingest.py"
       - "models/neurocore_edge/test_kimi_remote_tensor_payload_ingest.py"
+      - "models/neurocore_edge/kimi_payload_probe_merge.py"
+      - "models/neurocore_edge/test_kimi_payload_probe_merge.py"
       - ".github/workflows/neurocore_kimi_full_checkpoint_inventory.yml"
   workflow_dispatch:
 
@@ -37,8 +39,8 @@ jobs:
       - name: Compile and validate inventory reader
         working-directory: models/neurocore_edge
         run: |
-          python -m py_compile open_model_weight_reader.py kimi_checkpoint_inventory.py test_kimi_checkpoint_inventory.py kimi_remote_tensor_payload_ingest.py test_kimi_remote_tensor_payload_ingest.py
-          python -m unittest -v test_kimi_checkpoint_inventory.py test_kimi_remote_tensor_payload_ingest.py
+          python -m py_compile open_model_weight_reader.py kimi_checkpoint_inventory.py test_kimi_checkpoint_inventory.py kimi_remote_tensor_payload_ingest.py test_kimi_remote_tensor_payload_ingest.py kimi_payload_probe_merge.py test_kimi_payload_probe_merge.py
+          python -m unittest -v test_kimi_checkpoint_inventory.py test_kimi_remote_tensor_payload_ingest.py test_kimi_payload_probe_merge.py
       - name: Validate assigned pinned Kimi Safetensors headers
         env:
           HF_HUB_DISABLE_XET: "1"
@@ -135,5 +137,42 @@ jobs:
         with:
           name: neurocore-kimi-payload-worker-${{ matrix.worker }}
           path: artifacts/kimi-payload-probe/worker-${{ matrix.worker }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  merge-payload-probes:
+    needs: fetch-bounded-payload-chunks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download merged checkpoint metadata
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-full-checkpoint-inventory
+          path: artifacts/kimi-inventory-merged
+      - name: Download all 20 bounded payload worker artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-payload-worker-*
+          path: artifacts/kimi-payload-workers
+      - name: Verify worker payloads, SQLite states, and merge chunks
+        run: |
+          python models/neurocore_edge/kimi_payload_probe_merge.py \
+            --workers-dir artifacts/kimi-payload-workers \
+            --shard-manifest artifacts/kimi-inventory-merged/kimi-all-shards.json \
+            --output-dir artifacts/kimi-payload-merged \
+            --worker-count 20
+      - name: Upload verified merged payload probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-verified-merged-payload-probe
+          path: artifacts/kimi-payload-merged/
           if-no-files-found: error
           retention-days: 14
