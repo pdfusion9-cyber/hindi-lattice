@@ -109,6 +109,21 @@ class LocalOnlyRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "input vector length"):
                 runtime.matvec(key, [0.0]*31)
 
+    def test_native_bf16_router_matrix_cpu_matvec(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/"model.safetensors"
+            # Native matrix [[1,2],[3,4]] in little-endian BF16.
+            bf16 = b"".join((value << 16).to_bytes(4, "little")[:2]
+                            for value in [0x3f80, 0x4000, 0x4040, 0x4080])
+            catalog, name = make_shard(path, bytes(32), bytes([127,127]), native=bf16)
+            native_key = "model.layers.0.input_layernorm.weight"
+            catalog["tensors"][native_key]["shape"] = [2,2]
+            catalog["tensors"][native_key]["payload_bytes"] = 4
+            runtime = LocalOnlyKimiRuntime(catalog, {name:path})
+            # The fixture bytes encode BF16 values [1,2,3,4].
+            result = runtime.native_matvec(native_key, [1.0,1.0])
+            self.assertEqual(result, [3.0,7.0])
+
     def test_map_revision_and_index_hash_are_pinned(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/"model.safetensors"
