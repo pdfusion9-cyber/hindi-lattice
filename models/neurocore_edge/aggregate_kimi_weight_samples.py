@@ -112,6 +112,51 @@ def fit_residual_augmented_dictionary(
     return combined
 
 
+def audit_canonical_atom_diversity(
+    atoms: np.ndarray,
+    *,
+    exact_deduplicated_atoms: int = 0,
+) -> dict[str, Any]:
+    """Measure exact and sign-invariant near-duplicate atoms in a stored global bank.
+
+    Absolute cosine similarity treats v and -v as equivalent because signed
+    coefficients can represent either orientation with the same atom ID.
+    This is diagnostic only; it never removes atoms or changes codec output.
+    """
+    values = np.asarray(atoms, dtype=np.float64)
+    if values.ndim != 2 or values.shape[0] < 1 or values.shape[1] < 1:
+        raise SampleAggregateError("canonical atom audit requires a non-empty rank-2 bank")
+    if not np.isfinite(values).all():
+        raise SampleAggregateError("canonical atom audit values must be finite")
+    if type(exact_deduplicated_atoms) is not int or exact_deduplicated_atoms < 0:
+        raise SampleAggregateError("exact_deduplicated_atoms must be a non-negative integer")
+    norms = np.linalg.norm(values, axis=1)
+    if np.any(norms <= 1e-20):
+        raise SampleAggregateError("canonical atom audit cannot score zero or near-zero atoms")
+    normalized = values / norms[:, None]
+    if len(values) < 2:
+        pair_scores = np.empty(0, dtype=np.float64)
+    else:
+        similarity = np.abs(normalized @ normalized.T)
+        pair_scores = similarity[np.triu_indices(len(values), k=1)]
+    maximum = float(np.max(pair_scores)) if len(pair_scores) else None
+    minimum_angle = (
+        float(np.degrees(np.arccos(np.clip(maximum, -1.0, 1.0))))
+        if maximum is not None else None
+    )
+    return {
+        "stored_atom_count": int(len(values)),
+        "exact_deduplicated_atoms": exact_deduplicated_atoms,
+        "max_abs_cosine_similarity": maximum,
+        "minimum_sign_invariant_angle_degrees": minimum_angle,
+        "near_duplicate_pair_counts": {
+            "abs_cosine_ge_0_99": int(np.count_nonzero(pair_scores >= 0.99)),
+            "abs_cosine_ge_0_999": int(np.count_nonzero(pair_scores >= 0.999)),
+        },
+        "note": "Near-duplicate counts use absolute cosine; no atoms are pruned by this audit.",
+    }
+
+
 def dictionary_bank_counts(atom_count: int, strategy: str) -> tuple[int, int]:
     """Return the base/residual atom counts for a global dictionary strategy."""
     if type(atom_count) is not int or atom_count < 1 or atom_count > 256:
@@ -493,6 +538,10 @@ def aggregate_samples(
                     "precision": precision,
                     "stored_atom_count": int(len(decoded_bank)),
                     "deduplicated_atoms": int(meta["dictionary_deduplicated_atoms"]),
+                    "atom_diversity": audit_canonical_atom_diversity(
+                        decoded_bank,
+                        exact_deduplicated_atoms=int(meta["dictionary_deduplicated_atoms"]),
+                    ),
                     "dictionary_bytes": len(dict_raw),
                     "dictionary_bits_per_weight_equivalent": len(dict_raw) * 8 / (len(decoded_bank) * ATOM_DIM),
                 })

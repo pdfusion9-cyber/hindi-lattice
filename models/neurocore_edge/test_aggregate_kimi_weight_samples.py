@@ -13,7 +13,7 @@ import numpy as np
 
 from aggregate_kimi_weight_samples import (
     SampleAggregateError, _read_worker_archive,
-    build_paired_strategy_comparisons, dictionary_bank_counts,
+    audit_canonical_atom_diversity, build_paired_strategy_comparisons, dictionary_bank_counts,
     dictionary_residual_training_terms, fit_residual_augmented_dictionary,
 )
 
@@ -62,6 +62,34 @@ class SampleArchiveValidationTests(unittest.TestCase):
                 z.writestr("decoded_samples.f32",b"")
             with self.assertRaisesRegex(SampleAggregateError,"sampling plan digest mismatch"):
                 _read_worker_archive(path,"good")
+
+
+class CanonicalAtomDiversityAuditTests(unittest.TestCase):
+    def test_counts_sign_invariant_near_duplicate_pairs(self):
+        atoms = np.asarray([
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [-1.0, 0.0],
+            [0.8, 0.6],
+        ], dtype=np.float32)
+        report = audit_canonical_atom_diversity(atoms, exact_deduplicated_atoms=2)
+        self.assertEqual(report["stored_atom_count"], 4)
+        self.assertEqual(report["exact_deduplicated_atoms"], 2)
+        self.assertEqual(report["near_duplicate_pair_counts"]["abs_cosine_ge_0_99"], 1)
+        self.assertEqual(report["near_duplicate_pair_counts"]["abs_cosine_ge_0_999"], 1)
+        self.assertAlmostEqual(report["max_abs_cosine_similarity"], 1.0)
+        self.assertAlmostEqual(report["minimum_sign_invariant_angle_degrees"], 0.0)
+
+    def test_single_atom_has_no_pairwise_similarity(self):
+        report = audit_canonical_atom_diversity(np.asarray([[1.0, 0.0]], dtype=np.float32))
+        self.assertIsNone(report["max_abs_cosine_similarity"])
+        self.assertEqual(report["near_duplicate_pair_counts"]["abs_cosine_ge_0_99"], 0)
+
+    def test_rejects_zero_and_nonfinite_atoms(self):
+        with self.assertRaisesRegex(SampleAggregateError, "zero or near-zero"):
+            audit_canonical_atom_diversity(np.asarray([[0.0, 0.0]], dtype=np.float32))
+        with self.assertRaisesRegex(SampleAggregateError, "finite"):
+            audit_canonical_atom_diversity(np.asarray([[float("nan"), 1.0]], dtype=np.float32))
 
 
 class ResidualAugmentedDictionaryTests(unittest.TestCase):
