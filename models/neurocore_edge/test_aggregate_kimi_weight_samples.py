@@ -11,7 +11,10 @@ from pathlib import Path
 
 import numpy as np
 
-from aggregate_kimi_weight_samples import SampleAggregateError, _read_worker_archive
+from aggregate_kimi_weight_samples import (
+    SampleAggregateError, _read_worker_archive,
+    fit_residual_augmented_dictionary,
+)
 
 
 class SampleArchiveValidationTests(unittest.TestCase):
@@ -58,6 +61,23 @@ class SampleArchiveValidationTests(unittest.TestCase):
                 z.writestr("decoded_samples.f32",b"")
             with self.assertRaisesRegex(SampleAggregateError,"sampling plan digest mismatch"):
                 _read_worker_archive(path,"good")
+
+
+class ResidualAugmentedDictionaryTests(unittest.TestCase):
+    def test_dictionary_is_reproducible_and_has_requested_global_size(self):
+        rng = np.random.default_rng(20261226)
+        samples = rng.normal(0.0, 0.1, size=(600, 32)).astype(np.float32)
+        first = fit_residual_augmented_dictionary(samples, atom_count=32, iterations=3, seed=91)
+        second = fit_residual_augmented_dictionary(samples, atom_count=32, iterations=3, seed=91)
+        self.assertEqual(first.shape, (32, 32))
+        self.assertTrue(np.isfinite(first).all())
+        np.testing.assert_allclose(first, second, rtol=0.0, atol=0.0)
+
+    def test_rejects_invalid_training_inventory(self):
+        with self.assertRaisesRegex(SampleAggregateError, "samples must be non-empty"):
+            fit_residual_augmented_dictionary(np.empty((0, 32), dtype=np.float32), atom_count=4)
+        with self.assertRaisesRegex(SampleAggregateError, "atom_count"):
+            fit_residual_augmented_dictionary(np.ones((8, 32), dtype=np.float32), atom_count=1)
 
 
 class CodecSweepArgumentTests(unittest.TestCase):
