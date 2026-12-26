@@ -164,6 +164,13 @@ def aggregate_group_sweep_reports(reports: list[dict], expected_workers: int = 2
     if not codebook_sha or model_bytes <= 0 or worker_count != expected_workers:
         raise SubAtomGroupSweepError("global decoder identity or size is invalid")
 
+    tile_dimensions = {int(report.get("tile_dimension", -1)) for report in reports}
+    if len(tile_dimensions) != 1:
+        raise SubAtomGroupSweepError("workers do not share one tile dimension")
+    tile_dimension = next(iter(tile_dimensions))
+    if tile_dimension < 1 or any(tile_dimension % group for group in SCALE_GROUP_SIZES):
+        raise SubAtomGroupSweepError("tile dimension must divide every configured residual scale group")
+
     keys = tuple(_config_key(bits, group) for group in SCALE_GROUP_SIZES for bits in RESIDUAL_WIDTHS)
     for report in reports:
         if report.get("schema") != _WORKER_SCHEMA:
@@ -172,6 +179,19 @@ def aggregate_group_sweep_reports(reports: list[dict], expected_workers: int = 2
             raise SubAtomGroupSweepError("incomplete group sweep worker status")
         if set(report.get("variants", {})) != set(keys):
             raise SubAtomGroupSweepError("worker has missing or unexpected bit/group configurations")
+        if int(report.get("tile_dimension", -1)) != tile_dimension:
+            raise SubAtomGroupSweepError("worker tile dimension is inconsistent")
+        for group in SCALE_GROUP_SIZES:
+            for bits in RESIDUAL_WIDTHS:
+                variant = report["variants"][_config_key(bits, group)]
+                if (
+                    int(variant.get("residual_bits", -1)) != bits
+                    or int(variant.get("residual_scale_group_size", -1)) != group
+                    or int(variant.get("tile_dimension", -1)) != tile_dimension
+                    or int(variant.get("residual_scale_groups_per_tile", -1)) != tile_dimension // group
+                    or int(variant.get("tile_count", -1)) <= 0
+                ):
+                    raise SubAtomGroupSweepError("worker variant metadata does not match its configuration")
 
     source_bytes = sum(int(r["source_mxfp4_bytes"]) for r in reports)
     decoded_bytes = sum(int(r["decoded_fp32_bytes"]) for r in reports)
@@ -194,7 +214,8 @@ def aggregate_group_sweep_reports(reports: list[dict], expected_workers: int = 2
             results[key] = {
                 "residual_bits": bits,
                 "residual_scale_group_size": group,
-                "residual_scale_groups_per_tile": 32 // group,
+                "tile_dimension": tile_dimension,
+                "residual_scale_groups_per_tile": tile_dimension // group,
                 "worker_count": expected_workers,
                 "tile_count": tiles,
                 "source_mxfp4_bytes": source_bytes,
