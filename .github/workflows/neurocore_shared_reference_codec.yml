@@ -1,0 +1,145 @@
+name: NeuroCore shared-reference codec validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/neurocore-shared-codebook-v2-20261226
+    paths:
+      - models/neurocore_edge/canonical_shared_reference_codec.py
+      - .github/workflows/neurocore_shared_reference_codec.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  fit-model:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
+      - name: Download 20 source sample shards
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/samples
+          for worker in {0..19}; do
+            gh run download 51931007194 --repo pdfusion9-cyber/hindi-lattice \
+              --name neurocore-kimi-real-weight-sample-20-$worker \
+              --dir artifacts/samples/worker-$worker
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Fit common 4D and 8D shared decoder tables
+        run: |
+          for dim in 4 8; do
+            python models/neurocore_edge/canonical_subatom_factorization.py fit \
+              --samples-dir artifacts/samples \
+              --output artifacts/model-d$dim.npz \
+              --training-tiles 100000 --subatom-dim $dim \
+              --dictionary-size 256 --coefficient-codebook-size 256 \
+              --iterations 12 --seed 20261226
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-shared-reference-models
+          path: artifacts/model-d*.npz
+          if-no-files-found: error
+          retention-days: 30
+
+  encode-workers:
+    needs: fit-model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        subatom_dim: [4, 8]
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-${{ matrix.worker_id }}
+          path: artifacts/sample
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-shared-reference-models
+          path: artifacts/models
+      - name: Encode worker for both dimensions with shared-reference streams
+        run: |
+          for dim in 4 8; do
+            python models/neurocore_edge/canonical_shared_reference_codec.py worker \
+              --input-zip artifacts/sample/sample-worker-${{ matrix.worker_id }}.zip \
+              --model artifacts/models/model-d$dim.npz \
+              --worker-id ${{ matrix.worker_id }} \
+              --output artifacts/worker-d$dim-${{ matrix.worker_id }}.zip
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-shared-reference-worker-${{ matrix.worker_id }}
+          path: artifacts/worker-d*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  merge-inference:
+    needs: encode-workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        subatom_dim: [4, 8]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-shared-reference-models
+          path: artifacts/models
+      - name: Download all 20 worker archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/workers
+          for worker in {0..19}; do
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
+              --name neurocore-shared-reference-worker-$worker \
+              --dir artifacts/workers/worker-$worker
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Merge 20 unique streams and validate bundle size, RMSE, projection
+        run: |
+          python models/neurocore_edge/canonical_shared_reference_codec.py merge \
+            --shards-dir artifacts/workers \
+            --model artifacts/models/model-d${{ matrix.subatom_dim }}.npz \
+            --samples-dir artifacts/workers \
+            --output-dir artifacts/final-d${{ matrix.subatom_dim }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-shared-reference-final-d${{ matrix.subatom_dim }}
+          path: artifacts/final-d${{ matrix.subatom_dim }}
+          if-no-files-found: error
+          retention-days: 30
