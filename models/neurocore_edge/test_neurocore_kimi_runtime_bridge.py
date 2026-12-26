@@ -112,7 +112,7 @@ class NeuroCoreKimiBridgeTests(unittest.TestCase):
     def test_layer_loads_attention_and_only_actual_router_selected_expert(self):
         provider, _, payloads = self.provider()
         decision = RouterDecision.from_model_router(
-            layer_index=0, expert_ids=list(range(7, 23)), router_output_sha256="a" * 64
+            layer_index=0, expert_ids=[7, *range(9, 24)], router_output_sha256="a" * 64
         )
         loaded = list(provider.iter_layer_payloads(decision))
         names = [item.tensor_name for item in loaded]
