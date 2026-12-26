@@ -278,6 +278,14 @@ class LocalOnlyKimiRuntime:
             raise LocalWeightError(f"{dtype} byte span is not element aligned")
         return [float(x) for x in struct.unpack("<" + code * (len(raw) // width), raw)]
 
+    def native_tensor_shape(self, tensor_name: str) -> list[int]:
+        """Return the rank/shape from the validated local tensor-map record."""
+        row = self._record(tensor_name)
+        if row.get("storage_kind", "native") != "native":
+            raise LocalWeightError(f"{tensor_name}: expected native tensor storage")
+        shape = _shape(row.get("shape"), tensor_name)
+        return list(shape)
+
     def native_vector(self, tensor_name: str) -> list[float]:
         """Read one complete local native rank-1 tensor as finite CPU values."""
         row = self._record(tensor_name)
