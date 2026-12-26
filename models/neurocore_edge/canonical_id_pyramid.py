@@ -283,10 +283,17 @@ class CanonicalIdPyramid:
         width = len(atoms[0])
         if any(len(atom) != width for atom in atoms):
             raise CanonicalPyramidError("referenced atoms have inconsistent vector dimensions")
-        result = [
-            sum(coefficients[index] * atoms[index][column] for index in range(len(atoms)))
-            for column in range(width)
-        ]
+        # Preserve exact source bits for the identity-tile baseline. In
+        # particular, Python's sum() starts at +0.0 and can turn a lone -0.0
+        # into +0.0, breaking byte-exact FP32 reconstruction.
+        if (len(atoms) == 1 and coefficients[0] == 1.0
+                and not residual_refs and not scale_refs):
+            result = list(atoms[0])
+        else:
+            result = [
+                sum(coefficients[index] * atoms[index][column] for index in range(len(atoms)))
+                for column in range(width)
+            ]
 
         if residual_refs:
             residual = read_vector(residual_refs[0][1])
