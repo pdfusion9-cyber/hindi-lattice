@@ -160,6 +160,53 @@ class ResidualAugmentedDictionaryTests(unittest.TestCase):
             dictionary_residual_training_terms("residual_augmented_multistep", 1)
 
 
+class CodecEconomicsSummaryTests(unittest.TestCase):
+    def test_reports_best_quality_and_source_size_tradeoff(self):
+        from aggregate_kimi_weight_samples import summarize_codec_economics
+        candidates = [
+            {
+                "atom_count": 128, "dictionary_strategy": "single_stage",
+                "terms_per_tile": 1, "coefficient_precision": "int8",
+                "residual_encoding": "sparse_topk_int8", "residual_bits": 8,
+                "residual_keep": 0, "relative_rmse": 0.87, "zlib_archive_bytes": 400,
+            },
+            {
+                "atom_count": 256, "dictionary_strategy": "single_stage",
+                "terms_per_tile": 8, "coefficient_precision": "int8",
+                "residual_encoding": "sparse_topk_int8", "residual_bits": 8,
+                "residual_keep": 32, "relative_rmse": 0.0017, "zlib_archive_bytes": 1500,
+            },
+        ]
+        report = summarize_codec_economics(
+            candidates, holdout_source_mxfp4_bytes=1600, relative_rmse_threshold=0.002
+        )
+        self.assertEqual(report["smallest_candidate"]["relative_rmse"], 0.87)
+        self.assertEqual(report["best_quality_candidate"]["relative_rmse"], 0.0017)
+        self.assertTrue(report["best_candidate_at_quality_threshold"]["smaller_than_original_mxfp4"])
+        self.assertTrue(report["any_candidate_beats_original_mxfp4_at_quality_threshold"])
+        self.assertFalse(report["full_model_compression_proven"])
+
+    def test_flags_quality_candidate_that_expands_source(self):
+        from aggregate_kimi_weight_samples import summarize_codec_economics
+        candidate = {
+            "atom_count": 256, "dictionary_strategy": "single_stage",
+            "terms_per_tile": 8, "coefficient_precision": "int8",
+            "residual_encoding": "sparse_topk_int8", "residual_bits": 8,
+            "residual_keep": 32, "relative_rmse": 0.001, "zlib_archive_bytes": 2000,
+        }
+        report = summarize_codec_economics([candidate], holdout_source_mxfp4_bytes=1000)
+        self.assertFalse(report["best_candidate_at_quality_threshold"]["smaller_than_original_mxfp4"])
+        self.assertFalse(report["any_candidate_beats_original_mxfp4_at_quality_threshold"])
+        self.assertEqual(report["best_quality_candidate"]["encoded_bytes_vs_source"], 1000)
+
+    def test_rejects_empty_candidates_and_invalid_source_bytes(self):
+        from aggregate_kimi_weight_samples import summarize_codec_economics
+        with self.assertRaisesRegex(SampleAggregateError, "at least one"):
+            summarize_codec_economics([], holdout_source_mxfp4_bytes=100)
+        with self.assertRaisesRegex(SampleAggregateError, "positive"):
+            summarize_codec_economics([{}], holdout_source_mxfp4_bytes=0)
+
+
 class CodecSweepArgumentTests(unittest.TestCase):
     def test_rejects_empty_dictionary_precision_sweep(self):
         from aggregate_kimi_weight_samples import aggregate_samples
