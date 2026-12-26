@@ -75,6 +75,7 @@ def _build_sample_bundle(
             "bytes": len(payload),
             "sha256": hashlib.sha256(payload).hexdigest(),
             "tile_count": int(report["tile_count"]),
+            "sample_records": report.get("sample_records", []),
         })
     manifest = dict(bundle_manifest)
     manifest.update({
@@ -344,6 +345,14 @@ def encode_sparse_outlier_worker(
         "decoded_fp32_bytes": int(manifest["decoded_fp32_bytes"]),
         "tile_count": int(len(tiles)),
         "tile_dimension": int(tiles.shape[1]),
+        "sample_records": [
+            {
+                **record,
+                "tile_start": int(record["decoded_offset"]) // (32 * 4),
+                "tile_count": int(record["decoded_bytes"]) // (32 * 4),
+            }
+            for record in manifest["records"]
+        ],
         "residual_widths": list(RESIDUAL_WIDTHS),
         "scale_group_sizes": list(SCALE_GROUP_SIZES),
         "scale_percentiles": list(SCALE_PERCENTILES),
