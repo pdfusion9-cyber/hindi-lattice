@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import math
 import struct
@@ -49,6 +50,49 @@ def _config_key(bits: int, group_size: int, percentile: float) -> str:
 
 def _json_bytes(value: dict) -> bytes:
     return (json.dumps(value, sort_keys=True, indent=2) + "\n").encode("utf-8")
+
+
+def _build_sample_bundle(
+    shard_paths: list[Path],
+    config_key: str,
+    model_bytes: bytes,
+    bundle_manifest: dict,
+) -> bytes:
+    """Build an exact, deployable sampled bundle and return its serialized ZIP bytes."""
+    buffer = io.BytesIO()
+    worker_payloads: list[tuple[str, bytes]] = []
+    worker_records: list[dict] = []
+    for path in sorted(shard_paths):
+        with ZipFile(path) as worker_archive:
+            report = json.loads(worker_archive.read("sparse-outlier-report.json").decode("utf-8"))
+            payload = worker_archive.read(f"{config_key}/stream.ncso")
+        worker_id = int(report["worker_id"])
+        file_name = f"workers/worker-{worker_id:02d}.ncso"
+        worker_payloads.append((file_name, payload))
+        worker_records.append({
+            "worker_id": worker_id,
+            "file": file_name,
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+            "tile_count": int(report["tile_count"]),
+        })
+    manifest = dict(bundle_manifest)
+    manifest.update({
+        "schema": "neurocore.sparse_outlier_sample_bundle.v1",
+        "configuration": config_key,
+        "worker_files": worker_records,
+        "shared_model_file": "shared/neurocore-global-subatom-model.npz",
+        "shared_model_bytes": len(model_bytes),
+        "shared_model_sha256": hashlib.sha256(model_bytes).hexdigest(),
+        "sample_only": True,
+        "full_model_archive": False,
+    })
+    with ZipFile(buffer, "w", compression=ZIP_STORED) as bundle:
+        bundle.writestr("shared/neurocore-global-subatom-model.npz", model_bytes)
+        for file_name, payload in worker_payloads:
+            bundle.writestr(file_name, payload)
+        bundle.writestr("manifest.json", _json_bytes(manifest))
+    return buffer.getvalue()
 
 
 def _encode_delta_indices(indices: np.ndarray) -> bytes:
@@ -319,7 +363,9 @@ def encode_sparse_outlier_worker(
 
 
 def aggregate_sparse_outlier_reports(
-    reports: list[dict], expected_workers: int = 20
+    reports: list[dict],
+    expected_workers: int = 20,
+    archive_sizes: dict[str, int] | None = None,
 ) -> dict:
     if type(expected_workers) is not int or expected_workers < 1:
         raise SparseOutlierCodecError("expected_workers must be a positive integer")
@@ -385,7 +431,10 @@ def aggregate_sparse_outlier_reports(
                 signal_energy = sum(float(row["signal_energy_sum"]) for row in rows)
                 outliers = sum(int(row["outlier_count"]) for row in rows)
                 tiles = sum(int(row["tile_count"]) for row in rows)
-                archive_bytes = encoded_bytes + model_bytes
+                archive_bytes = (
+                    int(archive_sizes[key]) if archive_sizes is not None
+                    else encoded_bytes + model_bytes
+                )
                 relative_rmse = math.sqrt(error_energy / max(signal_energy, 1e-30))
                 results[key] = {
                     "residual_bits": bits,
@@ -400,6 +449,11 @@ def aggregate_sparse_outlier_reports(
                     "sparse_outlier_stream_bytes": encoded_bytes,
                     "shared_global_model_bytes_counted_once": model_bytes,
                     "encoded_plus_shared_model_bytes": archive_bytes,
+                    "archive_size_is_exact_serialized_zip": archive_sizes is not None,
+                    "zip_container_overhead_bytes": (
+                        archive_bytes - encoded_bytes - model_bytes
+                        if archive_sizes is not None else None
+                    ),
                     "relative_rmse": relative_rmse,
                     "compression_ratio_vs_source_mxfp4": source_bytes / max(1, archive_bytes),
                     "compression_ratio_vs_decoded_fp32": decoded_bytes / max(1, archive_bytes),
@@ -448,6 +502,11 @@ def aggregate_sparse_outlier_reports(
         "best_quality_configuration": best_quality_key,
         "pareto_frontier": frontier,
         "shared_global_model_charged_once": True,
+        "archive_size_basis": (
+            "exact serialized ZIP including model, manifest, worker streams and ZIP headers"
+            if archive_sizes is not None else "logical stream bytes plus shared model; ZIP overhead excluded"
+        ),
+        "sample_bundle_built": archive_sizes is not None,
         "full_model_archive_built": False,
         "full_model_weight_compression_proven": False,
         "ten_thousand_x_goal_proven": False,
@@ -457,7 +516,11 @@ def aggregate_sparse_outlier_reports(
 
 
 def merge_sparse_outlier_artifacts(
-    shards_dir: Path, output_json: Path, expected_workers: int = 20
+    shards_dir: Path,
+    output_json: Path,
+    model_path: Path,
+    archive_output: Path,
+    expected_workers: int = 20,
 ) -> dict:
     paths = sorted(Path(shards_dir).rglob("sparse-outlier-worker-*.zip"))
     if len(paths) != expected_workers:
@@ -491,7 +554,55 @@ def merge_sparse_outlier_artifacts(
             if isinstance(exc, SparseOutlierCodecError):
                 raise
             raise SparseOutlierCodecError(f"invalid sparse outlier artifact {path.name}") from exc
-    merged = aggregate_sparse_outlier_reports(reports, expected_workers)
+
+    model_file = Path(model_path)
+    if not model_file.is_file():
+        raise SparseOutlierCodecError("shared global model file is missing")
+    _, _, model_meta = load_model(model_file)
+    model_bytes = model_file.read_bytes()
+    expected_codebook = reports[0].get("global_codebook_sha256")
+    if (
+        len(model_bytes) != int(reports[0].get("global_model_bytes", -1))
+        or model_meta.get("global_codebook_sha256") != expected_codebook
+    ):
+        raise SparseOutlierCodecError("shared global model bytes or codebook identity mismatch")
+
+    first = reports[0]
+    bundle_manifest = {
+        "model_id": first["model_id"],
+        "revision": first["revision"],
+        "plan_sha256": first["plan_sha256"],
+        "global_codebook_sha256": expected_codebook,
+        "worker_count": expected_workers,
+        "source_mxfp4_bytes": sum(int(item["source_mxfp4_bytes"]) for item in reports),
+        "decoded_fp32_bytes": sum(int(item["decoded_fp32_bytes"]) for item in reports),
+        "tile_dimension": int(first["tile_dimension"]),
+    }
+    keys = [
+        _config_key(bits, group, percentile)
+        for group in SCALE_GROUP_SIZES
+        for bits in RESIDUAL_WIDTHS
+        for percentile in SCALE_PERCENTILES
+    ]
+    archive_sizes = {
+        key: len(_build_sample_bundle(paths, key, model_bytes, bundle_manifest))
+        for key in keys
+    }
+    merged = aggregate_sparse_outlier_reports(
+        reports, expected_workers, archive_sizes=archive_sizes
+    )
+    best_key = merged["smallest_archive_configuration"]
+    best_archive = _build_sample_bundle(paths, best_key, model_bytes, bundle_manifest)
+    archive_path = Path(archive_output)
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+    archive_path.write_bytes(best_archive)
+    merged["smallest_sample_bundle"] = {
+        "configuration": best_key,
+        "file_name": archive_path.name,
+        "bytes": len(best_archive),
+        "sha256": hashlib.sha256(best_archive).hexdigest(),
+        "scope": "20 sampled workers only; not a full model archive",
+    }
     output = Path(output_json)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(_json_bytes(merged))
@@ -510,6 +621,8 @@ def main() -> int:
     merge = commands.add_parser("merge", help="merge and verify 20 sparse-outlier shards")
     merge.add_argument("--shards-dir", type=Path, required=True)
     merge.add_argument("--output", type=Path, required=True)
+    merge.add_argument("--model", type=Path, required=True)
+    merge.add_argument("--archive-output", type=Path, required=True)
     merge.add_argument("--expected-workers", type=int, default=20)
     args = parser.parse_args()
     if args.command == "worker":
@@ -518,7 +631,8 @@ def main() -> int:
         )
     else:
         result = merge_sparse_outlier_artifacts(
-            args.shards_dir, args.output, expected_workers=args.expected_workers
+            args.shards_dir, args.output, args.model, args.archive_output,
+            expected_workers=args.expected_workers
         )
     print(json.dumps(result, sort_keys=True, indent=2))
     return 0
