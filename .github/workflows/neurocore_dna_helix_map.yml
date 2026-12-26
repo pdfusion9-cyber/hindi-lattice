@@ -1,0 +1,34 @@
+name: NeuroCore DNA Helix Map Format NDHMF v1
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_dna_helix_map.py
+      - models/neurocore_edge/test_neurocore_dna_helix_map.py
+      - models/neurocore_edge/NEUROCORE_DNA_HELIX_MAP_NDHMF_V1.md
+      - .github/workflows/neurocore_dna_helix_map.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ndhm-v1-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile helix map implementation and tests
+        run: python -m py_compile models/neurocore_edge/neurocore_dna_helix_map.py models/neurocore_edge/test_neurocore_dna_helix_map.py
+      - name: Run exact map, duplex, hydrogen-bond and integrity tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_neurocore_dna_helix_map.py
