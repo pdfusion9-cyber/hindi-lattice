@@ -7,6 +7,8 @@ on:
     paths:
       - models/neurocore_edge/neurocore_dna_helix_map.py
       - models/neurocore_edge/test_neurocore_dna_helix_map.py
+      - models/neurocore_edge/build_neurocore_dna_helix_bundle.py
+      - models/neurocore_edge/test_neurocore_dna_helix_bundle.py
       - models/neurocore_edge/NEUROCORE_DNA_HELIX_MAP_NDHMF_V1.md
       - .github/workflows/neurocore_dna_helix_map.yml
   workflow_dispatch:
@@ -15,9 +17,9 @@ permissions:
   contents: read
 
 jobs:
-  ndhm-v1-tests:
+  ndhm-v1-build-and-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,10 +27,38 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile helix map implementation and tests
-        run: python -m py_compile models/neurocore_edge/neurocore_dna_helix_map.py models/neurocore_edge/test_neurocore_dna_helix_map.py
-      - name: Run exact map, duplex, hydrogen-bond and integrity tests
+      - name: Compile NDHM codec, builder and tests
+        run: |
+          python -m py_compile \
+            models/neurocore_edge/neurocore_dna_helix_map.py \
+            models/neurocore_edge/test_neurocore_dna_helix_map.py \
+            models/neurocore_edge/build_neurocore_dna_helix_bundle.py \
+            models/neurocore_edge/test_neurocore_dna_helix_bundle.py
+      - name: Run DNA map codec tests
         working-directory: models/neurocore_edge
         env:
           PYTHONPATH: .
         run: python -m unittest -v test_neurocore_dna_helix_map.py
+      - name: Run real inventory builder fixture tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_neurocore_dna_helix_bundle.py
+      - name: Build actual tracked NeuroCore repository map
+        run: |
+          mkdir -p artifacts
+          PYTHONPATH=models/neurocore_edge python models/neurocore_edge/build_neurocore_dna_helix_bundle.py \
+            --repo-root . \
+            --archive-path artifacts/neurocore_model_map.ndhm \
+            --report-path artifacts/neurocore_model_map_report.json \
+            --restored-json-path artifacts/neurocore_model_map_restored.json
+      - name: Upload NDHM archive and verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-ndhm-full-map
+          path: |
+            artifacts/neurocore_model_map.ndhm
+            artifacts/neurocore_model_map_report.json
+            artifacts/neurocore_model_map_restored.json
+          if-no-files-found: error
+          retention-days: 30
