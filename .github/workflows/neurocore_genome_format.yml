@@ -1,0 +1,34 @@
+name: NeuroCore Genome Format NCGF v1
+
+on:
+  push:
+    branches:
+      - feat/neurocore-genome-format-ncgf-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_genome_format.py
+      - models/neurocore_edge/test_neurocore_genome_format.py
+      - models/neurocore_edge/NEUROCORE_GENOME_FORMAT_NCGF_V1.md
+      - .github/workflows/neurocore_genome_format.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ncfg-v1-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile NCGF implementation and tests
+        run: python -m py_compile models/neurocore_edge/neurocore_genome_format.py models/neurocore_edge/test_neurocore_genome_format.py
+      - name: Run NCGF byte-identity and corruption tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_neurocore_genome_format.py
