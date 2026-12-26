@@ -7,6 +7,8 @@ on:
     paths:
       - models/neurocore_edge/neurocore_kimi_runtime_bridge.py
       - models/neurocore_edge/test_neurocore_kimi_runtime_bridge.py
+      - models/neurocore_edge/neurocore_kimi_ondemand_mxfp4.py
+      - models/neurocore_edge/test_neurocore_kimi_ondemand_mxfp4.py
       - .github/workflows/neurocore_kimi_runtime_bridge.yml
   workflow_dispatch:
 
@@ -32,10 +34,12 @@ jobs:
           python -m py_compile \
             models/neurocore_edge/neurocore_kimi_runtime_bridge.py \
             models/neurocore_edge/neurocore_kimi_ondemand_loader.py \
-            models/neurocore_edge/kimi_global_atom_fabric.py
+            models/neurocore_edge/kimi_global_atom_fabric.py \
+            models/neurocore_edge/neurocore_kimi_ondemand_mxfp4.py
       - name: Run bridge and loader tests
         run: |
           cd models/neurocore_edge
           PYTHONPATH=. python -m unittest -v \
             test_neurocore_kimi_runtime_bridge.py \
-            test_neurocore_kimi_ondemand_loader.py
+            test_neurocore_kimi_ondemand_loader.py \
+            test_neurocore_kimi_ondemand_mxfp4.py
