@@ -13,7 +13,9 @@ class TestCanonicalAtomQuantization(unittest.TestCase):
     def test_signed_bitpacking_roundtrip_all_widths(self):
         for bits in (2, 3, 4, 6, 8):
             qmax = (1 << (bits - 1)) - 1
-            values = (-qmax, -7, -1, 0, 1, 7, qmax)
+            # Test only values representable by the active symmetric signed
+            # range; 2-bit mode is the ternary set {-1, 0, +1}.
+            values = tuple(sorted({-qmax, -1, 0, 1, qmax}))
             raw = pack_signed(values, bits)
             self.assertEqual(len(raw), packed_size(len(values), bits))
             self.assertEqual(unpack_signed(raw, len(values), bits), values)
