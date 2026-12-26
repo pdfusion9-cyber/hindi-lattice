@@ -18,7 +18,10 @@ from typing import Any
 
 import numpy as np
 
-from canonical_pyramid_sample_shards import _read_worker_pyramid
+from canonical_pyramid_sample_shards import (
+    _atom_decoder as decode_atom_payload,
+    _read_worker_pyramid,
+)
 
 MODEL_ID = "moonshotai/Kimi-K3.1-Pro"
 REVISION = "c51ef0766d2cef8b78c972f97710245f9866c939"
@@ -147,7 +150,10 @@ def run_smoke(pyramid_dir: Path, sample_dir: Path, output_path: Path, expected_w
 
             reconstructed = bytearray()
             for tile_ref in tile_refs:
-                tile_values = graph.reconstruct_tile(tile_ref["child_id"])
+                tile_values = graph.reconstruct_tile(
+                    tile_ref["child_id"],
+                    payload_decoders={"atom": decode_atom_payload},
+                )
                 if len(tile_values) != ATOM_WIDTH or not all(math.isfinite(float(v)) for v in tile_values):
                     raise InferenceSmokeError(f"{task_id}: pyramid produced an invalid tile")
                 reconstructed.extend(struct.pack("<32f", *tile_values))
