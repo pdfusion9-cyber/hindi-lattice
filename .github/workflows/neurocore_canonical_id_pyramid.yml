@@ -25,6 +25,10 @@ on:
       - "models/neurocore_edge/test_canonical_pyramid_sample_shards.py"
       - "models/neurocore_edge/canonical_subatom_factorization.py"
       - "models/neurocore_edge/test_canonical_subatom_factorization.py"
+      - "models/neurocore_edge/canonical_subatom_residual_sweep.py"
+      - "models/neurocore_edge/test_canonical_subatom_residual_sweep.py"
+      - "models/neurocore_edge/canonical_subatom_group_sweep.py"
+      - "models/neurocore_edge/test_canonical_subatom_group_sweep.py"
       - ".github/workflows/neurocore_canonical_id_pyramid.yml"
   workflow_dispatch:
 
