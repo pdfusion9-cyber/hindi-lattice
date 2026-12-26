@@ -7,11 +7,15 @@ on:
     paths:
       - "models/neurocore_edge/canonical_atom_quantization.py"
       - "models/neurocore_edge/test_canonical_atom_quantization.py"
+      - "models/neurocore_edge/estimate_full_model_map_budget.py"
+      - "models/neurocore_edge/test_estimate_full_model_map_budget.py"
       - ".github/workflows/neurocore_canonical_atom_quantization.yml"
   pull_request:
     paths:
       - "models/neurocore_edge/canonical_atom_quantization.py"
       - "models/neurocore_edge/test_canonical_atom_quantization.py"
+      - "models/neurocore_edge/estimate_full_model_map_budget.py"
+      - "models/neurocore_edge/test_estimate_full_model_map_budget.py"
       - ".github/workflows/neurocore_canonical_atom_quantization.yml"
   workflow_dispatch:
 
