@@ -206,7 +206,9 @@ def _read_worker_pyramid(path: Path) -> tuple[dict[str, Any], CanonicalIdPyramid
 
 
 def merge_worker_pyramids(shard_dir: Path, output_zip: Path, expected_workers: int = 20) -> dict[str, Any]:
-    artifacts = sorted(Path(shard_dir).rglob("worker-*.zip"))
+    # actions/download-artifact extracts each artifact's inner filename as
+    # pyramid-worker-<id>.zip; also accept worker-<id>.zip for direct local runs.
+    artifacts = sorted(Path(shard_dir).rglob("*worker-*.zip"))
     if len(artifacts) != expected_workers:
         raise SamplePyramidError(f"expected {expected_workers} worker archives; found {len(artifacts)}")
     worker_data = [_read_worker_pyramid(path) for path in artifacts]
