@@ -77,8 +77,8 @@ def _tensor_nodes(graph) -> dict[str, dict[str, Any]]:
 
 
 def run_smoke(pyramid_dir: Path, sample_dir: Path, output_path: Path, expected_workers: int = 20) -> dict[str, Any]:
-    pyramid_paths = sorted(Path(pyramid_dir).glob("pyramid-worker-*.zip"))
-    sample_paths = sorted(Path(sample_dir).glob("sample-worker-*.zip"))
+    pyramid_paths = sorted(Path(pyramid_dir).rglob("pyramid-worker-*.zip"))
+    sample_paths = sorted(Path(sample_dir).rglob("sample-worker-*.zip"))
     if len(pyramid_paths) != expected_workers or len(sample_paths) != expected_workers:
         raise InferenceSmokeError(
             f"expected {expected_workers} pyramid/sample archives; "

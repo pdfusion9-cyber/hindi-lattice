@@ -27,21 +27,323 @@ jobs:
           python-version: "3.11"
       - name: Install CPU inference dependency
         run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
-      - name: Download all 20 real decoded sample shards
+      - name: Download real-weight sample worker 0
         uses: actions/download-artifact@v4
         with:
-          pattern: neurocore-kimi-real-weight-sample-20-*
-          path: artifacts/samples
-          merge-multiple: true
+          name: neurocore-kimi-real-weight-sample-20-0
+          path: artifacts/samples/worker-0
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51918399814
           github-token: ${{ github.token }}
-      - name: Download all 20 canonical pyramid shards
+      - name: Download real-weight sample worker 1
         uses: actions/download-artifact@v4
         with:
-          pattern: neurocore-kimi-canonical-pyramid-20-*
-          path: artifacts/pyramids
-          merge-multiple: true
+          name: neurocore-kimi-real-weight-sample-20-1
+          path: artifacts/samples/worker-1
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 2
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-2
+          path: artifacts/samples/worker-2
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 3
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-3
+          path: artifacts/samples/worker-3
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 4
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-4
+          path: artifacts/samples/worker-4
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 5
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-5
+          path: artifacts/samples/worker-5
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 6
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-6
+          path: artifacts/samples/worker-6
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 7
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-7
+          path: artifacts/samples/worker-7
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 8
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-8
+          path: artifacts/samples/worker-8
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 9
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-9
+          path: artifacts/samples/worker-9
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 10
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-10
+          path: artifacts/samples/worker-10
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 11
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-11
+          path: artifacts/samples/worker-11
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 12
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-12
+          path: artifacts/samples/worker-12
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 13
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-13
+          path: artifacts/samples/worker-13
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 14
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-14
+          path: artifacts/samples/worker-14
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 15
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-15
+          path: artifacts/samples/worker-15
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 16
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-16
+          path: artifacts/samples/worker-16
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 17
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-17
+          path: artifacts/samples/worker-17
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 18
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-18
+          path: artifacts/samples/worker-18
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download real-weight sample worker 19
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-19
+          path: artifacts/samples/worker-19
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 0
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-0
+          path: artifacts/pyramids/worker-0
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 1
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-1
+          path: artifacts/pyramids/worker-1
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 2
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-2
+          path: artifacts/pyramids/worker-2
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 3
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-3
+          path: artifacts/pyramids/worker-3
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 4
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-4
+          path: artifacts/pyramids/worker-4
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 5
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-5
+          path: artifacts/pyramids/worker-5
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 6
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-6
+          path: artifacts/pyramids/worker-6
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 7
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-7
+          path: artifacts/pyramids/worker-7
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 8
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-8
+          path: artifacts/pyramids/worker-8
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 9
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-9
+          path: artifacts/pyramids/worker-9
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 10
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-10
+          path: artifacts/pyramids/worker-10
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 11
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-11
+          path: artifacts/pyramids/worker-11
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 12
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-12
+          path: artifacts/pyramids/worker-12
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 13
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-13
+          path: artifacts/pyramids/worker-13
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 14
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-14
+          path: artifacts/pyramids/worker-14
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 15
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-15
+          path: artifacts/pyramids/worker-15
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 16
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-16
+          path: artifacts/pyramids/worker-16
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 17
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-17
+          path: artifacts/pyramids/worker-17
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 18
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-18
+          path: artifacts/pyramids/worker-18
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: ${{ github.token }}
+      - name: Download canonical pyramid worker 19
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-19
+          path: artifacts/pyramids/worker-19
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51918399814
           github-token: ${{ github.token }}
