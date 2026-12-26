@@ -471,14 +471,21 @@ jobs:
           pattern: neurocore-kimi-sparse-outlier-worker-*
           path: artifacts/sparse-outlier-shards
           merge-multiple: true
-      - name: Verify streams and aggregate 42 configurations
+      - name: Download shared global decoder model
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-global-subatom-model
+          path: artifacts/global-model
+      - name: Verify streams and build exact sample bundles for 42 configurations
         working-directory: models/neurocore_edge
-        run: python canonical_sparse_outlier_codec.py merge --shards-dir ../../artifacts/sparse-outlier-shards --output ../../artifacts/neurocore-global-sparse-outlier-sweep.json --expected-workers 20
-      - name: Upload global sparse outlier report
+        run: python canonical_sparse_outlier_codec.py merge --shards-dir ../../artifacts/sparse-outlier-shards --model ../../artifacts/global-model/neurocore-global-subatom-model.npz --output ../../artifacts/neurocore-global-sparse-outlier-sweep.json --archive-output ../../artifacts/neurocore-sparse-outlier-smallest-sample-bundle.zip --expected-workers 20
+      - name: Upload global sparse outlier report and smallest exact sample bundle
         uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-global-sparse-outlier-sweep-report
-          path: artifacts/neurocore-global-sparse-outlier-sweep.json
+          path: |
+            artifacts/neurocore-global-sparse-outlier-sweep.json
+            artifacts/neurocore-sparse-outlier-smallest-sample-bundle.zip
           if-no-files-found: error
           retention-days: 30
 
