@@ -43,7 +43,10 @@ class InternalWeightGenerator:
             raise InternalWeightGeneratorError("unsupported generator manifest schema")
         if self.manifest.get("weight_source") != "self_contained_compressed_archive":
             raise InternalWeightGeneratorError("generator must use internal archive, not remote source")
-        self.archive = LazyModelAtomArchive.open(self.archive_path)
+        try:
+            self.archive = LazyModelAtomArchive.open(self.archive_path)
+        except (OSError, LazyAtomArchiveError) as exc:
+            raise InternalWeightGeneratorError("internal compressed archive failed validation") from exc
         if self.manifest.get("archive_sha256") != self._sha_file(self.archive_path):
             raise InternalWeightGeneratorError("internal archive SHA-256 mismatch")
         expected = self.manifest.get("tensors")
