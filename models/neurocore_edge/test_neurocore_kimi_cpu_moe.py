@@ -50,6 +50,40 @@ class MoETests(unittest.TestCase):
         self.assertTrue(result["safety"]["router_logits_supplied_by_caller"])
         self.assertFalse(result["safety"]["full_transformer_generation"])
 
+    def test_real_catalog_w1_w3_w2_binding(self):
+        catalog={"tensors":{}}
+        for expert in [0,2]:
+            for proj in ["w1","w2","w3"]:
+                key=f"model.layers.4.experts.{expert}.{proj}.weight_packed"
+                catalog["tensors"][key]={
+                    "layer":4,"expert":expert,"role":"routed_expert",
+                    "storage_kind":"mxfp4_packed"
+                }
+        runtime=KimiCpuMoERuntime.from_tensor_catalog(
+            FakeRuntime({}),catalog,layer_index=4,expert_ids=[0,2],top_k=2
+        )
+        self.assertEqual(runtime.projection_layout,"w1_w3_w2")
+        self.assertEqual(runtime.expert_tensors[0].gate,
+                         "model.layers.4.experts.0.w1.weight_packed")
+        self.assertEqual(runtime.expert_tensors[0].up,
+                         "model.layers.4.experts.0.w3.weight_packed")
+        self.assertEqual(runtime.expert_tensors[0].down,
+                         "model.layers.4.experts.0.w2.weight_packed")
+
+    def test_missing_real_projection_is_rejected(self):
+        catalog={"tensors":{
+            "model.layers.4.experts.0.w1.weight_packed":{
+                "layer":4,"expert":0,"role":"routed_expert","storage_kind":"mxfp4_packed"
+            },
+            "model.layers.4.experts.0.w3.weight_packed":{
+                "layer":4,"expert":0,"role":"routed_expert","storage_kind":"mxfp4_packed"
+            },
+        }}
+        with self.assertRaisesRegex(MoERuntimeError,"expected W1/W3/W2 packed trio"):
+            KimiCpuMoERuntime.from_tensor_catalog(
+                FakeRuntime({}),catalog,layer_index=4,expert_ids=[0],top_k=1
+            )
+
     def test_shape_mismatch_rejected(self):
         m={
           "e0.gate.weight_packed":(2,2,[[1,0],[0,1]]),
