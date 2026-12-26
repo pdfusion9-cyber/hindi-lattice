@@ -424,7 +424,19 @@ def decode_subatom_tiles(stream: bytes) -> np.ndarray:
     return output
 
 
+def _codebook_digest(dictionary: np.ndarray, coefficient_codebook: np.ndarray) -> str:
+    """Fingerprint the exact FP16 decoder tables shared by all workers."""
+    digest = hashlib.sha256()
+    digest.update(b"NEUROCORE-GLOBAL-SUBATOM-CODEBOOK-V1\\x00")
+    digest.update(np.asarray(dictionary, dtype="<f2").tobytes(order="C"))
+    digest.update(np.asarray(coefficient_codebook, dtype="<f2").tobytes(order="C"))
+    return digest.hexdigest()
+
+
 def save_model(path: Path, dictionary: np.ndarray, coefficient_codebook: np.ndarray, metadata: dict) -> None:
+    expected_digest = _codebook_digest(dictionary, coefficient_codebook)
+    if metadata.get("global_codebook_sha256") != expected_digest:
+        raise SubAtomCodecError("model metadata does not match the global codebook payload")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
@@ -448,6 +460,14 @@ def load_model(path: Path) -> tuple[np.ndarray, np.ndarray, dict]:
     canonical_subatom_ids(dictionary)
     if coefficient_codebook.ndim != 2 or coefficient_codebook.shape[1] != metadata["subatoms_per_tile"]:
         raise SubAtomCodecError("coefficient codebook does not match sub-atom model")
+    if dictionary.ndim != 2 or dictionary.shape[1] != metadata["subatom_dimension"]:
+        raise SubAtomCodecError("sub-atom dictionary dimensions do not match metadata")
+    if dictionary.shape[0] != metadata["dictionary_size"]:
+        raise SubAtomCodecError("sub-atom dictionary size does not match metadata")
+    if coefficient_codebook.shape[0] != metadata["coefficient_codebook_size"]:
+        raise SubAtomCodecError("coefficient codebook size does not match metadata")
+    if metadata.get("global_codebook_sha256") != _codebook_digest(dictionary, coefficient_codebook):
+        raise SubAtomCodecError("global codebook SHA-256 mismatch")
     return dictionary, coefficient_codebook, metadata
 
 
@@ -462,6 +482,20 @@ def _read_sample_archive(path: Path) -> tuple[dict, np.ndarray]:
         raise SubAtomCodecError("unsupported sample archive schema")
     if len(raw) != int(manifest.get("decoded_fp32_bytes", -1)) or len(raw) % (32 * 4):
         raise SubAtomCodecError("sample FP32 byte length does not reconcile to 32-value tiles")
+    if int(manifest.get("task_count", -1)) != len(manifest.get("records", [])):
+        raise SubAtomCodecError("sample manifest task count does not match its records")
+    cursor = 0
+    for record in manifest["records"]:
+        offset = int(record.get("decoded_offset", -1))
+        size = int(record.get("decoded_bytes", -1))
+        if offset != cursor or size <= 0 or size % (32 * 4):
+            raise SubAtomCodecError("sample manifest decoded ranges are not contiguous 32-value tiles")
+        segment = raw[offset:offset + size]
+        if len(segment) != size or hashlib.sha256(segment).hexdigest() != record.get("decoded_sha256"):
+            raise SubAtomCodecError("sample record decoded bytes failed SHA-256 validation")
+        cursor += size
+    if cursor != len(raw):
+        raise SubAtomCodecError("sample manifest records do not cover decoded payload")
     tiles = np.frombuffer(raw, dtype="<f4").reshape(-1, 32).copy()
     if not np.isfinite(tiles).all():
         raise SubAtomCodecError("sample tiles contain non-finite values")
@@ -481,6 +515,10 @@ def _load_sample_directory(path: Path) -> tuple[list[dict], np.ndarray]:
     identities = {(m.get("model_id"), m.get("revision"), m.get("plan_sha256"), m.get("worker_count")) for m in manifests}
     if len(identities) != 1:
         raise SubAtomCodecError("sample shards do not belong to the same checkpoint and plan")
+    worker_count = int(manifests[0]["worker_count"])
+    worker_ids = [int(m["worker_id"]) for m in manifests]
+    if worker_count != len(manifests) or sorted(worker_ids) != list(range(worker_count)):
+        raise SubAtomCodecError("global fit requires every unique sample worker shard")
     return manifests, np.concatenate(matrices, axis=0)
 
 
@@ -506,6 +544,7 @@ def fit_command(args) -> dict:
         "available_sample_tiles": len(tiles),
         "training_seed": args.seed,
     })
+    metadata["global_codebook_sha256"] = _codebook_digest(dictionary, coefficient_codebook)
     save_model(args.output, dictionary, coefficient_codebook, metadata)
     return {
         "status": "GLOBAL_SUBATOM_CODEBOOK_FITTED",
@@ -536,6 +575,7 @@ def encode_command(args) -> dict:
         "model_id": manifest["model_id"],
         "revision": manifest["revision"],
         "plan_sha256": manifest["plan_sha256"],
+        "global_codebook_sha256": metadata["global_codebook_sha256"],
         "sample_task_count": int(manifest["task_count"]),
         "source_mxfp4_bytes": int(manifest["source_bytes_fetched"]),
         "decoded_fp32_bytes": int(manifest["decoded_fp32_bytes"]),
@@ -578,7 +618,15 @@ def merge_command(args) -> dict:
             raise SubAtomCodecError("sub-atom worker did not complete encoding")
         if len(payload) != int(report["raw_stream_bytes"]):
             raise SubAtomCodecError("worker encoded stream size does not match report")
-        identities.add((report["model_id"], report["revision"], report["plan_sha256"]))
+        decoded = decode_subatom_tiles(payload)
+        if decoded.shape[0] != int(report["metrics"]["tile_count"]):
+            raise SubAtomCodecError("worker stream tile count does not match its report")
+        if decoded.shape[1] != int(report["metrics"]["tile_dimension"]):
+            raise SubAtomCodecError("worker stream tile dimension does not match its report")
+        identities.add((
+            report["model_id"], report["revision"], report["plan_sha256"],
+            report.get("global_codebook_sha256"),
+        ))
         reports.append(report)
     worker_ids = [int(report["worker_id"]) for report in reports]
     if sorted(worker_ids) != list(range(args.expected_workers)) or len(set(worker_ids)) != args.expected_workers:
@@ -593,13 +641,16 @@ def merge_command(args) -> dict:
     error_energy = sum(float(r["squared_error_sum"]) for r in reports)
     signal_energy = sum(float(r["signal_energy_sum"]) for r in reports)
     relative_rmse = math.sqrt(error_energy / max(signal_energy, 1e-30))
-    model_id, revision, plan_sha = next(iter(identities))
+    model_id, revision, plan_sha, codebook_digest = next(iter(identities))
+    if not codebook_digest or any(r.get("global_codebook_sha256") != codebook_digest for r in reports):
+        raise SubAtomCodecError("workers did not use one identical global sub-atom codebook")
     report = {
         "schema": "neurocore.subatom_factorized_global_report.v1",
         "status": "VALID_GLOBAL_SUBATOM_FACTORING_REPORT",
         "model_id": model_id,
         "revision": revision,
         "plan_sha256": plan_sha,
+        "global_codebook_sha256": codebook_digest,
         "worker_count": len(reports),
         "worker_ids": sorted(worker_ids),
         "sample_task_count": sum(int(r["sample_task_count"]) for r in reports),
