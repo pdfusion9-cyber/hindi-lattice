@@ -1,0 +1,73 @@
+name: NeuroCore Kimi Wide Range Tensor Genome
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_wide_range_map.py
+      - models/neurocore_edge/test_neurocore_kimi_wide_range_map.py
+      - models/neurocore_edge/neurocore_kimi_ondemand_loader.py
+      - models/neurocore_edge/kimi_full_model_map_codec.py
+      - .github/workflows/neurocore_kimi_wide_range_map.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wide-range-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install exact loader dependency
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3"
+      - name: Compile wide range mapper and tests
+        run: python -m py_compile models/neurocore_edge/neurocore_kimi_wide_range_map.py models/neurocore_edge/test_neurocore_kimi_wide_range_map.py
+      - name: Run wide range mapper tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_wide_range_map.py
+      - name: Run source loader regression
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_ondemand_loader.py
+  build-full-wide-range-map:
+    needs: wide-range-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned source map dependencies
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download prior complete map artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-2p8t-complete-tensor-map
+          path: artifacts/kimi-map
+      - name: Decode source NCMAP to full JSON catalog
+        working-directory: models/neurocore_edge
+        run: |
+          python kimi_full_model_map_codec.py decode \
+            --input ../../../artifacts/kimi-map/kimi-full-global-atom-map.ncmap \
+            --output ../../../artifacts/kimi-map/kimi-full-global-atom-map.json
+      - name: Build full wide-range genome without weight payload download
+        run: |
+          python models/neurocore_edge/neurocore_kimi_wide_range_map.py \
+            --catalog artifacts/kimi-map/kimi-full-global-atom-map.json \
+            --output artifacts/kimi-wide-range/kimi-full-wide-range-genome.ncwide
+      - name: Upload full wide-range genome and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-wide-range-genome
+          path: artifacts/kimi-wide-range/
+          if-no-files-found: error
+          retention-days: 90
