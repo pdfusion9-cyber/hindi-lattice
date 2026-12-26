@@ -1,0 +1,36 @@
+name: NeuroCore Kimi Capacity Profile
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_capacity_profile.py
+      - models/neurocore_edge/test_neurocore_kimi_capacity_profile.py
+      - models/neurocore_edge/neurocore_kimi_runtime_bridge.py
+      - models/neurocore_edge/kimi_global_atom_fabric.py
+      - .github/workflows/neurocore_kimi_capacity_profile.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profile-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile capacity profile
+        run: python -m py_compile models/neurocore_edge/neurocore_kimi_capacity_profile.py models/neurocore_edge/test_neurocore_kimi_capacity_profile.py
+      - name: Run isolated capacity tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_capacity_profile.py
+      - name: Run bridge and MXFP4 regression suites
+        working-directory: models/neurocore_edge
+        run: |
+          python -m unittest -v test_neurocore_kimi_runtime_bridge.py
+          python -m unittest -v test_neurocore_kimi_ondemand_mxfp4.py
