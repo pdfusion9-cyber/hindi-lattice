@@ -214,7 +214,7 @@ def build_bundle(repo_root: str | Path) -> tuple[dict[str, Any], dict[str, Any]]
 
     def add_link(source: str, target: str, relation: str) -> None:
         cross_links.append({
-            "link_id": stable_id("NC:LINK:", source + "\0" + target + "\0" + relation),
+            "link_id": stable_id("NC:LINK:", source + "\0" + target + "\0" + relation + "\0" + str(len(cross_links))),
             "from_id": source,
             "to_id": target,
             "relation": relation,
