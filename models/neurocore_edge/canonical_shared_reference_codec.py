@@ -645,28 +645,49 @@ def _verify_bundle(bundle_path: Path, sample_dir: Path, model_path: Path) -> dic
             projection_energy += p_energy
             projection_ops += p_ops
             source_mxfp4_bytes += int(sample_manifest["source_bytes_fetched"])
-            decoded_bytes += len(source_values) * 4
+            decoded_bytes += int(source_values.size) * 4
             task_count += int(sample_manifest["task_count"])
+            worker_weight_rmse = math.sqrt(error / max(energy, 1e-30))
+            worker_projection_rmse = math.sqrt(p_error / max(p_energy, 1e-30))
             worker_results.append({
                 "worker_id": wid,
                 "task_count": int(sample_manifest["task_count"]),
                 "tile_count": int(len(restored)),
-                "weight_rmse": math.sqrt(error / max(energy, 1e-30)),
-                "projection_rmse": math.sqrt(p_error / max(p_energy, 1e-30)),
+                "scalar_value_count": int(source_values.size),
+                "decoded_fp32_bytes": int(source_values.size * 4),
+                "weight_rmse": worker_weight_rmse,
+                "projection_rmse": worker_projection_rmse,
+                "weight_rmse_5pct_pass": worker_weight_rmse <= 0.05,
+                "projection_rmse_5pct_pass": worker_projection_rmse <= 0.05,
+                "both_rmse_5pct_pass": worker_weight_rmse <= 0.05 and worker_projection_rmse <= 0.05,
                 "status": "PASS_SHARED_REFERENCE_DECODE_AND_PROJECT",
             })
     if len(worker_results) != 20 or sorted(x["worker_id"] for x in worker_results) != list(range(20)):
         raise SharedReferenceCodecError("bundle did not verify all 20 unique workers")
     weight_rmse = math.sqrt(worker_weight_error / max(worker_weight_energy, 1e-30))
     projection_rmse = math.sqrt(projection_error / max(projection_energy, 1e-30))
+    manifest_decoded_fp32_bytes = sum(
+        int(sample_manifest["decoded_fp32_bytes"])
+        for sample_manifest, _ in samples.values()
+    )
+    if decoded_bytes != manifest_decoded_fp32_bytes:
+        raise SharedReferenceCodecError(
+            f"decoded FP32 byte accounting mismatch: sample arrays={decoded_bytes}, manifests={manifest_decoded_fp32_bytes}"
+        )
+    worker_weight_failures = sum(not item["weight_rmse_5pct_pass"] for item in worker_results)
+    worker_projection_failures = sum(not item["projection_rmse_5pct_pass"] for item in worker_results)
+    worker_both_failures = sum(not item["both_rmse_5pct_pass"] for item in worker_results)
     return {
         "status": "PASS_SHARED_REFERENCE_BUNDLE_DECODE_AND_PROJECTION",
         "workers_expected": 20,
         "workers_verified": len(worker_results),
         "sampled_tensor_count": task_count,
         "sampled_values_decoded": decoded_bytes // 4,
+        "sampled_tile_count": sum(int(item["tile_count"]) for item in worker_results),
         "source_mxfp4_bytes": source_mxfp4_bytes,
         "decoded_source_bytes": decoded_bytes,
+        "decoded_fp32_bytes_manifest_verified": manifest_decoded_fp32_bytes,
+        "decoded_fp32_byte_accounting_pass": True,
         "exact_bundle_bytes": Path(bundle_path).stat().st_size,
         "relative_weight_rmse": weight_rmse,
         "relative_projection_rmse": projection_rmse,
@@ -674,6 +695,14 @@ def _verify_bundle(bundle_path: Path, sample_dir: Path, model_path: Path) -> dic
         "quality_threshold_5pct_weight_rmse_pass": weight_rmse <= 0.05,
         "quality_threshold_5pct_projection_rmse_pass": projection_rmse <= 0.05,
         "quality_threshold_5pct_both_pass": weight_rmse <= 0.05 and projection_rmse <= 0.05,
+        "workers_with_weight_rmse_over_5pct": worker_weight_failures,
+        "workers_with_projection_rmse_over_5pct": worker_projection_failures,
+        "workers_with_either_rmse_over_5pct": worker_both_failures,
+        "all_workers_weight_rmse_5pct_pass": worker_weight_failures == 0,
+        "all_workers_projection_rmse_5pct_pass": worker_projection_failures == 0,
+        "all_workers_both_rmse_5pct_pass": worker_both_failures == 0,
+        "max_worker_weight_rmse": max(item["weight_rmse"] for item in worker_results),
+        "max_worker_projection_rmse": max(item["projection_rmse"] for item in worker_results),
         "all_workers_verified": True,
         "worker_reports": sorted(worker_results, key=lambda x: x["worker_id"]),
         "full_model_weights_loaded": False,
@@ -797,7 +826,7 @@ def _merge(shards_dir: Path, model_path: Path, samples_dir: Path, output_dir: Pa
         "compression_ratio_vs_source_mxfp4": inference["source_mxfp4_bytes"] / max(1, inference["exact_bundle_bytes"]),
         "shared_decoder_embedded_once": True,
         "worker_streams_reference_external_codebook": True,
-        "selected_by": "smallest exact bundle with <=5% weight RMSE" if under5 else "best available weight RMSE; no configuration met 5% threshold",
+        "selected_by": "smallest exact bundle with <=5% aggregate weight and projection RMSE" if under5 else "best available combined weight/projection RMSE; no configuration met both 5% thresholds",
     })
     report = {
         "schema": REPORT_SCHEMA,
