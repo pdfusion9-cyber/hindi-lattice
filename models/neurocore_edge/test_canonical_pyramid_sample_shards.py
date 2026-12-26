@@ -65,7 +65,7 @@ class CanonicalPyramidSampleShardTests(unittest.TestCase):
             outputs.mkdir()
             for worker_id in range(20):
                 sample = samples / f"sample-{worker_id}.zip"
-                pyramid = outputs / f"worker-{worker_id}.zip"
+                pyramid = outputs / f"pyramid-worker-{worker_id}.zip"
                 _write_sample_zip(sample, worker_id)
                 report = build_worker_pyramid(sample, pyramid, worker_id)
                 self.assertEqual(report["status"], "VALID_WORKER_PYRAMID")
@@ -85,7 +85,7 @@ class CanonicalPyramidSampleShardTests(unittest.TestCase):
             root = Path(temp)
             for worker_id in range(19):
                 sample = root / f"sample-{worker_id}.zip"
-                pyramid = root / f"worker-{worker_id}.zip"
+                pyramid = root / f"pyramid-worker-{worker_id}.zip"
                 _write_sample_zip(sample, worker_id)
                 build_worker_pyramid(sample, pyramid, worker_id)
             with self.assertRaises(SamplePyramidError):
