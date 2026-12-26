@@ -16,6 +16,8 @@ on:
       - "models/neurocore_edge/test_canonical_subatom_residual_sweep.py"
       - "models/neurocore_edge/canonical_subatom_group_sweep.py"
       - "models/neurocore_edge/test_canonical_subatom_group_sweep.py"
+      - "models/neurocore_edge/canonical_sparse_outlier_codec.py"
+      - "models/neurocore_edge/test_canonical_sparse_outlier_codec.py"
       - ".github/workflows/neurocore_canonical_id_pyramid.yml"
   pull_request:
     paths:
@@ -407,6 +409,74 @@ jobs:
         with:
           name: neurocore-kimi-global-subatom-residual-sweep-report
           path: artifacts/neurocore-global-subatom-residual-sweep.json
+          if-no-files-found: error
+          retention-days: 30
+
+  subatom-sparse-outlier-workers:
+    needs: subatom-global-fit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install codec dependencies
+        run: python -m pip install "numpy==2.1.3"
+      - name: Download worker sample shard
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-${{ matrix.worker_id }}
+          path: artifacts/decoded-samples
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-global-subatom-model
+          path: artifacts/global-model
+      - name: Encode 42 sparse outlier configurations
+        working-directory: models/neurocore_edge
+        run: python canonical_sparse_outlier_codec.py worker --input-zip ../../artifacts/decoded-samples/sample-worker-${{ matrix.worker_id }}.zip --model ../../artifacts/global-model/neurocore-global-subatom-model.npz --worker-id ${{ matrix.worker_id }} --output ../../artifacts/sparse-outlier-worker-${{ matrix.worker_id }}.zip
+      - name: Upload sparse outlier worker artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-outlier-worker-${{ matrix.worker_id }}
+          path: artifacts/sparse-outlier-worker-${{ matrix.worker_id }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  subatom-sparse-outlier-merge:
+    needs: subatom-sparse-outlier-workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install codec dependencies
+        run: python -m pip install "numpy==2.1.3"
+      - name: Download all sparse outlier shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-sparse-outlier-worker-*
+          path: artifacts/sparse-outlier-shards
+          merge-multiple: true
+      - name: Verify streams and aggregate 42 configurations
+        working-directory: models/neurocore_edge
+        run: python canonical_sparse_outlier_codec.py merge --shards-dir ../../artifacts/sparse-outlier-shards --output ../../artifacts/neurocore-global-sparse-outlier-sweep.json --expected-workers 20
+      - name: Upload global sparse outlier report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-global-sparse-outlier-sweep-report
+          path: artifacts/neurocore-global-sparse-outlier-sweep.json
           if-no-files-found: error
           retention-days: 30
 
