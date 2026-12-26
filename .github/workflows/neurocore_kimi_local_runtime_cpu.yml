@@ -6,6 +6,8 @@ on:
       - feat/neurocore-dna-helix-map-v1-20261226
     paths:
       - models/neurocore_edge/neurocore_kimi_local_weight_runtime.py
+      - models/neurocore_edge/neurocore_kimi_cpu_moe.py
+      - models/neurocore_edge/test_neurocore_kimi_cpu_moe.py
       - models/neurocore_edge/test_neurocore_kimi_local_weight_runtime.py
       - models/neurocore_edge/kimi_mxfp4_decoder.py
       - models/neurocore_edge/neurocore_kimi_cpu_moe.py
