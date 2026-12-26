@@ -116,14 +116,22 @@ def _load_sparse_stream(path: Path, config: str) -> tuple[dict[str, Any], bytes]
 
 
 def _load_global_report(path: Path) -> dict[str, Any]:
+    path = Path(path)
     try:
-        with zipfile.ZipFile(path) as archive:
-            candidates = [name for name in archive.namelist() if name.endswith("neurocore-global-sparse-outlier-sweep.json")]
-            if len(candidates) != 1:
-                raise CompressedInferenceError("global sparse report ZIP must contain exactly one sweep JSON")
-            report = _read_json_member(archive, candidates[0])
-    except (OSError, zipfile.BadZipFile) as exc:
-        raise CompressedInferenceError("invalid global sparse sweep report archive") from exc
+        if path.is_file() and path.suffix.lower() != ".zip":
+            report = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(report, dict):
+                raise CompressedInferenceError("global sparse sweep report JSON is not an object")
+        else:
+            with zipfile.ZipFile(path) as archive:
+                candidates = [name for name in archive.namelist() if name.endswith("neurocore-global-sparse-outlier-sweep.json")]
+                if len(candidates) != 1:
+                    raise CompressedInferenceError("global sparse report ZIP must contain exactly one sweep JSON")
+                report = _read_json_member(archive, candidates[0])
+    except CompressedInferenceError:
+        raise
+    except (OSError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CompressedInferenceError("invalid global sparse sweep report JSON/ZIP") from exc
     if report.get("schema") != GLOBAL_SCHEMA or report.get("status") != "VALID_GLOBAL_SPARSE_OUTLIER_SWEEP":
         raise CompressedInferenceError("global sparse sweep report is not valid")
     if report.get("model_id") != MODEL_ID or report.get("revision") != REVISION:
