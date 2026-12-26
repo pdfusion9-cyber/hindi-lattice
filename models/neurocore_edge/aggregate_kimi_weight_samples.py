@@ -62,12 +62,13 @@ def fit_residual_augmented_dictionary(
     atom_count: int,
     iterations: int = 6,
     seed: int = 20261225,
+    residual_terms: int = 1,
 ) -> np.ndarray:
-    """Train one shared base bank and a second bank on its first-pass residuals.
+    """Train one shared base bank and a second bank on its N-pass residuals.
 
     The returned rows form one global dictionary. The second half is learned
-    from residual vectors after projection onto the first half, rather than
-    re-fitting every atom to the original unprojected samples.
+    from residual vectors after repeated greedy projections onto the base bank,
+    matching the encoder's multi-term residual process.
     """
     values = np.asarray(samples, dtype=np.float32)
     if values.ndim != 2 or values.shape[1] != ATOM_DIM or len(values) == 0:
@@ -76,28 +77,31 @@ def fit_residual_augmented_dictionary(
         raise SampleAggregateError("residual dictionary samples must be finite")
     if type(atom_count) is not int or atom_count < 2 or atom_count > len(values) or atom_count > 256:
         raise SampleAggregateError("residual-augmented atom_count must be in 2..min(samples, 256)")
+    if type(residual_terms) is not int or residual_terms < 1 or residual_terms > 8:
+        raise SampleAggregateError("residual_terms must be an integer in 1..8")
     base_count = atom_count // 2
     residual_count = atom_count - base_count
     base = fit_spherical_kmeans(
         values, atom_count=base_count, iterations=iterations, seed=seed
     ).astype(np.float32)
     norms2 = np.sum(base.astype(np.float64) ** 2, axis=1).astype(np.float32)
-    residuals = np.empty_like(values, dtype=np.float32)
-    for start in range(0, len(values), 4096):
-        block = values[start:start + 4096]
-        similarities = block @ base.T
-        scores = np.abs(similarities) / np.sqrt(norms2)[None, :]
-        selected = np.argmax(scores, axis=1)
-        coefficients = similarities[np.arange(len(block)), selected] / norms2[selected]
-        residuals[start:start + len(block)] = (
-            block - coefficients[:, None] * base[selected]
-        )
+    residuals = values.copy()
+    for _ in range(residual_terms):
+        for start in range(0, len(residuals), 4096):
+            block = residuals[start:start + 4096]
+            similarities = block @ base.T
+            scores = np.abs(similarities) / np.sqrt(norms2)[None, :]
+            selected = np.argmax(scores, axis=1)
+            coefficients = similarities[np.arange(len(block)), selected] / norms2[selected]
+            residuals[start:start + len(block)] = (
+                block - coefficients[:, None] * base[selected]
+            )
     residual_norms = np.linalg.norm(residuals, axis=1)
     threshold = max(1e-12, float(np.max(residual_norms)) * 1e-7)
     informative = residuals[residual_norms > threshold]
     if len(informative) < residual_count:
         raise SampleAggregateError(
-            "not enough non-zero first-pass residual tiles to train the residual atom bank"
+            "not enough non-zero multi-pass residual tiles to train the residual atom bank"
         )
     residual_bank = fit_spherical_kmeans(
         informative, atom_count=residual_count, iterations=iterations, seed=seed + 1
@@ -114,9 +118,22 @@ def dictionary_bank_counts(atom_count: int, strategy: str) -> tuple[int, int]:
         raise SampleAggregateError("dictionary atom_count must be in 1..256")
     if strategy == "single_stage":
         return atom_count, 0
-    if strategy == "residual_augmented":
+    if strategy in {"residual_augmented", "residual_augmented_multistep"}:
         base_count = atom_count // 2
         return base_count, atom_count - base_count
+    raise SampleAggregateError("unsupported dictionary strategy")
+
+
+def dictionary_residual_training_terms(strategy: str, multistep_terms: int) -> int:
+    """Return how many greedy base-atom passes trained this dictionary's residual bank."""
+    if type(multistep_terms) is not int or multistep_terms < 2 or multistep_terms > 8:
+        raise SampleAggregateError("multistep_terms must be an integer in 2..8")
+    if strategy == "single_stage":
+        return 0
+    if strategy == "residual_augmented":
+        return 1
+    if strategy == "residual_augmented_multistep":
+        return multistep_terms
     raise SampleAggregateError("unsupported dictionary strategy")
 
 
@@ -184,17 +201,18 @@ def select_full_validation_finalists(
         if eligible:
             add(eligible[0])
 
-    # Pair every selected candidate with the same codec configuration from
-    # the other dictionary strategy, so full-holdout comparisons isolate the
-    # dictionary-training strategy rather than mixing codec settings.
+    # Pair every selected candidate with matching codec settings from all
+    # other dictionary strategies, not just the original one-pass variant.
     by_key = {key_for(item): item for item in tuning_results}
+    strategies = sorted({str(item.get("dictionary_strategy", "single_stage"))
+                         for item in tuning_results})
     for candidate in list(finalists):
-        other_strategy = (
-            "residual_augmented" if candidate[-1] == "single_stage" else "single_stage"
-        )
-        paired_item = by_key.get((*candidate[:-1], other_strategy))
-        if paired_item is not None:
-            add(paired_item)
+        for other_strategy in strategies:
+            if other_strategy == candidate[-1]:
+                continue
+            paired_item = by_key.get((*candidate[:-1], other_strategy))
+            if paired_item is not None:
+                add(paired_item)
     return finalists
 
 
@@ -224,24 +242,28 @@ def build_paired_strategy_comparisons(
     comparisons: list[dict[str, Any]] = []
     for key in sorted(paired):
         variants = paired[key]
-        if "single_stage" not in variants or "residual_augmented" not in variants:
+        single = variants.get("single_stage")
+        if single is None:
             continue
-        single = variants["single_stage"]
-        augmented = variants["residual_augmented"]
-        comparison = {field: value for field, value in zip(fields, key)}
-        comparison.update({
-            "single_stage_archive_bytes": int(single["zlib_archive_bytes"]),
-            "residual_augmented_archive_bytes": int(augmented["zlib_archive_bytes"]),
-            "single_stage_relative_rmse": float(single["relative_rmse"]),
-            "residual_augmented_relative_rmse": float(augmented["relative_rmse"]),
-            "residual_augmented_minus_single_stage_archive_bytes": (
-                int(augmented["zlib_archive_bytes"]) - int(single["zlib_archive_bytes"])
-            ),
-            "residual_augmented_minus_single_stage_relative_rmse": (
-                float(augmented["relative_rmse"]) - float(single["relative_rmse"])
-            ),
-        })
-        comparisons.append(comparison)
+        for strategy in sorted(variants):
+            if strategy == "single_stage":
+                continue
+            candidate = variants[strategy]
+            comparison = {field: value for field, value in zip(fields, key)}
+            comparison.update({
+                "candidate_dictionary_strategy": strategy,
+                "single_stage_archive_bytes": int(single["zlib_archive_bytes"]),
+                "candidate_archive_bytes": int(candidate["zlib_archive_bytes"]),
+                "single_stage_relative_rmse": float(single["relative_rmse"]),
+                "candidate_relative_rmse": float(candidate["relative_rmse"]),
+                "candidate_minus_single_stage_archive_bytes": (
+                    int(candidate["zlib_archive_bytes"]) - int(single["zlib_archive_bytes"])
+                ),
+                "candidate_minus_single_stage_relative_rmse": (
+                    float(candidate["relative_rmse"]) - float(single["relative_rmse"])
+                ),
+            })
+            comparisons.append(comparison)
     return comparisons
 
 
@@ -279,6 +301,7 @@ def aggregate_samples(
     coefficient_precisions: tuple[str, ...] = ("int8", "fp16"),
     residual_keeps: tuple[int, ...] = (0, 4, 8, 16, 24, 32),
     dense_residual_bits: tuple[int, ...] = (2, 3, 4),
+    residual_training_terms: int = 4,
     iterations: int = 6,
     seed: int = 20261225,
 ) -> dict[str, Any]:
@@ -296,6 +319,8 @@ def aggregate_samples(
     if (not dense_residual_bits or len(set(dense_residual_bits)) != len(dense_residual_bits)
             or any(type(x) is not int or x not in (2, 3, 4, 6, 8) for x in dense_residual_bits)):
         raise SampleAggregateError("dense_residual_bits must be unique values from 2, 3, 4, 6, or 8")
+    if type(residual_training_terms) is not int or residual_training_terms < 2 or residual_training_terms > 8:
+        raise SampleAggregateError("residual_training_terms must be an integer in 2..8")
 
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     if plan.get("schema") != "neurocore.kimi.full_weight_sampling_plan.v1":
@@ -436,11 +461,19 @@ def aggregate_samples(
         }
         if atom_count >= 2:
             dictionary_variants["residual_augmented"] = fit_residual_augmented_dictionary(
-                train, atom_count=atom_count, iterations=iterations, seed=seed + atom_count
+                train, atom_count=atom_count, iterations=iterations, seed=seed + atom_count,
+                residual_terms=1,
+            )
+            dictionary_variants["residual_augmented_multistep"] = fit_residual_augmented_dictionary(
+                train, atom_count=atom_count, iterations=iterations, seed=seed + atom_count,
+                residual_terms=residual_training_terms,
             )
 
         for strategy, centers in dictionary_variants.items():
             base_bank_count, residual_bank_count = dictionary_bank_counts(atom_count, strategy)
+            strategy_residual_terms = dictionary_residual_training_terms(
+                strategy, residual_training_terms
+            )
             for precision in dictionary_precisions:
                 dict_raw, decoded_atoms, remap, meta = encode_dictionary(centers, precision)
                 decoded_bank = np.asarray(decode_dictionary(
@@ -455,6 +488,7 @@ def aggregate_samples(
                     "atom_count": atom_count,
                     "base_dictionary_atom_count": base_bank_count,
                     "residual_dictionary_atom_count": residual_bank_count,
+                    "residual_training_terms": strategy_residual_terms,
                     "dictionary_strategy": strategy,
                     "precision": precision,
                     "stored_atom_count": int(len(decoded_bank)),
@@ -477,6 +511,7 @@ def aggregate_samples(
                                 "atom_count": atom_count,
                                 "base_dictionary_atom_count": base_bank_count,
                                 "residual_dictionary_atom_count": residual_bank_count,
+                                "residual_training_terms": strategy_residual_terms,
                                 "dictionary_precision": precision,
                                 "dictionary_strategy": strategy,
                                 "terms_per_tile": terms,
@@ -504,6 +539,7 @@ def aggregate_samples(
                                 "atom_count": atom_count,
                                 "base_dictionary_atom_count": base_bank_count,
                                 "residual_dictionary_atom_count": residual_bank_count,
+                                "residual_training_terms": strategy_residual_terms,
                                 "dictionary_precision": precision,
                                 "dictionary_strategy": strategy,
                                 "terms_per_tile": terms,
@@ -533,10 +569,12 @@ def aggregate_samples(
             residual_bits=residual_bits,
         )
         base_bank_count, residual_bank_count = dictionary_bank_counts(atom_count, strategy)
+        strategy_residual_terms = dictionary_residual_training_terms(strategy, residual_training_terms)
         full_validation_results.append({
             "atom_count": atom_count,
             "base_dictionary_atom_count": base_bank_count,
             "residual_dictionary_atom_count": residual_bank_count,
+            "residual_training_terms": strategy_residual_terms,
             "dictionary_precision": precision,
             "dictionary_strategy": strategy,
             "terms_per_tile": terms,
@@ -553,7 +591,7 @@ def aggregate_samples(
     codec_results.sort(key=lambda item: (item["zlib_archive_bytes"], item["relative_rmse"]))
     dictionary_results.sort(key=lambda item: (item["atom_count"], item["precision"], item["dictionary_strategy"]))
     report = {
-        "schema": "neurocore.kimi.global_canonical_atom_sample_report.v2",
+        "schema": "neurocore.kimi.global_canonical_atom_sample_report.v3",
         "status": "REAL_WEIGHT_SAMPLE_DICTIONARY_AND_HOLDOUT_BENCHMARK",
         "source_model": MODEL_ID,
         "source_revision": REVISION,
@@ -589,10 +627,11 @@ def aggregate_samples(
             "coefficient_precisions": list(coefficient_precisions),
             "residual_keeps": list(residual_keeps),
             "dense_residual_bits": list(dense_residual_bits),
+            "residual_training_terms": residual_training_terms,
         },
         "tuning_candidate_count": len(tuning_codec_results),
         "full_holdout_validation_count": len(codec_results),
-        "finalist_selection": "min-size, min-RMSE, threshold fronts, diversity across codec settings, and paired single-stage/residual-augmented candidates",
+        "finalist_selection": "min-size, min-RMSE, threshold fronts, diversity across codec settings, and paired single-stage/one-pass/multi-step residual dictionaries",
         "paired_strategy_comparisons": build_paired_strategy_comparisons(codec_results),
         "holdout_codec_results": codec_results,
         "targets": {
@@ -603,8 +642,8 @@ def aggregate_samples(
         },
         "caveats": [
             "This report covers stratified samples from routed-expert W1/W2/W3 MXFP4 tensors, not every source tensor's full payload.",
-            "Each dictionary candidate is global across sampled layers, experts, and projections; residual-augmented banks split the total atom count into a base bank and a second bank trained on first-pass residuals.",
-            "Full-holdout candidates are paired by identical atom count, dictionary precision, term count, coefficient precision, and residual codec settings when both strategies exist.",
+            "Each dictionary candidate is global across sampled layers, experts, and projections; residual-augmented banks split total atoms into a base bank and a second residual bank. The multistep variant trains that residual bank after the configured number of greedy base-bank passes.",
+            "Full-holdout candidates are paired by identical atom count, dictionary precision, term count, coefficient precision, and residual codec settings across every available dictionary strategy.",
             "The holdout is a separate complete sampled row per source tensor, not a model-output or perplexity evaluation.",
             "The benchmark's zlib archive bytes include the exact dictionary_payload emitted by encode_dictionary (FP16/INT8/INT6/INT4), the selected direct or hierarchical atom-ID section, FP16 coefficients, residual scales, positions, and values; per-tensor NCBAF3 framing and writer overhead are not included.",
             "Hierarchical atom-ID byte savings are measured on the actual sampled holdout ID streams; they are not extrapolated as a proven full-checkpoint compression ratio.",
@@ -629,6 +668,7 @@ def main() -> int:
     parser.add_argument("--coefficient-precisions", type=lambda value: tuple(value.split(",")), default=("int8", "fp16"))
     parser.add_argument("--residual-keeps", type=lambda value: tuple(int(x) for x in value.split(",")), default=(0, 4, 8, 16, 24, 32))
     parser.add_argument("--dense-residual-bits", type=lambda value: tuple(int(x) for x in value.split(",")), default=(2, 3, 4))
+    parser.add_argument("--residual-training-terms", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=6)
     parser.add_argument("--seed", type=int, default=20261225)
     args = parser.parse_args()
@@ -639,6 +679,7 @@ def main() -> int:
         atom_counts=args.atom_counts, dictionary_precisions=args.dictionary_precisions,
         term_counts=args.term_counts, coefficient_precisions=args.coefficient_precisions,
         residual_keeps=args.residual_keeps, dense_residual_bits=args.dense_residual_bits,
+        residual_training_terms=args.residual_training_terms,
         iterations=args.iterations, seed=args.seed,
     )
     print(json.dumps({

@@ -14,7 +14,7 @@ import numpy as np
 from aggregate_kimi_weight_samples import (
     SampleAggregateError, _read_worker_archive,
     build_paired_strategy_comparisons, dictionary_bank_counts,
-    fit_residual_augmented_dictionary,
+    dictionary_residual_training_terms, fit_residual_augmented_dictionary,
 )
 
 
@@ -68,7 +68,11 @@ class ResidualAugmentedDictionaryTests(unittest.TestCase):
     def test_bank_counts_report_base_and_residual_sizes(self):
         self.assertEqual(dictionary_bank_counts(128, "single_stage"), (128, 0))
         self.assertEqual(dictionary_bank_counts(128, "residual_augmented"), (64, 64))
+        self.assertEqual(dictionary_bank_counts(128, "residual_augmented_multistep"), (64, 64))
         self.assertEqual(dictionary_bank_counts(127, "residual_augmented"), (63, 64))
+        self.assertEqual(dictionary_residual_training_terms("single_stage", 4), 0)
+        self.assertEqual(dictionary_residual_training_terms("residual_augmented", 4), 1)
+        self.assertEqual(dictionary_residual_training_terms("residual_augmented_multistep", 4), 4)
 
     def test_paired_strategy_report_calculates_size_and_error_deltas(self):
         base = {
@@ -85,11 +89,18 @@ class ResidualAugmentedDictionaryTests(unittest.TestCase):
              "zlib_archive_bytes": 1000, "relative_rmse": 0.05},
             {**base, "dictionary_strategy": "residual_augmented",
              "zlib_archive_bytes": 1032, "relative_rmse": 0.04},
+            {**base, "dictionary_strategy": "residual_augmented_multistep",
+             "zlib_archive_bytes": 950, "relative_rmse": 0.03},
         ])
-        self.assertEqual(len(paired), 1)
-        self.assertEqual(paired[0]["residual_augmented_minus_single_stage_archive_bytes"], 32)
+        self.assertEqual(len(paired), 2)
+        by_strategy = {item["candidate_dictionary_strategy"]: item for item in paired}
+        self.assertEqual(by_strategy["residual_augmented"]["candidate_minus_single_stage_archive_bytes"], 32)
         self.assertAlmostEqual(
-            paired[0]["residual_augmented_minus_single_stage_relative_rmse"], -0.01
+            by_strategy["residual_augmented"]["candidate_minus_single_stage_relative_rmse"], -0.01
+        )
+        self.assertEqual(by_strategy["residual_augmented_multistep"]["candidate_minus_single_stage_archive_bytes"], -50)
+        self.assertAlmostEqual(
+            by_strategy["residual_augmented_multistep"]["candidate_minus_single_stage_relative_rmse"], -0.02
         )
 
     def test_dictionary_is_reproducible_and_has_requested_global_size(self):
@@ -97,15 +108,28 @@ class ResidualAugmentedDictionaryTests(unittest.TestCase):
         samples = rng.normal(0.0, 0.1, size=(600, 32)).astype(np.float32)
         first = fit_residual_augmented_dictionary(samples, atom_count=32, iterations=3, seed=91)
         second = fit_residual_augmented_dictionary(samples, atom_count=32, iterations=3, seed=91)
+        multistep_first = fit_residual_augmented_dictionary(
+            samples, atom_count=32, iterations=3, seed=91, residual_terms=4
+        )
+        multistep_second = fit_residual_augmented_dictionary(
+            samples, atom_count=32, iterations=3, seed=91, residual_terms=4
+        )
         self.assertEqual(first.shape, (32, 32))
         self.assertTrue(np.isfinite(first).all())
         np.testing.assert_allclose(first, second, rtol=0.0, atol=0.0)
+        np.testing.assert_allclose(multistep_first, multistep_second, rtol=0.0, atol=0.0)
+        self.assertEqual(multistep_first.shape, (32, 32))
+        self.assertFalse(np.array_equal(first, multistep_first))
 
     def test_rejects_invalid_training_inventory(self):
         with self.assertRaisesRegex(SampleAggregateError, "samples must be non-empty"):
             fit_residual_augmented_dictionary(np.empty((0, 32), dtype=np.float32), atom_count=4)
         with self.assertRaisesRegex(SampleAggregateError, "atom_count"):
             fit_residual_augmented_dictionary(np.ones((8, 32), dtype=np.float32), atom_count=1)
+        with self.assertRaisesRegex(SampleAggregateError, "residual_terms"):
+            fit_residual_augmented_dictionary(np.ones((8, 32), dtype=np.float32), atom_count=4, residual_terms=0)
+        with self.assertRaisesRegex(SampleAggregateError, "multistep_terms"):
+            dictionary_residual_training_terms("residual_augmented_multistep", 1)
 
 
 class CodecSweepArgumentTests(unittest.TestCase):
@@ -128,6 +152,11 @@ class CodecSweepArgumentTests(unittest.TestCase):
         from aggregate_kimi_weight_samples import aggregate_samples
         with self.assertRaisesRegex(SampleAggregateError, "dense_residual_bits"):
             aggregate_samples(Path("missing-plan.json"), [], output_path=Path("out.json"), dense_residual_bits=(5,))
+
+    def test_rejects_invalid_residual_training_term_count(self):
+        from aggregate_kimi_weight_samples import aggregate_samples
+        with self.assertRaisesRegex(SampleAggregateError, "residual_training_terms"):
+            aggregate_samples(Path("missing-plan.json"), [], output_path=Path("out.json"), residual_training_terms=1)
 
 
 if __name__=="__main__":

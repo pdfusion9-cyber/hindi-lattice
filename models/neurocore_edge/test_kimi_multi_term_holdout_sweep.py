@@ -83,6 +83,8 @@ class MultiTermHoldoutSweepTests(unittest.TestCase):
             {**base, "terms_per_tile": 4, "dictionary_strategy": "single_stage", "zlib_archive_bytes": 120, "relative_rmse": 0.03},
             {**base, "dictionary_strategy": "residual_augmented", "zlib_archive_bytes": 140, "relative_rmse": 0.07},
             {**base, "terms_per_tile": 4, "dictionary_strategy": "residual_augmented", "zlib_archive_bytes": 90, "relative_rmse": 0.08},
+            {**base, "dictionary_strategy": "residual_augmented_multistep", "zlib_archive_bytes": 130, "relative_rmse": 0.06},
+            {**base, "terms_per_tile": 4, "dictionary_strategy": "residual_augmented_multistep", "zlib_archive_bytes": 85, "relative_rmse": 0.09},
         ]
         finalists = select_full_validation_finalists(results)
         for terms in (2, 4):
@@ -90,6 +92,8 @@ class MultiTermHoldoutSweepTests(unittest.TestCase):
             augmented = (128, "int4", terms, "int8", 0, "dense_block_quantized", 4, "residual_augmented")
             self.assertIn(single, finalists)
             self.assertIn(augmented, finalists)
+            multistep = (128, "int4", terms, "int8", 0, "dense_block_quantized", 4, "residual_augmented_multistep")
+            self.assertIn(multistep, finalists)
 
     def test_finalists_preserve_both_global_dictionary_strategies(self):
         base = {
