@@ -16,6 +16,7 @@ on:
       - models/neurocore_edge/kimi_full_weight_sampling_plan.py
       - models/neurocore_edge/kimi_mxfp4_sample_worker.py
       - models/neurocore_edge/aggregate_kimi_weight_samples.py
+      - models/neurocore_edge/test_aggregate_kimi_weight_samples.py
       - .github/workflows/neurocore_kimi_28t_full_tensor_map.yml
   workflow_dispatch:
 
@@ -189,6 +190,9 @@ jobs:
           pattern: neurocore-kimi-real-mxfp4-samples-worker-*
           path: artifacts/worker-samples
           merge-multiple: true
+      - name: Run sampled codec unit tests before fitting
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_aggregate_kimi_weight_samples.py
       - name: Fit one global dictionary and evaluate all held-out samples
         working-directory: models/neurocore_edge
         run: python aggregate_kimi_weight_samples.py --plan ../../artifacts/kimi-map/kimi-ncmap/kimi-full-weight-sampling-plan.json --shards-dir ../../artifacts/worker-samples --output ../../artifacts/kimi-global-canonical-atom-sample-report.json --max-training-tiles 100000 --atom-counts 128,256 --dense-residual-bits 2,3,4,6,8 --coefficient-vector-codebook-sizes 64,256 --coefficient-vector-codebook-training-tiles 4096 --residual-training-terms 4 --iterations 6
