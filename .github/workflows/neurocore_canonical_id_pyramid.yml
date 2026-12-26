@@ -1,0 +1,40 @@
+name: NeuroCore Canonical ID Pyramid
+
+on:
+  push:
+    branches:
+      - main
+      - feat/neurocore-canonical-basis-factorization-20261225
+    paths:
+      - "models/neurocore_edge/canonical_id_pyramid.py"
+      - "models/neurocore_edge/test_canonical_id_pyramid.py"
+      - ".github/workflows/neurocore_canonical_id_pyramid.yml"
+  pull_request:
+    paths:
+      - "models/neurocore_edge/canonical_id_pyramid.py"
+      - "models/neurocore_edge/test_canonical_id_pyramid.py"
+      - ".github/workflows/neurocore_canonical_id_pyramid.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canonical-pyramid-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile canonical pyramid and tests
+        run: |
+          python -m py_compile \
+            models/neurocore_edge/canonical_id_pyramid.py \
+            models/neurocore_edge/test_canonical_id_pyramid.py
+      - name: Run canonical ID, deduplication, archive, and reconstruction tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_canonical_id_pyramid.py
