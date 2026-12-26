@@ -12,7 +12,8 @@ from neurocore_kimi_local_weight_runtime import (
     MODEL_ID, REVISION, INDEX_SHA256,
 )
 
-def make_shard(path: Path, packed: bytes, scale: bytes, native: bytes = b"\x01\x02"):
+def make_shard(path: Path, packed: bytes, scale: bytes, native: bytes = b"\x01\x02",
+               native_dtype: str = "U8", native_shape: list[int] | None = None):
     header = {
         "model.layers.0.experts.7.w1.weight_packed": {
             "dtype": "U8", "shape": [2, 16], "data_offsets": [0, len(packed)]
@@ -21,7 +22,7 @@ def make_shard(path: Path, packed: bytes, scale: bytes, native: bytes = b"\x01\x
             "dtype": "U8", "shape": [2, 1], "data_offsets": [len(packed), len(packed)+len(scale)]
         },
         "model.layers.0.input_layernorm.weight": {
-            "dtype": "U8", "shape": [len(native)],
+            "dtype": native_dtype, "shape": native_shape or [len(native)],
             "data_offsets": [len(packed)+len(scale), len(packed)+len(scale)+len(native)]
         },
     }
@@ -51,7 +52,7 @@ def make_shard(path: Path, packed: bytes, scale: bytes, native: bytes = b"\x01\x
         catalog["tensors"][key] = {
             "name": key, "shard": shard_name, "data_offsets": [start, end],
             "payload_start": data_start+start, "payload_end": data_start+end,
-            "payload_bytes": end-start, "dtype": "U8", "shape": item["shape"],
+            "payload_bytes": end-start, "dtype": item["dtype"], "shape": item["shape"],
             "role": "routed_expert" if "experts.7" in key else "normalization",
             "storage_kind": kind, "layer": 0, "expert": 7 if "experts.7" in key else None,
             "shared_expert": None,
@@ -115,10 +116,11 @@ class LocalOnlyRuntimeTests(unittest.TestCase):
             # Native matrix [[1,2],[3,4]] in little-endian BF16.
             bf16 = b"".join((value << 16).to_bytes(4, "little")[:2]
                             for value in [0x3f80, 0x4000, 0x4040, 0x4080])
-            catalog, name = make_shard(path, bytes(32), bytes([127,127]), native=bf16)
+            catalog, name = make_shard(
+                path, bytes(32), bytes([127,127]), native=bf16,
+                native_dtype="BF16", native_shape=[2,2],
+            )
             native_key = "model.layers.0.input_layernorm.weight"
-            catalog["tensors"][native_key]["shape"] = [2,2]
-            catalog["tensors"][native_key]["payload_bytes"] = 4
             runtime = LocalOnlyKimiRuntime(catalog, {name:path})
             # The fixture bytes encode BF16 values [1,2,3,4].
             result = runtime.native_matvec(native_key, [1.0,1.0])
