@@ -76,6 +76,27 @@ def _silu(value: float) -> float:
     return result
 
 
+def _situ_mul(gate: float, up: float, beta: float = 4.0,
+              linear_beta: float | None = 25.0) -> float:
+    """Kimi SituAndMul: beta*tanh(gate/beta)*sigmoid(gate) times up transform."""
+    if not all(math.isfinite(x) for x in (gate, up, beta)):
+        raise MoERuntimeError("non-finite value encountered in SiTU activation")
+    if beta <= 0 or (linear_beta is not None and
+                     (not math.isfinite(linear_beta) or linear_beta <= 0)):
+        raise MoERuntimeError("SiTU beta values must be positive and finite")
+    gate_act = beta * math.tanh(gate / beta)
+    if gate >= 0:
+        sigmoid = 1.0 / (1.0 + math.exp(-gate))
+    else:
+        exp_value = math.exp(gate)
+        sigmoid = exp_value / (1.0 + exp_value)
+    up_act = up if linear_beta is None else linear_beta * math.tanh(up / linear_beta)
+    result = gate_act * sigmoid * up_act
+    if not math.isfinite(result):
+        raise MoERuntimeError("SiTU activation produced a non-finite value")
+    return result
+
+
 class KimiCpuMoERuntime:
     """Compose gate/up/down expert projections over a local-only tensor runtime."""
 
@@ -165,8 +186,12 @@ class KimiCpuMoERuntime:
             raise MoERuntimeError(f"{label}: expected a rank-2 [out_features, in_features] tensor")
         return shape[0], shape[1]
 
-    def expert_forward(self, expert_id: int, hidden_states: Sequence[float]) -> list[float]:
-        """Run SiLU(gate(x)) * up(x), then down projection for one expert."""
+    def expert_forward(
+        self, expert_id: int, hidden_states: Sequence[float], *,
+        activation: str = "silu", situ_beta: float = 4.0,
+        situ_linear_beta: float | None = 25.0,
+    ) -> list[float]:
+        """Run one expert MLP using legacy SiLU or Kimi's SiTU-GLU activation."""
         keys = self.expert_tensors.get(expert_id)
         if keys is None:
             raise MoERuntimeError(f"expert {expert_id} is not configured")
@@ -187,7 +212,15 @@ class KimiCpuMoERuntime:
         up = self.tensor_runtime.matvec(keys.up, hidden_states)
         if len(gate) != gate_out or len(up) != up_out:
             raise MoERuntimeError("gate/up runtime output length differs from mapped tensor shape")
-        intermediate = [_silu(float(g)) * float(u) for g, u in zip(gate, up)]
+        if activation == "silu":
+            intermediate = [_silu(float(g)) * float(u) for g, u in zip(gate, up)]
+        elif activation == "situ":
+            intermediate = [
+                _situ_mul(float(g), float(u), situ_beta, situ_linear_beta)
+                for g, u in zip(gate, up)
+            ]
+        else:
+            raise MoERuntimeError("activation must be 'silu' or 'situ'")
         output = self.tensor_runtime.matvec(keys.down, intermediate)
         if len(output) != down_out or any(not math.isfinite(float(x)) for x in output):
             raise MoERuntimeError("down projection returned invalid output")
@@ -246,6 +279,10 @@ class KimiLocalLayerKeys:
     correction_bias: str
     latent_down: str
     latent_up: str
+    routed_norm: str | None = None
+    shared_gate: str | None = None
+    shared_up: str | None = None
+    shared_down: str | None = None
 
 
 class KimiLocalMoEBlock:
@@ -274,7 +311,11 @@ class KimiLocalMoEBlock:
         moe_intermediate_size: int = 3072,
         renormalize: bool = True,
         routed_scaling_factor: float = 1.0,
-        latent_moe_use_norm: bool = False,
+        latent_moe_use_norm: bool = True,
+        rms_norm_eps: float = 1e-5,
+        situ_beta: float = 4.0,
+        situ_linear_beta: float | None = 25.0,
+        shared_expert_intermediate_size: int = 6144,
     ) -> None:
         if type(layer_index) is not int or layer_index < 0:
             raise MoERuntimeError("layer_index must be a nonnegative integer")
@@ -291,10 +332,17 @@ class KimiLocalMoEBlock:
             raise MoERuntimeError("routed_scaling_factor must be finite")
         if not isinstance(renormalize, bool) or not isinstance(latent_moe_use_norm, bool):
             raise MoERuntimeError("renormalize and latent_moe_use_norm must be booleans")
-        if latent_moe_use_norm:
-            raise MoERuntimeError("latent_moe_use_norm=true requires a mapped RMSNorm executor")
+        if not math.isfinite(float(rms_norm_eps)) or rms_norm_eps <= 0:
+            raise MoERuntimeError("rms_norm_eps must be positive and finite")
+        if type(shared_expert_intermediate_size) is not int or shared_expert_intermediate_size <= 0:
+            raise MoERuntimeError("shared_expert_intermediate_size must be positive")
         if not all((keys.router_weight, keys.correction_bias, keys.latent_down, keys.latent_up)):
             raise MoERuntimeError("all Kimi local layer tensor keys are required")
+        if latent_moe_use_norm and not keys.routed_norm:
+            raise MoERuntimeError("latent_moe_use_norm=true requires routed_norm tensor key")
+        shared_keys = (keys.shared_gate, keys.shared_up, keys.shared_down)
+        if any(shared_keys) and not all(shared_keys):
+            raise MoERuntimeError("shared expert gate/up/down keys must be supplied together")
         if len(expert_runtime.expert_tensors) != num_experts:
             raise MoERuntimeError(
                 f"expected {num_experts} mapped routed experts, found {len(expert_runtime.expert_tensors)}"
@@ -310,6 +358,11 @@ class KimiLocalMoEBlock:
         self.moe_intermediate_size = moe_intermediate_size
         self.renormalize = renormalize
         self.routed_scaling_factor = float(routed_scaling_factor)
+        self.latent_moe_use_norm = latent_moe_use_norm
+        self.rms_norm_eps = float(rms_norm_eps)
+        self.situ_beta = float(situ_beta)
+        self.situ_linear_beta = None if situ_linear_beta is None else float(situ_linear_beta)
+        self.shared_expert_intermediate_size = shared_expert_intermediate_size
 
         router_shape = tensor_runtime.native_tensor_shape(keys.router_weight)
         bias_shape = tensor_runtime.native_tensor_shape(keys.correction_bias)
@@ -324,6 +377,24 @@ class KimiLocalMoEBlock:
         for label, (actual, wanted) in expected.items():
             if actual != wanted:
                 raise MoERuntimeError(f"{label} tensor shape {actual} != expected {wanted}")
+        if latent_moe_use_norm:
+            norm_shape = tensor_runtime.native_tensor_shape(keys.routed_norm)
+            if norm_shape != [routed_hidden_size]:
+                raise MoERuntimeError(
+                    f"routed RMSNorm shape {norm_shape} != expected {[routed_hidden_size]}"
+                )
+        if all((keys.shared_gate, keys.shared_up, keys.shared_down)):
+            shared_expected = (
+                (keys.shared_gate, [shared_expert_intermediate_size, hidden_size]),
+                (keys.shared_up, [shared_expert_intermediate_size, hidden_size]),
+                (keys.shared_down, [hidden_size, shared_expert_intermediate_size]),
+            )
+            for key, wanted in shared_expected:
+                actual = tensor_runtime.native_tensor_shape(key)
+                if actual != wanted:
+                    raise MoERuntimeError(
+                        f"shared expert tensor {key} shape {actual} != expected {wanted}"
+                    )
 
         # Confirm every mapped expert has Kimi's W1/W3/W2 latent geometry.
         for expert_id, expert_keys in expert_runtime.expert_tensors.items():
@@ -364,6 +435,10 @@ class KimiLocalMoEBlock:
             correction_bias=f"{root}.gate.e_score_correction_bias",
             latent_down=f"{root}.routed_expert_down_proj.weight",
             latent_up=f"{root}.routed_expert_up_proj.weight",
+            routed_norm=f"{root}.routed_expert_norm.weight",
+            shared_gate=f"{root}.shared_experts.gate_proj.weight",
+            shared_up=f"{root}.shared_experts.up_proj.weight",
+            shared_down=f"{root}.shared_experts.down_proj.weight",
         )
         records = catalog["tensors"]
         expected_native = (
@@ -371,6 +446,10 @@ class KimiLocalMoEBlock:
             (keys.correction_bias, "router", "F32", [num_experts]),
             (keys.latent_down, "routed_latent", "BF16", [routed_hidden_size, hidden_size]),
             (keys.latent_up, "routed_latent", "BF16", [hidden_size, routed_hidden_size]),
+            (keys.routed_norm, "normalization", "BF16", [routed_hidden_size]),
+            (keys.shared_gate, "shared_expert", "BF16", [shared_expert_intermediate_size, hidden_size]),
+            (keys.shared_up, "shared_expert", "BF16", [shared_expert_intermediate_size, hidden_size]),
+            (keys.shared_down, "shared_expert", "BF16", [hidden_size, shared_expert_intermediate_size]),
         )
         for key, role, dtype, shape in expected_native:
             record = records.get(key)
@@ -409,6 +488,9 @@ class KimiLocalMoEBlock:
             renormalize=renormalize,
             routed_scaling_factor=routed_scaling_factor,
             latent_moe_use_norm=latent_moe_use_norm,
+            rms_norm_eps=rms_norm_eps, situ_beta=situ_beta,
+            situ_linear_beta=situ_linear_beta,
+            shared_expert_intermediate_size=shared_expert_intermediate_size,
         )
 
     @staticmethod
@@ -460,7 +542,11 @@ class KimiLocalMoEBlock:
         if len(latent) != self.routed_hidden_size:
             raise MoERuntimeError("latent down projection returned an unexpected width")
         expert_outputs = [
-            self.expert_runtime.expert_forward(expert_id, latent)
+            self.expert_runtime.expert_forward(
+                expert_id, latent, activation="situ",
+                situ_beta=self.situ_beta,
+                situ_linear_beta=self.situ_linear_beta,
+            )
             for expert_id in routing["expert_ids"]
         ]
         if any(len(output) != self.routed_hidden_size for output in expert_outputs):
@@ -470,9 +556,39 @@ class KimiLocalMoEBlock:
                       for weight, output in zip(routing["weights"], expert_outputs))
             for index in range(self.routed_hidden_size)
         ]
+        if self.latent_moe_use_norm:
+            norm_weight = self.tensor_runtime.native_vector(self.keys.routed_norm)
+            if len(norm_weight) != self.routed_hidden_size:
+                raise MoERuntimeError("routed RMSNorm weight width is invalid")
+            variance = math.fsum(value * value for value in mixed_latent) / self.routed_hidden_size
+            inv_rms = 1.0 / math.sqrt(variance + self.rms_norm_eps)
+            mixed_latent = [
+                value * inv_rms * float(weight)
+                for value, weight in zip(mixed_latent, norm_weight)
+            ]
         output = self.tensor_runtime.native_matvec(self.keys.latent_up, mixed_latent)
         if len(output) != self.hidden_size or any(not math.isfinite(float(x)) for x in output):
             raise MoERuntimeError("latent up projection returned invalid output")
+
+        shared_included = False
+        if self.keys.shared_gate:
+            shared_gate = self.tensor_runtime.native_matvec(self.keys.shared_gate, hidden_states)
+            shared_up = self.tensor_runtime.native_matvec(self.keys.shared_up, hidden_states)
+            shared_intermediate = [
+                _situ_mul(float(g), float(u), self.situ_beta, self.situ_linear_beta)
+                for g, u in zip(shared_gate, shared_up)
+            ]
+            shared_output = self.tensor_runtime.native_matvec(
+                self.keys.shared_down, shared_intermediate
+            )
+            if len(shared_output) != self.hidden_size:
+                raise MoERuntimeError("shared expert output has an invalid width")
+            output = [
+                float(routed) + float(shared)
+                for routed, shared in zip(output, shared_output)
+            ]
+            shared_included = True
+
         route_manifest = {
             key: routing[key] for key in (
                 "expert_ids", "weights", "raw_sigmoid_scores", "choice_scores"
@@ -490,7 +606,9 @@ class KimiLocalMoEBlock:
                 "expert_weights_read_on_demand": True,
                 "network_calls": 0,
                 "decoded_weights_written_to_disk": False,
-                "shared_experts_included": False,
+                "shared_experts_included": shared_included,
+                "routed_expert_rmsnorm_included": self.latent_moe_use_norm,
+                "expert_activation": "SiTU",
                 "attention_included": False,
                 "full_transformer_generation": False,
             },
