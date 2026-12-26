@@ -1,4 +1,4 @@
-name: NeuroCore Canonical ID Pyramid
+name: NeuroCore 20-Runner Canonical ID Pyramid
 
 on:
   push:
@@ -7,22 +7,27 @@ on:
       - feat/neurocore-canonical-basis-factorization-20261225
     paths:
       - "models/neurocore_edge/canonical_id_pyramid.py"
+      - "models/neurocore_edge/canonical_pyramid_sample_shards.py"
       - "models/neurocore_edge/test_canonical_id_pyramid.py"
+      - "models/neurocore_edge/test_canonical_pyramid_sample_shards.py"
       - ".github/workflows/neurocore_canonical_id_pyramid.yml"
   pull_request:
     paths:
       - "models/neurocore_edge/canonical_id_pyramid.py"
+      - "models/neurocore_edge/canonical_pyramid_sample_shards.py"
       - "models/neurocore_edge/test_canonical_id_pyramid.py"
+      - "models/neurocore_edge/test_canonical_pyramid_sample_shards.py"
       - ".github/workflows/neurocore_canonical_id_pyramid.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  canonical-pyramid-tests:
+  unit-tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,11 +35,159 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile canonical pyramid and tests
+      - name: Compile canonical pyramid and shard pipeline
         run: |
           python -m py_compile \
             models/neurocore_edge/canonical_id_pyramid.py \
-            models/neurocore_edge/test_canonical_id_pyramid.py
-      - name: Run canonical ID, deduplication, archive, and reconstruction tests
+            models/neurocore_edge/canonical_pyramid_sample_shards.py \
+            models/neurocore_edge/test_canonical_id_pyramid.py \
+            models/neurocore_edge/test_canonical_pyramid_sample_shards.py
+      - name: Run pyramid integrity and 20-shard merge tests
         working-directory: models/neurocore_edge
-        run: python -m unittest -v test_canonical_id_pyramid.py
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_canonical_id_pyramid.py test_canonical_pyramid_sample_shards.py
+
+  sample-plan:
+    needs: unit-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned plan dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Build full checkpoint map and balanced 20-worker sample plan
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HOME: ${{ github.workspace }}/.hf-cache
+        run: |
+          python kimi_global_atom_fabric.py --output ../../artifacts/kimi-full-global-atom-map.json
+          python kimi_full_weight_sampling_plan.py \
+            --input ../../artifacts/kimi-full-global-atom-map.json \
+            --output ../../artifacts/kimi-full-weight-sampling-plan-20.json \
+            --workers 20 --experts-per-layer 8 --sample-rows 4 \
+            --atom-dim 32 --chunk-bytes 8388608 \
+            --compression-target 10000 --hard-cap-bytes 1000000000
+      - name: Upload pinned map and 20-worker plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-map-and-plan-20
+          path: |
+            artifacts/kimi-full-global-atom-map.json
+            artifacts/kimi-full-weight-sampling-plan-20.json
+          if-no-files-found: error
+          retention-days: 30
+
+  real-weight-sample-workers:
+    needs: sample-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install ranged sample dependencies
+        run: python -m pip install "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download exact 20-worker sampling plan
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-full-map-and-plan-20
+          path: artifacts
+      - name: Fetch and decode assigned real MXFP4 rows
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python kimi_mxfp4_sample_worker.py \
+            --plan ../../artifacts/kimi-full-weight-sampling-plan-20.json \
+            --worker-id ${{ matrix.worker_id }} \
+            --output ../../artifacts/sample-worker-${{ matrix.worker_id }}.zip
+      - name: Upload real-weight sample shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-${{ matrix.worker_id }}
+          path: artifacts/sample-worker-${{ matrix.worker_id }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  canonical-pyramid-workers:
+    needs: real-weight-sample-workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download own sample artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-${{ matrix.worker_id }}
+          path: artifacts
+      - name: Build local canonical pyramid with global content IDs
+        working-directory: models/neurocore_edge
+        run: |
+          python canonical_pyramid_sample_shards.py worker \
+            --input-zip ../../artifacts/sample-worker-${{ matrix.worker_id }}.zip \
+            --worker-id ${{ matrix.worker_id }} \
+            --output ../../artifacts/pyramid-worker-${{ matrix.worker_id }}.zip
+      - name: Upload canonical pyramid shard
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-canonical-pyramid-20-${{ matrix.worker_id }}
+          path: artifacts/pyramid-worker-${{ matrix.worker_id }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  global-merge:
+    needs: canonical-pyramid-workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download all 20 canonical pyramid shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-canonical-pyramid-20-*
+          path: artifacts/pyramid-shards
+          merge-multiple: true
+      - name: Merge global canonical IDs and validate all shards
+        working-directory: models/neurocore_edge
+        run: |
+          python canonical_pyramid_sample_shards.py merge \
+            --shards-dir ../../artifacts/pyramid-shards \
+            --expected-workers 20 \
+            --output ../../artifacts/neurocore-kimi-global-pyramid-20.zip
+      - name: Upload global pyramid and exact size report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-global-pyramid-20-report
+          path: artifacts/neurocore-kimi-global-pyramid-20.zip
+          if-no-files-found: error
+          retention-days: 30
