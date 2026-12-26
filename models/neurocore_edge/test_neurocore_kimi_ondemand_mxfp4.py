@@ -41,7 +41,11 @@ class FakeSession:
 def make_loader():
     packed_name = "model.layers.0.experts.7.gate_proj.weight_packed"
     scale_name = "model.layers.0.experts.7.gate_proj.weight_scale"
-    packed = bytes(range(16))
+    packed_buffer = bytearray(16)
+    packed_buffer[0] = 0x10  # low nibble 0, high nibble +0.5
+    packed_buffer[7] = 0x76  # low nibble +4, high nibble +6
+    packed_buffer[15] = 0xF0  # high nibble -6
+    packed = bytes(packed_buffer)
     scales = bytes([127])
     header_obj = {
         packed_name: {"dtype": "U8", "shape": [1, 16], "data_offsets": [0, 16]},
@@ -104,7 +108,8 @@ class OnDemandMXFP4Tests(unittest.TestCase):
             decode_e8m0_scale(255)
 
     def test_one_group_decodes_low_nibble_first(self):
-        values = decode_mxfp4_group(bytes(range(16)), 127)
+                values = decode_mxfp4_group(bytes([0x10] + [0] * 6 + [0x76] + [0] * 7), 127)
+
         self.assertEqual(len(values), 32)
         self.assertEqual(values[0], 0.0)
         self.assertEqual(values[1], 0.5)
