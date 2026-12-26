@@ -1,0 +1,115 @@
+name: NeuroCore Kimi 2.8T complete tensor map 20-runner encode
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/kimi_checkpoint_inventory.py
+      - models/neurocore_edge/kimi_full_model_map_codec.py
+      - models/neurocore_edge/kimi_global_atom_fabric.py
+      - models/neurocore_edge/open_model_weight_reader.py
+      - models/neurocore_edge/hierarchical_block_patterns.py
+      - models/neurocore_edge/kimi_inventory_to_ncmap.py
+      - .github/workflows/neurocore_kimi_28t_full_tensor_map.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  map-all-shard-headers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned inventory dependencies
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Map this runner's assigned Safetensors shard headers
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+          HF_HOME: ${{ runner.temp }}/hf-cache
+        run: |
+          python models/neurocore_edge/kimi_checkpoint_inventory.py \
+            --mode worker \
+            --worker-index ${{ matrix.worker }} \
+            --worker-count 20 \
+            --output-dir artifacts/kimi-worker
+      - name: Upload this worker's tensor-header map
+        uses: actions/upload-artifact@v4
+        with:
+          name: kimi-2p8t-tensor-map-worker-${{ matrix.worker }}
+          path: artifacts/kimi-worker/
+          if-no-files-found: error
+          retention-days: 14
+
+  merge-and-encode-full-internal-map:
+    needs: map-all-shard-headers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned map codec dependencies
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download all 20 runner outputs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kimi-2p8t-tensor-map-worker-*
+          path: artifacts/kimi-worker-parts
+          merge-multiple: true
+      - name: Merge complete checkpoint tensor and shard coverage
+        run: |
+          python models/neurocore_edge/kimi_checkpoint_inventory.py \
+            --mode merge \
+            --worker-count 20 \
+            --input-dir artifacts/kimi-worker-parts \
+            --output-dir artifacts/kimi-inventory-merged
+      - name: Encode complete tensor pyramid into NCMAP
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+          HF_HOME: ${{ runner.temp }}/hf-cache
+        run: |
+          python models/neurocore_edge/kimi_inventory_to_ncmap.py \
+            --input-dir artifacts/kimi-inventory-merged \
+            --output-dir artifacts/kimi-ncmap
+      - name: Upload complete encoded 2.8T tensor map
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-2p8t-complete-tensor-map
+          path: |
+            artifacts/kimi-ncmap/kimi-full-global-atom-map.ncmap
+            artifacts/kimi-ncmap/kimi-full-global-atom-map-codec-report.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Upload complete source tensor locator inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-2p8t-source-locator-inventory
+          path: |
+            artifacts/kimi-inventory-merged/kimi-all-tensors.jsonl
+            artifacts/kimi-inventory-merged/kimi-all-shards.json
+            artifacts/kimi-inventory-merged/kimi-checkpoint-inventory-summary.json
+            artifacts/kimi-ncmap/kimi-full-global-atom-map.json
+          if-no-files-found: error
+          retention-days: 90
