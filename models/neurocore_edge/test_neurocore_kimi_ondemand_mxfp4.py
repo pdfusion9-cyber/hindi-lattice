@@ -108,7 +108,11 @@ class OnDemandMXFP4Tests(unittest.TestCase):
             decode_e8m0_scale(255)
 
     def test_one_group_decodes_low_nibble_first(self):
-                values = decode_mxfp4_group(bytes([0x10] + [0] * 6 + [0x76] + [0] * 7), 127)
+        packed_group = bytearray(16)
+        packed_group[0] = 0x10
+        packed_group[7] = 0x76
+        packed_group[15] = 0xF0
+        values = decode_mxfp4_group(bytes(packed_group), 127)
 
         self.assertEqual(len(values), 32)
         self.assertEqual(values[0], 0.0)
