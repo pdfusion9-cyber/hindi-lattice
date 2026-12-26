@@ -369,71 +369,74 @@ def aggregate_samples(
             )
 
         for strategy, centers in dictionary_variants.items():
-          for precision in dictionary_precisions:
-              dict_raw, decoded_atoms, remap, meta = encode_dictionary(centers, precision)
-              decoded_bank = np.asarray(decode_dictionary(
-                  dict_raw, len(decoded_atoms), ATOM_DIM, {
-                      "dictionary_precision": precision,
-                      "dictionary_scale_bytes": meta["dictionary_scale_bytes"],
-                      "dictionary_code_bytes": meta["dictionary_code_bytes"],
-                  }
-              ), dtype=np.float32)
-              dictionary_payloads[(atom_count, precision, strategy)] = (dict_raw, decoded_bank)
-              dictionary_results.append({
-                  "base_atom_count": atom_count,
-                  "precision": precision,
-                  "stored_atom_count": int(len(decoded_bank)),
-                  "deduplicated_atoms": int(meta["dictionary_deduplicated_atoms"]),
-                  "dictionary_bytes": len(dict_raw),
-                  "dictionary_bits_per_weight_equivalent": len(dict_raw) * 8 / (len(decoded_bank) * ATOM_DIM),
-              })
+            for precision in dictionary_precisions:
+                dict_raw, decoded_atoms, remap, meta = encode_dictionary(centers, precision)
+                decoded_bank = np.asarray(decode_dictionary(
+                    dict_raw, len(decoded_atoms), ATOM_DIM, {
+                        "dictionary_precision": precision,
+                        "dictionary_scale_bytes": meta["dictionary_scale_bytes"],
+                        "dictionary_code_bytes": meta["dictionary_code_bytes"],
+                    }
+                ), dtype=np.float32)
+                dictionary_payloads[(atom_count, precision, strategy)] = (dict_raw, decoded_bank)
+                dictionary_results.append({
+                    "base_atom_count": atom_count,
+                    "dictionary_strategy": strategy,
+                    "precision": precision,
+                    "stored_atom_count": int(len(decoded_bank)),
+                    "deduplicated_atoms": int(meta["dictionary_deduplicated_atoms"]),
+                    "dictionary_bytes": len(dict_raw),
+                    "dictionary_bits_per_weight_equivalent": len(dict_raw) * 8 / (len(decoded_bank) * ATOM_DIM),
+                })
 
-              for terms in term_counts:
-                  for coefficient_precision in coefficient_precisions:
-                      for residual_keep in residual_keeps:
-                          measured = evaluate_vector_codec(
-                              tune_holdout, decoded_bank, terms=terms,
-                              residual_keep=residual_keep,
-                              coefficient_precision=coefficient_precision,
-                              dictionary_payload=dict_raw,
-                              atom_id_sequence_lengths=tune_sequence_lengths,
-                          )
-                          tuning_codec_results.append({
-                              "base_atom_count": atom_count,
-                              "dictionary_precision": precision,
-                              "terms_per_tile": terms,
-                              "coefficient_precision": coefficient_precision,
-                              "residual_keep": residual_keep,
-                              **measured,
-                              "holdout_signal_rms": tuning_signal_rms,
-                              "relative_rmse": float(measured["rmse"] / max(tuning_signal_rms, 1e-30)),
-                              "dictionary_bytes": len(dict_raw),
-                              "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
-                          })
+                for terms in term_counts:
+                    for coefficient_precision in coefficient_precisions:
+                        for residual_keep in residual_keeps:
+                            measured = evaluate_vector_codec(
+                                tune_holdout, decoded_bank, terms=terms,
+                                residual_keep=residual_keep,
+                                coefficient_precision=coefficient_precision,
+                                dictionary_payload=dict_raw,
+                                atom_id_sequence_lengths=tune_sequence_lengths,
+                            )
+                            tuning_codec_results.append({
+                                "base_atom_count": atom_count,
+                                "dictionary_precision": precision,
+                                "dictionary_strategy": strategy,
+                                "terms_per_tile": terms,
+                                "coefficient_precision": coefficient_precision,
+                                "residual_keep": residual_keep,
+                                **measured,
+                                "holdout_signal_rms": tuning_signal_rms,
+                                "relative_rmse": float(measured["rmse"] / max(tuning_signal_rms, 1e-30)),
+                                "dictionary_bytes": len(dict_raw),
+                                "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
+                            })
 
-              for terms in term_counts:
-                  for coefficient_precision in coefficient_precisions:
-                      for residual_bits in dense_residual_bits:
-                          measured = evaluate_vector_codec(
-                              tune_holdout, decoded_bank, terms=terms,
-                              residual_keep=0, coefficient_precision=coefficient_precision,
-                              dictionary_payload=dict_raw,
-                              atom_id_sequence_lengths=tune_sequence_lengths,
-                              residual_encoding="dense_block_quantized",
-                              residual_bits=residual_bits,
-                          )
-                          tuning_codec_results.append({
-                              "base_atom_count": atom_count,
-                              "dictionary_precision": precision,
-                              "terms_per_tile": terms,
-                              "coefficient_precision": coefficient_precision,
-                              "residual_keep": 0,
-                              **measured,
-                              "holdout_signal_rms": tuning_signal_rms,
-                              "relative_rmse": float(measured["rmse"] / max(tuning_signal_rms, 1e-30)),
-                              "dictionary_bytes": len(dict_raw),
-                              "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
-                          })
+                for terms in term_counts:
+                    for coefficient_precision in coefficient_precisions:
+                        for residual_bits in dense_residual_bits:
+                            measured = evaluate_vector_codec(
+                                tune_holdout, decoded_bank, terms=terms,
+                                residual_keep=0, coefficient_precision=coefficient_precision,
+                                dictionary_payload=dict_raw,
+                                atom_id_sequence_lengths=tune_sequence_lengths,
+                                residual_encoding="dense_block_quantized",
+                                residual_bits=residual_bits,
+                            )
+                            tuning_codec_results.append({
+                                "base_atom_count": atom_count,
+                                "dictionary_precision": precision,
+                                "dictionary_strategy": strategy,
+                                "terms_per_tile": terms,
+                                "coefficient_precision": coefficient_precision,
+                                "residual_keep": 0,
+                                **measured,
+                                "holdout_signal_rms": tuning_signal_rms,
+                                "relative_rmse": float(measured["rmse"] / max(tuning_signal_rms, 1e-30)),
+                                "dictionary_bytes": len(dict_raw),
+                                "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
+                            })
 
     # Select a small, diverse set of finalists by size and quality thresholds.
     # Then run each finalist on every holdout tile (not just tuning rows).
