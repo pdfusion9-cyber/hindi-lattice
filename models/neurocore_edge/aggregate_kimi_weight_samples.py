@@ -108,6 +108,18 @@ def fit_residual_augmented_dictionary(
     return combined
 
 
+def dictionary_bank_counts(atom_count: int, strategy: str) -> tuple[int, int]:
+    """Return the base/residual atom counts for a global dictionary strategy."""
+    if type(atom_count) is not int or atom_count < 1 or atom_count > 256:
+        raise SampleAggregateError("dictionary atom_count must be in 1..256")
+    if strategy == "single_stage":
+        return atom_count, 0
+    if strategy == "residual_augmented":
+        base_count = atom_count // 2
+        return base_count, atom_count - base_count
+    raise SampleAggregateError("unsupported dictionary strategy")
+
+
 def select_full_validation_finalists(
     tuning_results: list[dict[str, Any]],
     *,
@@ -122,7 +134,7 @@ def select_full_validation_finalists(
 
     def key_for(item: dict[str, Any]) -> tuple[int, str, int, str, int, str, int, str]:
         return (
-            int(item["base_atom_count"]),
+            int(item["atom_count"]),
             str(item["dictionary_precision"]),
             int(item["terms_per_tile"]),
             str(item["coefficient_precision"]),
@@ -171,7 +183,66 @@ def select_full_validation_finalists(
                     if str(item.get("dictionary_strategy", "single_stage")) == strategy]
         if eligible:
             add(eligible[0])
+
+    # Pair every selected candidate with the same codec configuration from
+    # the other dictionary strategy, so full-holdout comparisons isolate the
+    # dictionary-training strategy rather than mixing codec settings.
+    by_key = {key_for(item): item for item in tuning_results}
+    for candidate in list(finalists):
+        other_strategy = (
+            "residual_augmented" if candidate[-1] == "single_stage" else "single_stage"
+        )
+        paired_item = by_key.get((*candidate[:-1], other_strategy))
+        if paired_item is not None:
+            add(paired_item)
     return finalists
+
+
+def build_paired_strategy_comparisons(
+    validation_results: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Compare paired full-holdout results with identical codec settings."""
+    fields = (
+        "atom_count",
+        "dictionary_precision",
+        "terms_per_tile",
+        "coefficient_precision",
+        "residual_keep",
+        "residual_encoding",
+        "residual_bits",
+    )
+    paired: dict[tuple[Any, ...], dict[str, dict[str, Any]]] = {}
+    integer_fields = {"atom_count", "terms_per_tile", "residual_keep", "residual_bits"}
+    for item in validation_results:
+        key = tuple(
+            int(item[field]) if field in integer_fields else str(item[field])
+            for field in fields
+        )
+        strategy = str(item.get("dictionary_strategy", "single_stage"))
+        paired.setdefault(key, {})[strategy] = item
+
+    comparisons: list[dict[str, Any]] = []
+    for key in sorted(paired):
+        variants = paired[key]
+        if "single_stage" not in variants or "residual_augmented" not in variants:
+            continue
+        single = variants["single_stage"]
+        augmented = variants["residual_augmented"]
+        comparison = {field: value for field, value in zip(fields, key)}
+        comparison.update({
+            "single_stage_archive_bytes": int(single["zlib_archive_bytes"]),
+            "residual_augmented_archive_bytes": int(augmented["zlib_archive_bytes"]),
+            "single_stage_relative_rmse": float(single["relative_rmse"]),
+            "residual_augmented_relative_rmse": float(augmented["relative_rmse"]),
+            "residual_augmented_minus_single_stage_archive_bytes": (
+                int(augmented["zlib_archive_bytes"]) - int(single["zlib_archive_bytes"])
+            ),
+            "residual_augmented_minus_single_stage_relative_rmse": (
+                float(augmented["relative_rmse"]) - float(single["relative_rmse"])
+            ),
+        })
+        comparisons.append(comparison)
+    return comparisons
 
 
 def _read_worker_archive(path: Path, expected_plan_sha: str) -> tuple[dict, bytes]:
@@ -369,6 +440,7 @@ def aggregate_samples(
             )
 
         for strategy, centers in dictionary_variants.items():
+            base_bank_count, residual_bank_count = dictionary_bank_counts(atom_count, strategy)
             for precision in dictionary_precisions:
                 dict_raw, decoded_atoms, remap, meta = encode_dictionary(centers, precision)
                 decoded_bank = np.asarray(decode_dictionary(
@@ -380,7 +452,9 @@ def aggregate_samples(
                 ), dtype=np.float32)
                 dictionary_payloads[(atom_count, precision, strategy)] = (dict_raw, decoded_bank)
                 dictionary_results.append({
-                    "base_atom_count": atom_count,
+                    "atom_count": atom_count,
+                    "base_dictionary_atom_count": base_bank_count,
+                    "residual_dictionary_atom_count": residual_bank_count,
                     "dictionary_strategy": strategy,
                     "precision": precision,
                     "stored_atom_count": int(len(decoded_bank)),
@@ -400,7 +474,9 @@ def aggregate_samples(
                                 atom_id_sequence_lengths=tune_sequence_lengths,
                             )
                             tuning_codec_results.append({
-                                "base_atom_count": atom_count,
+                                "atom_count": atom_count,
+                    "base_dictionary_atom_count": base_bank_count,
+                    "residual_dictionary_atom_count": residual_bank_count,
                                 "dictionary_precision": precision,
                                 "dictionary_strategy": strategy,
                                 "terms_per_tile": terms,
@@ -425,7 +501,9 @@ def aggregate_samples(
                                 residual_bits=residual_bits,
                             )
                             tuning_codec_results.append({
-                                "base_atom_count": atom_count,
+                                "atom_count": atom_count,
+                    "base_dictionary_atom_count": base_bank_count,
+                    "residual_dictionary_atom_count": residual_bank_count,
                                 "dictionary_precision": precision,
                                 "dictionary_strategy": strategy,
                                 "terms_per_tile": terms,
@@ -455,7 +533,9 @@ def aggregate_samples(
             residual_bits=residual_bits,
         )
         full_validation_results.append({
-            "base_atom_count": atom_count,
+            "atom_count": atom_count,
+                    "base_dictionary_atom_count": base_bank_count,
+                    "residual_dictionary_atom_count": residual_bank_count,
             "dictionary_precision": precision,
             "dictionary_strategy": strategy,
             "terms_per_tile": terms,
@@ -470,9 +550,9 @@ def aggregate_samples(
 
     codec_results = full_validation_results
     codec_results.sort(key=lambda item: (item["zlib_archive_bytes"], item["relative_rmse"]))
-    dictionary_results.sort(key=lambda item: (item["base_atom_count"], item["precision"]))
+    dictionary_results.sort(key=lambda item: (item["atom_count"], item["precision"], item["dictionary_strategy"]))
     report = {
-        "schema": "neurocore.kimi.global_canonical_atom_sample_report.v1",
+        "schema": "neurocore.kimi.global_canonical_atom_sample_report.v2",
         "status": "REAL_WEIGHT_SAMPLE_DICTIONARY_AND_HOLDOUT_BENCHMARK",
         "source_model": MODEL_ID,
         "source_revision": REVISION,
@@ -511,7 +591,8 @@ def aggregate_samples(
         },
         "tuning_candidate_count": len(tuning_codec_results),
         "full_holdout_validation_count": len(codec_results),
-        "finalist_selection": "min-size, min-RMSE, threshold fronts, and diversity across coefficient precision, residual encoding, and single-stage/residual-augmented global dictionaries",
+        "finalist_selection": "min-size, min-RMSE, threshold fronts, diversity across codec settings, and paired single-stage/residual-augmented candidates",
+        "paired_strategy_comparisons": build_paired_strategy_comparisons(codec_results),
         "holdout_codec_results": codec_results,
         "targets": {
             "compression_ratio_target": 10000,
@@ -521,7 +602,8 @@ def aggregate_samples(
         },
         "caveats": [
             "This report covers stratified samples from routed-expert W1/W2/W3 MXFP4 tensors, not every source tensor's full payload.",
-            "Each dictionary candidate is global across sampled layers, experts, and projections; residual-augmented candidates train the second atom bank on first-pass residuals from the shared base bank.",
+            "Each dictionary candidate is global across sampled layers, experts, and projections; residual-augmented banks split the total atom count into a base bank and a second bank trained on first-pass residuals.",
+            "Full-holdout candidates are paired by identical atom count, dictionary precision, term count, coefficient precision, and residual codec settings when both strategies exist.",
             "The holdout is a separate complete sampled row per source tensor, not a model-output or perplexity evaluation.",
             "The benchmark's zlib archive bytes include the exact dictionary_payload emitted by encode_dictionary (FP16/INT8/INT6/INT4), the selected direct or hierarchical atom-ID section, FP16 coefficients, residual scales, positions, and values; per-tensor NCBAF3 framing and writer overhead are not included.",
             "Hierarchical atom-ID byte savings are measured on the actual sampled holdout ID streams; they are not extrapolated as a proven full-checkpoint compression ratio.",

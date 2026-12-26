@@ -32,7 +32,7 @@ class MultiTermHoldoutSweepTests(unittest.TestCase):
 
     def test_finalists_include_smallest_and_best_quality_and_threshold_fronts(self):
         base = {
-            "base_atom_count": 128,
+            "atom_count": 128,
             "dictionary_precision": "int8",
             "terms_per_tile": 2,
             "coefficient_precision": "fp16",
@@ -53,7 +53,7 @@ class MultiTermHoldoutSweepTests(unittest.TestCase):
 
     def test_finalists_preserve_dense_residual_encoding(self):
         base = {
-            "base_atom_count": 128,
+            "atom_count": 128,
             "dictionary_precision": "int4",
             "terms_per_tile": 2,
             "coefficient_precision": "int8",
@@ -68,9 +68,32 @@ class MultiTermHoldoutSweepTests(unittest.TestCase):
         finalists = select_full_validation_finalists(results)
         self.assertIn((128, "int4", 2, "int8", 0, "dense_block_quantized", 3, "single_stage"), finalists)
 
+    def test_finalists_pair_identical_codec_settings_across_strategies(self):
+        base = {
+            "atom_count": 128,
+            "dictionary_precision": "int4",
+            "terms_per_tile": 2,
+            "coefficient_precision": "int8",
+            "residual_keep": 0,
+            "residual_encoding": "dense_block_quantized",
+            "residual_bits": 4,
+        }
+        results = [
+            {**base, "dictionary_strategy": "single_stage", "zlib_archive_bytes": 100, "relative_rmse": 0.04},
+            {**base, "terms_per_tile": 4, "dictionary_strategy": "single_stage", "zlib_archive_bytes": 120, "relative_rmse": 0.03},
+            {**base, "dictionary_strategy": "residual_augmented", "zlib_archive_bytes": 140, "relative_rmse": 0.07},
+            {**base, "terms_per_tile": 4, "dictionary_strategy": "residual_augmented", "zlib_archive_bytes": 90, "relative_rmse": 0.08},
+        ]
+        finalists = select_full_validation_finalists(results)
+        for terms in (2, 4):
+            single = (128, "int4", terms, "int8", 0, "dense_block_quantized", 4, "single_stage")
+            augmented = (128, "int4", terms, "int8", 0, "dense_block_quantized", 4, "residual_augmented")
+            self.assertIn(single, finalists)
+            self.assertIn(augmented, finalists)
+
     def test_finalists_preserve_both_global_dictionary_strategies(self):
         base = {
-            "base_atom_count": 128,
+            "atom_count": 128,
             "dictionary_precision": "int4",
             "terms_per_tile": 4,
             "coefficient_precision": "int8",

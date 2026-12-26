@@ -13,7 +13,7 @@ import numpy as np
 
 from aggregate_kimi_weight_samples import (
     SampleAggregateError, _read_worker_archive,
-    fit_residual_augmented_dictionary,
+    dictionary_bank_counts, fit_residual_augmented_dictionary,
 )
 
 
@@ -64,6 +64,11 @@ class SampleArchiveValidationTests(unittest.TestCase):
 
 
 class ResidualAugmentedDictionaryTests(unittest.TestCase):
+    def test_bank_counts_report_base_and_residual_sizes(self):
+        self.assertEqual(dictionary_bank_counts(128, "single_stage"), (128, 0))
+        self.assertEqual(dictionary_bank_counts(128, "residual_augmented"), (64, 64))
+        self.assertEqual(dictionary_bank_counts(127, "residual_augmented"), (63, 64))
+
     def test_dictionary_is_reproducible_and_has_requested_global_size(self):
         rng = np.random.default_rng(20261226)
         samples = rng.normal(0.0, 0.1, size=(600, 32)).astype(np.float32)
