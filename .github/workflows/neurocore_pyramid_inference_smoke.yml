@@ -1,0 +1,61 @@
+name: NeuroCore sampled-weight inference smoke test
+
+on:
+  push:
+    branches:
+      - feat/neurocore-canonical-basis-factorization-20261225
+    paths:
+      - "models/neurocore_edge/neurocore_pyramid_inference_smoke.py"
+      - "models/neurocore_edge/test_kimi_mxfp4_sample_worker.py"
+      - ".github/workflows/neurocore_pyramid_inference_smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  sampled-weight-inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU inference dependency
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
+      - name: Download all 20 real decoded sample shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-real-weight-sample-20-*
+          path: artifacts/samples
+          merge-multiple: true
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+      - name: Download all 20 canonical pyramid shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-canonical-pyramid-20-*
+          path: artifacts/pyramids
+          merge-multiple: true
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51918399814
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+      - name: Reconstruct sampled tensors and run forward projections
+        run: |
+          python models/neurocore_edge/neurocore_pyramid_inference_smoke.py \
+            --pyramid-dir artifacts/pyramids \
+            --sample-dir artifacts/samples \
+            --output artifacts/neurocore-sampled-weight-inference-report.json \
+            --expected-workers 20
+      - name: Upload inference smoke report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-sampled-weight-inference-smoke-report
+          path: artifacts/neurocore-sampled-weight-inference-report.json
+          if-no-files-found: error
+          retention-days: 30
