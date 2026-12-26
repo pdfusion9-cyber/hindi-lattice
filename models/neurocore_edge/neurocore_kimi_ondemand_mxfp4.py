@@ -269,7 +269,36 @@ def live_remote_mxfp4_decode_smoke(
     config_path = Path(hf_hub_download(
         PINNED_MODEL, "config.json", revision=PINNED_REVISION, token=token,
     ))
-    config_report = validate_kimi_mxfp4_config(config_path)
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    text_config = config.get("text_config") or {}
+    qconfig = config.get("quantization_config") or text_config.get("quantization_config")
+    if not isinstance(qconfig, dict):
+        raise OnDemandMXFP4Error("source config has no quantization_config")
+    if qconfig.get("quant_method") != "compressed-tensors" or qconfig.get("format") != "mxfp4-pack-quantized":
+        raise OnDemandMXFP4Error("source config does not declare compressed-tensors MXFP4")
+    groups = qconfig.get("config_groups")
+    if not isinstance(groups, dict) or not groups:
+        raise OnDemandMXFP4Error("source MXFP4 config_groups are missing")
+    valid_groups = []
+    for name, group in groups.items():
+        if not isinstance(group, dict) or group.get("format") != "mxfp4-pack-quantized":
+            continue
+        weights = group.get("weights") or {}
+        if (weights.get("num_bits") == 4 and weights.get("group_size") == GROUP_SIZE
+                and weights.get("scale_dtype") == "torch.uint8"):
+            valid_groups.append(name)
+    if not valid_groups:
+        raise OnDemandMXFP4Error("source config has no validated E2M1/E8M0 group-size-32 MXFP4 group")
+    config_report = {
+        "quant_method": qconfig["quant_method"],
+        "format": qconfig["format"],
+        "group_size": GROUP_SIZE,
+        "num_bits": 4,
+        "scale_dtype": "torch.uint8",
+        "validated_groups": valid_groups,
+        "model_type": config.get("model_type"),
+        "text_model_type": text_config.get("model_type"),
+    }
 
     suffix_packed, suffix_scale = ".weight_packed", ".weight_scale"
     pairs = []
