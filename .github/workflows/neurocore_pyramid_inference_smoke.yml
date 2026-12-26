@@ -35,7 +35,7 @@ jobs:
           merge-multiple: true
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51918399814
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ github.token }}
       - name: Download all 20 canonical pyramid shards
         uses: actions/download-artifact@v4
         with:
@@ -44,7 +44,7 @@ jobs:
           merge-multiple: true
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51918399814
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ github.token }}
       - name: Reconstruct sampled tensors and run forward projections
         run: |
           python models/neurocore_edge/neurocore_pyramid_inference_smoke.py \
