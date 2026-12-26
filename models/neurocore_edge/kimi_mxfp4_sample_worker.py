@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from huggingface_hub import HfApi, hf_hub_url
+from huggingface_hub import hf_hub_url
 
 from kimi_live_checkpoint_probe import MODEL_ID, REVISION, request_range
 from kimi_mxfp4_decoder import decode_mxfp4_group
@@ -106,9 +106,10 @@ def run_worker(
     if not selected:
         raise WeightSampleError(f"worker {worker_id} has no sample tasks")
 
-    info = HfApi(token=token).model_info(MODEL_ID, revision=REVISION)
-    if info.sha != REVISION:
-        raise WeightSampleError(f"Hub resolved {info.sha}, expected pinned revision {REVISION}")
+    # The plan was created from the pinned, fully validated checkpoint inventory.
+    # Every ranged URL below includes the immutable revision and each response is
+    # checked against the exact byte range/total size. Do not issue one model_info
+    # API call per worker: the 20-way fan-out caused Hugging Face HTTP 429 limits.
 
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)

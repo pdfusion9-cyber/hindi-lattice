@@ -12,6 +12,8 @@ import json
 import os
 import re
 import struct
+import time
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
@@ -125,33 +127,66 @@ def sha256_file(path: str | Path) -> str:
     return digest.hexdigest()
 
 
+def _range_retry_delay(response: requests.Response, attempt: int, url: str, start: int, end: int) -> float:
+    """Honor Retry-After, otherwise use bounded deterministic exponential backoff."""
+    raw = response.headers.get("Retry-After")
+    if raw:
+        try:
+            return min(30.0, max(0.0, float(raw)))
+        except (TypeError, ValueError):
+            try:
+                return min(30.0, max(0.0, parsedate_to_datetime(raw).timestamp() - time.time()))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    seed = hashlib.sha256(f"{url}:{start}:{end}:{attempt}".encode("utf-8")).hexdigest()
+    jitter = (int(seed[:4], 16) / 65535.0) * 0.75
+    return min(30.0, float(2 ** attempt) + jitter)
+
+
 def request_range(url: str, start: int, end: int, token: str | None) -> tuple[bytes, int]:
+    if type(start) is not int or type(end) is not int or start < 0 or end < start:
+        raise ValueError("byte range must be a non-negative inclusive interval")
     headers = {
         "Range": f"bytes={start}-{end}",
         "User-Agent": "NeuroCore-Real-Kimi-Tensor-Probe/1.0",
     }
     if token:
         headers["Authorization"] = "Bearer " + token
-    response = requests.get(url, headers=headers, timeout=(15, 120), stream=True)
-    try:
-        if response.status_code != 206:
-            raise RuntimeError(
-                f"Hub/CDN did not honor byte range: HTTP {response.status_code}; "
-                "refusing to stream a complete multi-GB shard"
-            )
-        raw_range = response.headers.get("Content-Range", "")
-        match = CONTENT_RANGE_RE.fullmatch(raw_range)
-        if not match:
-            raise RuntimeError(f"missing/invalid Content-Range: {raw_range!r}")
-        got_start, got_end, total = map(int, match.groups())
-        if (got_start, got_end) != (start, end):
-            raise RuntimeError(f"wrong Content-Range {raw_range!r}, expected {start}-{end}")
-        data = response.raw.read(end - start + 1)
-        if len(data) != end - start + 1:
-            raise RuntimeError(f"short byte range: expected {end-start+1}, received {len(data)}")
-        return data, total
-    finally:
-        response.close()
+    retryable = {408, 425, 429, 500, 502, 503, 504}
+    max_attempts = 6
+    for attempt in range(max_attempts):
+        response = requests.get(url, headers=headers, timeout=(15, 120), stream=True)
+        if response.status_code in retryable:
+            status = response.status_code
+            delay = _range_retry_delay(response, attempt, url, start, end)
+            response.close()
+            if attempt + 1 >= max_attempts:
+                raise RuntimeError(
+                    f"Hub/CDN byte-range request exhausted {max_attempts} attempts "
+                    f"after retryable HTTP {status}"
+                )
+            time.sleep(delay)
+            continue
+        try:
+            if response.status_code != 206:
+                raise RuntimeError(
+                    f"Hub/CDN did not honor byte range: HTTP {response.status_code}; "
+                    "refusing to stream a complete multi-GB shard"
+                )
+            raw_range = response.headers.get("Content-Range", "")
+            match = CONTENT_RANGE_RE.fullmatch(raw_range)
+            if not match:
+                raise RuntimeError(f"missing/invalid Content-Range: {raw_range!r}")
+            got_start, got_end, total = map(int, match.groups())
+            if (got_start, got_end) != (start, end):
+                raise RuntimeError(f"wrong Content-Range {raw_range!r}, expected {start}-{end}")
+            data = response.raw.read(end - start + 1)
+            if len(data) != end - start + 1:
+                raise RuntimeError(f"short byte range: expected {end-start+1}, received {len(data)}")
+            return data, total
+        finally:
+            response.close()
+    raise RuntimeError("Hub/CDN byte-range request failed without a response")
 
 
 def read_header(repo_id: str, filename: str, token: str | None) -> tuple[dict[str, Any], int, int]:

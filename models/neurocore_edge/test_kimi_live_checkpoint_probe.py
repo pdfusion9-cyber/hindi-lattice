@@ -2,9 +2,10 @@ import hashlib
 import struct
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 from pathlib import Path
 
-from kimi_live_checkpoint_probe import validate_config, select_routed_pair, decode_full_tensor_rows
+from kimi_live_checkpoint_probe import validate_config, select_routed_pair, decode_full_tensor_rows, request_range
 from kimi_mxfp4_decoder import decode_mxfp4_group
 
 
@@ -111,6 +112,27 @@ class LiveKimiProbeTests(unittest.TestCase):
                 "model.layers.1.experts.7.gate_proj.weight_packed": "model-00001-of-00096.safetensors"
             })
 
+
+
+    def test_request_range_retries_huggingface_429_then_validates_content_range(self):
+        limited = Mock()
+        limited.status_code = 429
+        limited.headers = {"Retry-After": "1"}
+        success = Mock()
+        success.status_code = 206
+        success.headers = {"Content-Range": "bytes 4-7/100"}
+        success.raw.read.return_value = b"DATA"
+
+        with patch("kimi_live_checkpoint_probe.requests.get", side_effect=[limited, success]) as get:
+            with patch("kimi_live_checkpoint_probe.time.sleep") as sleep:
+                data, total = request_range("https://huggingface.co/example", 4, 7, None)
+
+        self.assertEqual(data, b"DATA")
+        self.assertEqual(total, 100)
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(1.0)
+        limited.close.assert_called_once()
+        success.close.assert_called_once()
 
 if __name__ == "__main__":
     unittest.main()
