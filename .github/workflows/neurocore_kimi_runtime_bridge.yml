@@ -43,3 +43,37 @@ jobs:
             test_neurocore_kimi_runtime_bridge.py \
             test_neurocore_kimi_ondemand_loader.py \
             test_neurocore_kimi_ondemand_mxfp4.py
+
+  live-mxfp4-source-smoke:
+    needs: runtime-bridge-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned remote source dependencies
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Fetch and decode one real MXFP4 tensor pair
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+          HF_HOME: ${{ runner.temp }}/hf-cache
+        run: |
+          python models/neurocore_edge/neurocore_kimi_ondemand_mxfp4.py \
+            --live-source-smoke \
+            --max-output-mib 128 \
+            --max-source-tensor-mib 64 \
+            --max-shard-headers 24 \
+            --report artifacts/mxfp4-live-smoke.json
+      - name: Upload verified live decode report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-live-mxfp4-decode-report
+          path: artifacts/mxfp4-live-smoke.json
+          if-no-files-found: error
