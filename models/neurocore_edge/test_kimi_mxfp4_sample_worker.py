@@ -1,6 +1,7 @@
 """Tests for the ranged MXFP4 sample decoder worker."""
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
 import tempfile
