@@ -19,7 +19,7 @@ class FullModelMapBudgetTests(unittest.TestCase):
         )
         self.assertEqual(
             report["tile_reference_pressure"]["atom_id_stream_bytes_before_secondary_compression"],
-            46_994_549_976,
+            86_878_448_856,
         )
         self.assertGreater(
             report["tile_reference_pressure"]["id_stream_to_10k_target_factor"], 300
