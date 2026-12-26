@@ -418,6 +418,12 @@ class CanonicalIdPyramid:
         nodes = manifest.get("nodes")
         if not isinstance(nodes, list):
             raise CanonicalPyramidError("archive node table is missing")
+        if any(not isinstance(record, dict) or not isinstance(record.get("node_id"), str)
+               for record in nodes):
+            raise CanonicalPyramidError("archive contains an invalid node record")
+        declared_ids = [record["node_id"] for record in nodes]
+        if len(declared_ids) != len(set(declared_ids)):
+            raise CanonicalPyramidError("archive contains duplicate global node IDs")
         graph = cls()
         pending = list(nodes)
         while pending:
