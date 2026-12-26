@@ -209,3 +209,252 @@ def decode_tensor_pair_to_file(
         "index_sha256": loader.catalog["index_sha256"],
         "runtime_note": "tensor materialized only; transformer forward pass not executed",
     }
+
+
+def live_remote_mxfp4_decode_smoke(
+    token: str | None = None,
+    *,
+    max_output_bytes: int = 512 * 1024 * 1024,
+    max_source_tensor_bytes: int = 256 * 1024 * 1024,
+    max_shard_headers: int = 24,
+) -> dict:
+    """Find and decode one real pinned routed-expert MXFP4 tensor pair.
+
+    Only the index, config and Safetensors header ranges are scanned; only the
+    selected packed/scale tensor byte ranges are fetched. No complete shard is
+    downloaded and no remote model code is executed.
+    """
+    import json
+    import tempfile
+    from collections import OrderedDict
+    from huggingface_hub import HfApi, hf_hub_download
+
+    try:
+        from kimi_checkpoint_inventory import (
+            read_safetensors_header, validate_shard_header, sha256_bytes,
+            MODEL_ID as SOURCE_MODEL, REVISION as SOURCE_REVISION,
+        )
+    except ImportError:
+        from .kimi_checkpoint_inventory import (
+            read_safetensors_header, validate_shard_header, sha256_bytes,
+            MODEL_ID as SOURCE_MODEL, REVISION as SOURCE_REVISION,
+        )
+    from neurocore_kimi_ondemand_loader import (
+        EXPECTED_INDEX_SHA256, MODEL_ID as PINNED_MODEL,
+        REVISION as PINNED_REVISION, KimiOnDemandTensorLoader,
+    )
+
+    if SOURCE_MODEL != PINNED_MODEL or SOURCE_REVISION != PINNED_REVISION:
+        raise OnDemandMXFP4Error("inventory and decoder source pins differ")
+    if max_output_bytes <= 0 or max_source_tensor_bytes <= 0 or max_shard_headers <= 0:
+        raise ValueError("smoke limits must all be positive")
+
+    info = HfApi(token=token).model_info(PINNED_MODEL, revision=PINNED_REVISION)
+    if info.sha != PINNED_REVISION:
+        raise OnDemandMXFP4Error("Hub model revision differs from pinned decoder revision")
+
+    index_path = Path(hf_hub_download(
+        PINNED_MODEL, "model.safetensors.index.json",
+        revision=PINNED_REVISION, token=token,
+    ))
+    index_raw = index_path.read_bytes()
+    index_sha = sha256_bytes(index_raw)
+    if index_sha != EXPECTED_INDEX_SHA256:
+        raise OnDemandMXFP4Error("source index SHA-256 differs from pinned map")
+    index_obj = json.loads(index_raw)
+    weight_map = index_obj.get("weight_map")
+    if not isinstance(weight_map, dict) or not weight_map:
+        raise OnDemandMXFP4Error("source index has no weight_map")
+
+    config_path = Path(hf_hub_download(
+        PINNED_MODEL, "config.json", revision=PINNED_REVISION, token=token,
+    ))
+    config_report = validate_kimi_mxfp4_config(config_path)
+
+    suffix_packed, suffix_scale = ".weight_packed", ".weight_scale"
+    pairs = []
+    for packed_name, packed_shard in weight_map.items():
+        if not isinstance(packed_name, str) or not packed_name.endswith(suffix_packed):
+            continue
+        if not (".experts." in packed_name or "routed_expert" in packed_name):
+            continue
+        scale_name = packed_name[:-len(suffix_packed)] + suffix_scale
+        scale_shard = weight_map.get(scale_name)
+        if isinstance(scale_shard, str):
+            pairs.append((packed_name, scale_name, packed_shard, scale_shard))
+    if not pairs:
+        raise OnDemandMXFP4Error("source index has no routed-expert packed/scale pairs")
+
+    grouped: dict[str, set[str]] = {}
+    for tensor_name, shard_name in weight_map.items():
+        grouped.setdefault(shard_name, set()).add(tensor_name)
+
+    header_cache: dict[str, tuple[dict, int, int, bytes, dict[str, dict]]] = {}
+    scanned_shards: list[str] = []
+    best = None
+
+    for packed_name, scale_name, packed_shard, scale_shard in pairs:
+        required_shards = sorted({packed_shard, scale_shard})
+        can_scan = True
+        for shard_name in required_shards:
+            if shard_name in header_cache:
+                continue
+            if len(header_cache) >= max_shard_headers:
+                can_scan = False
+                break
+            header, data_start, shard_size, raw_header = read_safetensors_header(
+                PINNED_MODEL, PINNED_REVISION, shard_name, token
+            )
+            descriptors, summary = validate_shard_header(
+                model_id=PINNED_MODEL,
+                revision=PINNED_REVISION,
+                index_sha256=index_sha,
+                shard=shard_name,
+                expected_keys=grouped[shard_name],
+                header=header,
+                data_start=data_start,
+                shard_size=shard_size,
+            )
+            header_cache[shard_name] = (
+                header, data_start, shard_size, raw_header,
+                {row["tensor_key"]: row for row in descriptors},
+            )
+            scanned_shards.append(shard_name)
+        if not can_scan:
+            break
+
+        packed_desc = header_cache[packed_shard][4].get(packed_name)
+        scale_desc = header_cache[scale_shard][4].get(scale_name)
+        if packed_desc is None or scale_desc is None:
+            raise OnDemandMXFP4Error("validated source header is missing one indexed pair member")
+        if packed_desc["stored_dtype"] != "U8" or scale_desc["stored_dtype"] != "U8":
+            continue
+        packed_shape, scale_shape = packed_desc["shape"], scale_desc["shape"]
+        if len(packed_shape) < 2 or len(scale_shape) != len(packed_shape):
+            continue
+        logical_columns = int(packed_shape[-1]) * 2
+        if logical_columns % GROUP_SIZE:
+            continue
+        expected_scale_shape = packed_shape[:-1] + [logical_columns // GROUP_SIZE]
+        if scale_shape != expected_scale_shape:
+            continue
+        rows = math.prod(packed_shape[:-1])
+        packed_bytes = int(packed_desc["stored_bytes"])
+        scale_bytes = int(scale_desc["stored_bytes"])
+        decoded_bytes = rows * logical_columns * 4
+        if packed_bytes > max_source_tensor_bytes or scale_bytes > max_source_tensor_bytes:
+            continue
+        if decoded_bytes > max_output_bytes:
+            continue
+        candidate = {
+            "packed_name": packed_name, "scale_name": scale_name,
+            "packed_shard": packed_shard, "scale_shard": scale_shard,
+            "packed_desc": packed_desc, "scale_desc": scale_desc,
+            "decoded_bytes": decoded_bytes,
+        }
+        if best is None or candidate["decoded_bytes"] < best["decoded_bytes"]:
+            best = candidate
+        # A very small real matrix is preferred; stop when sub-32 MiB found.
+        if decoded_bytes <= 32 * 1024 * 1024:
+            break
+
+    if best is None:
+        raise OnDemandMXFP4Error(
+            f"no routed-expert MXFP4 pair fit limits after validating "
+            f"{len(header_cache)} shard headers"
+        )
+
+    shard_records = {}
+    for shard_name in {best["packed_shard"], best["scale_shard"]}:
+        header, data_start, shard_size, raw_header, descs = header_cache[shard_name]
+        shard_records[shard_name] = {
+            "data_start": data_start,
+            "shard_size": shard_size,
+            "tensor_count": len(descs),
+            "payload_bytes": sum(int(row["stored_bytes"]) for row in descs.values()),
+            "header_sha256": sha256_bytes(raw_header),
+        }
+
+    tensor_records = {}
+    for tensor_name, shard_name, desc, kind in (
+        (best["packed_name"], best["packed_shard"], best["packed_desc"], "mxfp4_packed"),
+        (best["scale_name"], best["scale_shard"], best["scale_desc"], "mxfp4_e8m0_scale"),
+    ):
+        start, end = map(int, desc["data_offsets"])
+        low = tensor_name.casefold()
+        tensor_records[tensor_name] = {
+            "name": tensor_name, "shard": shard_name,
+            "data_offsets": [start, end],
+            "payload_start": int(shard_records[shard_name]["data_start"]) + start,
+            "payload_end": int(shard_records[shard_name]["data_start"]) + end,
+            "payload_bytes": int(desc["stored_bytes"]),
+            "dtype": desc["stored_dtype"], "shape": desc["shape"],
+            "role": "routed_expert",
+            "storage_kind": kind,
+            "layer": desc["layer_index"], "expert": desc["expert_index"],
+            "shared_expert": None,
+        }
+
+    catalog = {
+        "schema": "neurocore.kimi.global_atom_fabric.tensor_map.v1",
+        "model_id": PINNED_MODEL, "revision": PINNED_REVISION,
+        "index_sha256": index_sha, "tensor_count": 2,
+        "shard_count": len(shard_records),
+        "shards": shard_records, "tensors": tensor_records,
+    }
+    loader = KimiOnDemandTensorLoader(
+        catalog, token=token, cache_bytes=0,
+        max_tensor_bytes=max_source_tensor_bytes,
+    )
+    with tempfile.TemporaryDirectory(prefix="neurocore-mxfp4-smoke-") as temp:
+        output_path = Path(temp) / "decoded.f32"
+        report = decode_tensor_pair_to_file(
+            loader, best["packed_name"], best["scale_name"], output_path,
+            max_output_bytes=max_output_bytes,
+        )
+        if output_path.stat().st_size != best["decoded_bytes"]:
+            raise OnDemandMXFP4Error("decoded output file size does not reconcile")
+        report.update({
+            "status": "PASS_LIVE_PINNED_MXFP4_RANGE_FETCH_AND_DECODE",
+            "config_validation": config_report,
+            "scanned_header_shards": scanned_shards,
+            "header_count": len(header_cache),
+            "selected_expert": tensor_records[best["packed_name"]]["expert"],
+            "full_shard_downloaded": False,
+            "remote_model_code_executed": False,
+            "decoded_output_persisted": False,
+            "output_path": "temporary smoke output; removed after report",
+        })
+        return report
+
+
+def main() -> int:
+    import argparse
+    import json
+    import os
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live-source-smoke", action="store_true")
+    parser.add_argument("--max-output-mib", type=int, default=512)
+    parser.add_argument("--max-source-tensor-mib", type=int, default=256)
+    parser.add_argument("--max-shard-headers", type=int, default=24)
+    parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
+    parser.add_argument("--report", type=Path)
+    args = parser.parse_args()
+    if not args.live_source_smoke:
+        parser.error("use --live-source-smoke")
+    report = live_remote_mxfp4_decode_smoke(
+        args.token,
+        max_output_bytes=args.max_output_mib * 1024 * 1024,
+        max_source_tensor_bytes=args.max_source_tensor_mib * 1024 * 1024,
+        max_shard_headers=args.max_shard_headers,
+    )
+    encoded = json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True)
+    print(encoded)
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(encoded + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
