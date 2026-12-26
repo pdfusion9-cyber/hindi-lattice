@@ -59,7 +59,7 @@ class CanonicalSubAtomGroupSweepTests(unittest.TestCase):
             self.assertTrue(np.isfinite(decoded).all())
             self.assertEqual(metrics["residual_scale_group_size"], group_size)
             self.assertEqual(
-                metrics["residual_scale_groups_per_tile"], 32 // group_size
+                metrics["residual_scale_groups_per_tile"], tiles.shape[1] // group_size
             )
             self.assertEqual(stream[4], 1 if group_size == 32 else 2)
 
@@ -159,7 +159,8 @@ class CanonicalSubAtomGroupSweepTests(unittest.TestCase):
             )
             self.assertEqual(merged["worker_ids"], [0, 1])
             self.assertEqual(merged["configuration_count"], 15)
-            self.assertEqual(len(merged["pareto_frontier"]), 15 if len(merged["pareto_frontier"]) > 15 else len(merged["pareto_frontier"]))
+            self.assertGreaterEqual(len(merged["pareto_frontier"]), 1)
+            self.assertLessEqual(len(merged["pareto_frontier"]), 15)
             self.assertTrue(merged["shared_global_model_charged_once"])
             self.assertFalse(merged["ten_thousand_x_goal_proven"])
             saved = json.loads(report_path.read_text(encoding="utf-8"))
