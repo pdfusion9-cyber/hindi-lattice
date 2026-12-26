@@ -24,6 +24,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install bridge import dependency
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3"
       - name: Compile capacity profile
         run: python -m py_compile models/neurocore_edge/neurocore_kimi_capacity_profile.py models/neurocore_edge/test_neurocore_kimi_capacity_profile.py
       - name: Run isolated capacity tests
