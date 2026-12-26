@@ -65,6 +65,7 @@ class LocalOnlyKimiRuntime:
         self.max_groups_per_read = max_groups_per_read
         self.max_output_elements = max_output_elements
         self._verified: set[str] = set()
+        self._headers: dict[str, dict[str, Any]] = {}
         self._bytes_read = self._range_reads = self._decoded_values = self._header_bytes = 0
 
     @classmethod
@@ -107,6 +108,19 @@ class LocalOnlyKimiRuntime:
                     or int.from_bytes(header[:8], "little") + 8 != header_bytes
                     or hashlib.sha256(header).hexdigest() != expected_hash):
                 raise LocalWeightError(f"{name}: local Safetensors header verification failed")
+            try:
+                parsed = json.loads(header[8:])
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise LocalWeightError(f"{name}: Safetensors header is not valid JSON") from exc
+            if not isinstance(parsed, dict):
+                raise LocalWeightError(f"{name}: Safetensors header root must be an object")
+            for key, item in parsed.items():
+                if key == "__metadata__":
+                    if not isinstance(item, dict):
+                        raise LocalWeightError(f"{name}: Safetensors metadata must be an object")
+                elif not isinstance(key, str) or not isinstance(item, dict):
+                    raise LocalWeightError(f"{name}: malformed Safetensors tensor header")
+            self._headers[name] = parsed
             self._header_bytes += len(header)
             self._verified.add(name)
         return path, shard
@@ -143,6 +157,13 @@ class LocalOnlyKimiRuntime:
         if type(offset) is not int or type(length) is not int or offset < 0 or length <= 0 or offset + length > size:
             raise LocalWeightError(f"{name}: byte range outside tensor payload")
         path, _ = self._local_shard(row["shard"])
+        header_row = self._headers.get(row["shard"], {}).get(name)
+        if not isinstance(header_row, dict):
+            raise LocalWeightError(f"{name}: tensor is absent from verified Safetensors header")
+        if (header_row.get("dtype") != row.get("dtype")
+                or header_row.get("shape") != row.get("shape")
+                or header_row.get("data_offsets") != row.get("data_offsets")):
+            raise LocalWeightError(f"{name}: catalog dtype/shape/offsets do not match Safetensors header")
         with path.open("rb") as stream:
             stream.seek(int(row["payload_start"]) + offset)
             data = stream.read(length)
@@ -256,6 +277,27 @@ class LocalOnlyKimiRuntime:
         if len(raw) % width:
             raise LocalWeightError(f"{dtype} byte span is not element aligned")
         return [float(x) for x in struct.unpack("<" + code * (len(raw) // width), raw)]
+
+    def native_vector(self, tensor_name: str) -> list[float]:
+        """Read one complete local native rank-1 tensor as finite CPU values."""
+        row = self._record(tensor_name)
+        if row.get("storage_kind", "native") != "native":
+            raise LocalWeightError(f"{tensor_name}: expected native tensor storage")
+        shape = _shape(row.get("shape"), tensor_name)
+        if len(shape) != 1:
+            raise LocalWeightError(f"{tensor_name}: native_vector requires a rank-1 tensor")
+        elements = shape[0]
+        if elements > self.max_output_elements:
+            raise LocalWeightError(
+                f"{tensor_name}: {elements} vector elements exceed limit {self.max_output_elements}"
+            )
+        dtype = row["dtype"]
+        width = DTYPE_BYTES[dtype]
+        raw = self._read_range(tensor_name, 0, elements * width)
+        values = self._decode_native_values(raw, dtype)
+        if len(values) != elements or any(not math.isfinite(value) for value in values):
+            raise LocalWeightError(f"{tensor_name}: native vector contains invalid values")
+        return values
 
     def native_matvec(self, tensor_name: str, vector: Sequence[float]) -> list[float]:
         """Execute a bounded-memory CPU matvec for a native BF16/F16/F32 matrix."""
