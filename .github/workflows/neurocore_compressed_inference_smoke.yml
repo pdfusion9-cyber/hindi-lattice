@@ -1,0 +1,71 @@
+name: NeuroCore compressed-weight sampled inference smoke
+
+on:
+  push:
+    branches:
+      - feat/neurocore-canonical-basis-factorization-20261225
+    paths:
+      - "models/neurocore_edge/neurocore_compressed_inference_smoke.py"
+      - "models/neurocore_edge/canonical_sparse_outlier_codec.py"
+      - "models/neurocore_edge/canonical_subatom_factorization.py"
+      - ".github/workflows/neurocore_compressed_inference_smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compressed-sampled-inference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU inference dependency
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
+      - name: Download all 20 decoded real-weight sample shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-real-weight-sample-20-*
+          path: artifacts/samples
+          merge-multiple: true
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download all 20 sparse-outlier compressed worker shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-sparse-outlier-worker-*
+          path: artifacts/sparse
+          merge-multiple: true
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download exact global sparse sweep report
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-global-sparse-outlier-sweep-report
+          path: artifacts/sweep
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Decode compressed streams and run sampled forward projections
+        run: |
+          python models/neurocore_edge/neurocore_compressed_inference_smoke.py \
+            --sample-dir artifacts/samples \
+            --sparse-dir artifacts/sparse \
+            --sweep-report-zip artifacts/sweep/neurocore-kimi-global-sparse-outlier-sweep-report.zip \
+            --output artifacts/neurocore-compressed-sampled-inference-report.json \
+            --configs rb2_g32_p100,rb3_g8_p60
+      - name: Upload compressed inference report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-compressed-sampled-inference-report
+          path: artifacts/neurocore-compressed-sampled-inference-report.json
+          if-no-files-found: error
+          retention-days: 30
