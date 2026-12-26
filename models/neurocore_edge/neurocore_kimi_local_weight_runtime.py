@@ -19,6 +19,12 @@ INDEX_SHA256 = "6500b553254ae3955e19bbf93d8cf3eee17101df4430493b33ce44d8ea1e2925
 CATALOG_SCHEMA = "neurocore.kimi.global_atom_fabric.tensor_map.v1"
 GROUP_VALUES = 32
 PACKED_BYTES_PER_GROUP = 16
+DTYPE_BYTES = {
+    "U8": 1, "I8": 1, "BOOL": 1,
+    "U16": 2, "I16": 2, "F16": 2, "BF16": 2,
+    "U32": 4, "I32": 4, "F32": 4,
+    "U64": 8, "I64": 8, "F64": 8,
+}
 
 
 class LocalWeightError(RuntimeError):
@@ -125,8 +131,10 @@ class LocalOnlyKimiRuntime:
                 or payload_end != data_start + end or payload_end > shard_size):
             raise LocalWeightError(f"{name}: relative/absolute offsets do not reconcile")
         shape = _shape(row.get("shape"), name)
-        if row.get("dtype") != "U8" or math.prod(shape) != payload_bytes:
-            raise LocalWeightError(f"{name}: expected U8 shape matching payload bytes")
+        dtype = row.get("dtype")
+        width = DTYPE_BYTES.get(dtype)
+        if width is None or math.prod(shape) * width != payload_bytes:
+            raise LocalWeightError(f"{name}: dtype/shape byte count does not match payload")
         return row
 
     def _read_range(self, name: str, offset: int, length: int) -> bytes:
@@ -229,6 +237,54 @@ class LocalOnlyKimiRuntime:
         if row.get("storage_kind", "native") != "native":
             raise LocalWeightError(f"{tensor_name}: not a native tensor")
         return self._read_range(tensor_name, byte_offset, byte_length)
+
+    @staticmethod
+    def _decode_native_values(raw: bytes, dtype: str) -> list[float]:
+        import struct
+        formats = {"F16": "e", "F32": "f", "F64": "d",
+                   "I8": "b", "U8": "B", "I16": "h", "U16": "H",
+                   "I32": "i", "U32": "I", "I64": "q", "U64": "Q"}
+        if dtype == "BF16":
+            if len(raw) % 2:
+                raise LocalWeightError("BF16 byte span has an odd length")
+            words = struct.unpack("<" + "H" * (len(raw) // 2), raw)
+            return [struct.unpack("<f", struct.pack("<I", word << 16))[0] for word in words]
+        code = formats.get(dtype)
+        if code is None:
+            raise LocalWeightError(f"native dtype {dtype!r} is not supported by CPU decoder")
+        width = DTYPE_BYTES[dtype]
+        if len(raw) % width:
+            raise LocalWeightError(f"{dtype} byte span is not element aligned")
+        return [float(x) for x in struct.unpack("<" + code * (len(raw) // width), raw)]
+
+    def native_matvec(self, tensor_name: str, vector: Sequence[float]) -> list[float]:
+        """Execute a bounded-memory CPU matvec for a native BF16/F16/F32 matrix."""
+        row = self._record(tensor_name)
+        if row.get("storage_kind", "native") != "native":
+            raise LocalWeightError(f"{tensor_name}: router matrix must use native storage")
+        shape = _shape(row.get("shape"), tensor_name)
+        if len(shape) != 2:
+            raise LocalWeightError(f"{tensor_name}: native matvec requires a rank-2 matrix")
+        rows, columns = shape
+        dtype = row["dtype"]
+        width = DTYPE_BYTES[dtype]
+        if len(vector) != columns:
+            raise ValueError(f"input vector length {len(vector)} != matrix columns {columns}")
+        values = []
+        for item in vector:
+            if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(float(item)):
+                raise ValueError("input vector must contain finite numeric values")
+            values.append(float(item))
+        if rows > self.max_output_elements:
+            raise LocalWeightError(f"output elements {rows} exceed limit {self.max_output_elements}")
+        output = []
+        for row_index in range(rows):
+            raw = self._read_range(tensor_name, row_index * columns * width, columns * width)
+            weights = self._decode_native_values(raw, dtype)
+            output.append(math.fsum(weight * value for weight, value in zip(weights, values)))
+        if any(not math.isfinite(value) for value in output):
+            raise LocalWeightError("native matvec produced non-finite router logits")
+        return output
 
     def stats(self) -> dict[str, int]:
         return {
