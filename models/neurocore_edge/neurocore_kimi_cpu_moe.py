@@ -34,8 +34,8 @@ class ExpertTensorKeys:
 
     def validate(self) -> None:
         for label, value in (("gate", self.gate), ("up", self.up), ("down", self.down)):
-            if not isinstance(value, str) or not value.endswith(".weight_packed"):
-                raise MoERuntimeError(f"{label} key must identify an MXFP4 .weight_packed tensor")
+            if not isinstance(value, str) or not value:
+                raise MoERuntimeError(f"{label} key must be a non-empty tensor key")
 
 
 def topk_softmax(router_logits: Sequence[float], top_k: int) -> tuple[list[int], list[float]]:
@@ -85,6 +85,7 @@ class KimiCpuMoERuntime:
         expert_tensors: Mapping[int, ExpertTensorKeys | Mapping[str, str]],
         *,
         top_k: int = 16,
+        projection_layout: str = "gate_up_down",
     ) -> None:
         if not isinstance(expert_tensors, Mapping) or not expert_tensors:
             raise MoERuntimeError("expert_tensors must be a non-empty expert-id mapping")
@@ -107,9 +108,55 @@ class KimiCpuMoERuntime:
             normalized[expert_id] = keys
         if type(top_k) is not int or not 1 <= top_k <= len(normalized):
             raise MoERuntimeError("top_k must be in 1..number of configured experts")
+        if projection_layout not in {"gate_up_down", "w1_w3_w2"}:
+            raise MoERuntimeError("projection_layout must be gate_up_down or w1_w3_w2")
         self.tensor_runtime = tensor_runtime
         self.expert_tensors = normalized
         self.top_k = top_k
+        self.projection_layout = projection_layout
+
+    @classmethod
+    def from_tensor_catalog(
+        cls,
+        tensor_runtime: TensorRuntime,
+        catalog: Mapping[str, Any],
+        *,
+        layer_index: int,
+        expert_ids: Sequence[int],
+        top_k: int = 16,
+    ) -> "KimiCpuMoERuntime":
+        """Build real map key bindings for Kimi W1/W3/W2 MXFP4 expert tensors."""
+        if not isinstance(catalog, Mapping) or not isinstance(catalog.get("tensors"), Mapping):
+            raise MoERuntimeError("catalog must contain a tensor record mapping")
+        if type(layer_index) is not int or layer_index < 0:
+            raise MoERuntimeError("layer_index must be a nonnegative integer")
+        if not expert_ids or any(type(e) is not int or e < 0 for e in expert_ids):
+            raise MoERuntimeError("expert_ids must contain nonnegative integers")
+        all_records = catalog["tensors"]
+        bindings = {}
+        for expert_id in sorted(set(expert_ids)):
+            found = {}
+            for key, record in all_records.items():
+                if not isinstance(record, Mapping):
+                    continue
+                if record.get("layer") != layer_index or record.get("expert") != expert_id:
+                    continue
+                if record.get("role") != "routed_expert":
+                    continue
+                if record.get("storage_kind") != "mxfp4_packed":
+                    continue
+                if key.endswith(".w1.weight_packed"):
+                    found["gate"] = key
+                elif key.endswith(".w3.weight_packed"):
+                    found["up"] = key
+                elif key.endswith(".w2.weight_packed"):
+                    found["down"] = key
+            if set(found) != {"gate", "up", "down"}:
+                raise MoERuntimeError(
+                    f"layer {layer_index} expert {expert_id}: expected W1/W3/W2 packed trio; found {sorted(found)}"
+                )
+            bindings[expert_id] = ExpertTensorKeys(**found)
+        return cls(tensor_runtime, bindings, top_k=top_k, projection_layout="w1_w3_w2")
 
     def _shape(self, key: str, label: str) -> tuple[int, int]:
         shape = self.tensor_runtime.tensor_shape(key)
