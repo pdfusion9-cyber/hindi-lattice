@@ -16,6 +16,7 @@ from canonical_subatom_factorization import (
     save_model,
 )
 from canonical_sparse_outlier_codec import (
+    SparseOutlierCodecError,
     SCALE_PERCENTILES,
     SCALE_GROUP_SIZES,
     RESIDUAL_WIDTHS,
