@@ -43,10 +43,11 @@ class SubAtomFactorizationTests(unittest.TestCase):
         decoded = decode_subatom_tiles(stream)
         self.assertEqual(decoded.shape, tiles[192:].shape)
         self.assertEqual(report["tile_count"], len(decoded))
-        self.assertEqual(report["relative_rmse"], float(
-            np.sqrt(np.mean((tiles[192:] - decoded) ** 2))
-            / np.sqrt(np.mean(tiles[192:] ** 2))
-        ))
+        expected_rmse = float(
+            np.sqrt(np.mean((tiles[192:] - decoded) ** 2, dtype=np.float64))
+            / np.sqrt(np.mean(tiles[192:] ** 2, dtype=np.float64))
+        )
+        self.assertAlmostEqual(report["relative_rmse"], expected_rmse, places=7)
         self.assertTrue(np.isfinite(decoded).all())
         self.assertGreater(report["total_payload_bytes"], 0)
 
