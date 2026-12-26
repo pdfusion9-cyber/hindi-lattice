@@ -1,0 +1,64 @@
+import unittest
+from neurocore_kimi_cpu_moe import (
+    ExpertTensorKeys, KimiCpuMoERuntime, MoERuntimeError, topk_softmax
+)
+
+class FakeRuntime:
+    def __init__(self, matrices):
+        self.matrices = matrices
+    def tensor_shape(self, key):
+        rows, cols, _ = self.matrices[key]
+        return [rows, cols]
+    def matvec(self, key, vector):
+        rows, cols, data = self.matrices[key]
+        if len(vector) != cols:
+            raise ValueError("vector mismatch")
+        return [sum(data[r][c] * vector[c] for c in range(cols)) for r in range(rows)]
+
+def keys(prefix):
+    return ExpertTensorKeys(prefix+".gate.weight_packed",prefix+".up.weight_packed",prefix+".down.weight_packed")
+
+class MoETests(unittest.TestCase):
+    def test_topk_stable_ties_and_normalized_weights(self):
+        ids, weights = topk_softmax([2.0,2.0,1.0],2)
+        self.assertEqual(ids,[0,1])
+        self.assertAlmostEqual(sum(weights),1.0)
+        self.assertAlmostEqual(weights[0],0.5)
+        self.assertAlmostEqual(weights[1],0.5)
+
+    def test_topk_rejects_invalid_logits_and_k(self):
+        for logits,k in [([],1),([1.0],0),([float("nan")],1),([True],1)]:
+            with self.assertRaises(MoERuntimeError):
+                topk_softmax(logits,k)
+
+    def test_one_expert_gated_mlp_and_route(self):
+        # x=[1,2], gate/up each produce two hidden features; down returns one.
+        m={
+          "e0.gate.weight_packed":(2,2,[[1,0],[0,1]]),
+          "e0.up.weight_packed":(2,2,[[1,0],[0,1]]),
+          "e0.down.weight_packed":(1,2,[[1,1]]),
+          "e1.gate.weight_packed":(2,2,[[2,0],[0,2]]),
+          "e1.up.weight_packed":(2,2,[[1,0],[0,1]]),
+          "e1.down.weight_packed":(1,2,[[1,1]]),
+        }
+        runtime=KimiCpuMoERuntime(FakeRuntime(m),{0:keys("e0"),1:keys("e1")},top_k=1)
+        result=runtime.forward([1.0,2.0],[5.0,1.0])
+        self.assertEqual(result["status"],"PASS_CPU_ROUTED_EXPERT_MLP")
+        self.assertEqual(result["routing"]["expert_ids"],[0])
+        self.assertAlmostEqual(result["routing"]["weights"][0],1.0)
+        self.assertEqual(len(result["output"]),1)
+        self.assertTrue(result["safety"]["router_logits_supplied_by_caller"])
+        self.assertFalse(result["safety"]["full_transformer_generation"])
+
+    def test_shape_mismatch_rejected(self):
+        m={
+          "e0.gate.weight_packed":(2,2,[[1,0],[0,1]]),
+          "e0.up.weight_packed":(3,2,[[1,0],[0,1],[1,1]]),
+          "e0.down.weight_packed":(1,2,[[1,1]]),
+        }
+        runtime=KimiCpuMoERuntime(FakeRuntime(m),{0:keys("e0")},top_k=1)
+        with self.assertRaisesRegex(MoERuntimeError,"gate/up intermediate"):
+            runtime.expert_forward(0,[1.0,2.0])
+
+if __name__=="__main__":
+    unittest.main()
