@@ -1,0 +1,111 @@
+name: NeuroCore Kimi Full Weight Payload Ingest
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/kimi_full_weight_payload_ingest.py
+      - models/neurocore_edge/test_kimi_full_weight_payload_ingest.py
+      - models/neurocore_edge/neurocore_kimi_ondemand_loader.py
+      - models/neurocore_edge/kimi_inventory_to_ncmap.py
+      - .github/workflows/neurocore_kimi_full_weight_payload_ingest.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  payload-ingest-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install exact range-loader dependencies
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Compile payload ingest and tests
+        run: python -m py_compile models/neurocore_edge/kimi_full_weight_payload_ingest.py models/neurocore_edge/test_kimi_full_weight_payload_ingest.py
+      - name: Run offline payload archive tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_kimi_full_weight_payload_ingest.py
+      - name: Run pinned source loader regression
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_ondemand_loader.py
+  ingest-20-workers:
+    needs: payload-ingest-tests
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker_index: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned payload ingest dependencies
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download full 497340 tensor map from this workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-2p8t-source-locator-inventory
+          path: artifacts/kimi-map
+      - name: Ingest this worker's tensor payload partition, bounded chunks
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+        run: |
+          python models/neurocore_edge/kimi_full_weight_payload_ingest.py worker \
+            --catalog artifacts/kimi-map/kimi-full-global-atom-map.json \
+            --output-dir artifacts/kimi-payload \
+            --worker-count 20 --worker-index ${{ matrix.worker_index }} \
+            --chunk-bytes 8388608 --compression-level 6 --resume
+      - name: Upload self-contained payload worker part and manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-weight-payload-worker-${{ matrix.worker_index }}
+          path: artifacts/kimi-payload/
+          if-no-files-found: error
+          retention-days: 90
+  merge-full-internal-payload:
+    needs: ingest-20-workers
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download all 20 self-contained payload partitions
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-weight-payload-worker-*
+          path: artifacts/worker-payload
+          merge-multiple: true
+      - name: Merge full payload archive and verify tensor coverage
+        run: |
+          python models/neurocore_edge/kimi_full_weight_payload_ingest.py merge \
+            --worker-dir artifacts/worker-payload \
+            --output artifacts/neurocore-kimi-full-weight-payload.ncpay
+      - name: Upload self-contained full weight payload archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-self-contained-full-weight-payload
+          path: |
+            artifacts/neurocore-kimi-full-weight-payload.ncpay
+            artifacts/neurocore-kimi-full-weight-payload.ncpay.report.json
+          if-no-files-found: error
+          retention-days: 90
