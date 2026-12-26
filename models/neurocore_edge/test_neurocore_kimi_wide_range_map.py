@@ -26,11 +26,11 @@ INDEX = "6500b553254ae3955e19bbf93d8cf3eee17101df4430493b33ce44d8ea1e2925"
 def make_catalog():
     shard = "model-00001-of-000096.safetensors"
     tensors = {}
-    def rec(name, start, size, shape, storage, role="routed_expert", layer=0, expert=7):
+    def rec(name, start, size, shape, storage, role="routed_expert", layer=0, expert=7, dtype="U8"):
         tensors[name] = {
             "name": name, "shard": shard, "data_offsets": [start, start+size],
             "payload_start": 100+start, "payload_end": 100+start+size,
-            "payload_bytes": size, "dtype": "U8", "shape": shape,
+            "payload_bytes": size, "dtype": dtype, "shape": shape,
             "role": role, "storage_kind": storage, "layer": layer,
             "expert": expert, "shared_expert": None,
         }
@@ -39,7 +39,7 @@ def make_catalog():
     rec(packed, 0, 16, [1, 16], "mxfp4_packed")
     rec(scale, 16, 1, [1, 1], "mxfp4_e8m0_scale")
     native = "model.layers.0.input_layernorm.weight"
-    rec(native, 17, 8, [4], "native", role="normalization", expert=None)
+    rec(native, 17, 8, [4], "native", role="normalization", expert=None, dtype="BF16")
     return {
         "schema": "neurocore.kimi.global_atom_fabric.tensor_map.v1",
         "model_id": MODEL, "revision": REV, "index_sha256": INDEX,
