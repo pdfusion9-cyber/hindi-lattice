@@ -59,6 +59,8 @@ def make_catalog():
         "revision": "c51ef0766d2cef8b78c972f97710245f9866c939",
         "index_sha256": "6500b553254ae3955e19bbf93d8cf3eee17101df4430493b33ce44d8ea1e2925",
         "tensor_count": 1, "shard_count": 1,
+        "indexed_payload_bytes": len(payload),
+        "role_counts": {"attention": 1},
         "shards": {"model-00001-of-000096.safetensors": {
             "data_start": data_start, "shard_size": len(shard_bytes), "tensor_count": 1,
             "payload_bytes": len(payload),
