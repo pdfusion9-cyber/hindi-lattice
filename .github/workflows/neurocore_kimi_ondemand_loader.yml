@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -46,10 +46,10 @@ jobs:
         run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
       - name: Fetch and verify one real tensor range only
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_HUB_DISABLE_XET: "1"
           HF_HUB_ETAG_TIMEOUT: "60"
-          HF_HOME: \${{ runner.temp }}/hf-cache
+          HF_HOME: ${{ runner.temp }}/hf-cache
         run: |
           python models/neurocore_edge/neurocore_kimi_ondemand_loader.py \
             --live-smoke \
