@@ -448,7 +448,16 @@ def _encode_worker(input_zip: Path, model_path: Path, worker_id: int, output_zip
                     and np.isclose(metrics["relative_rmse"], expected_rmse, rtol=1e-10, atol=1e-12)
                 ):
                     raise SharedReferenceCodecError(f"{key} decoded metrics do not match source")
+                projection_error, projection_energy, projection_ops = _projection_metrics(
+                    tiles.astype("<f4", copy=False).tobytes(order="C"),
+                    restored,
+                    manifest["records"],
+                    worker_id,
+                )
                 metrics.update({
+                    "squared_projection_error_sum": projection_error,
+                    "projection_energy_sum": projection_energy,
+                    "projection_operations_estimate": projection_ops,
                     "residual_bits": bits,
                     "residual_scale_group_size": group,
                     "residual_scale_percentile": percentile,
@@ -663,6 +672,8 @@ def _verify_bundle(bundle_path: Path, sample_dir: Path, model_path: Path) -> dic
         "relative_projection_rmse": projection_rmse,
         "projection_operations_estimate": projection_ops,
         "quality_threshold_5pct_weight_rmse_pass": weight_rmse <= 0.05,
+        "quality_threshold_5pct_projection_rmse_pass": projection_rmse <= 0.05,
+        "quality_threshold_5pct_both_pass": weight_rmse <= 0.05 and projection_rmse <= 0.05,
         "all_workers_verified": True,
         "worker_reports": sorted(worker_results, key=lambda x: x["worker_id"]),
         "full_model_weights_loaded": False,
@@ -741,13 +752,34 @@ def _merge(shards_dir: Path, model_path: Path, samples_dir: Path, output_dir: Pa
             "source_mxfp4_bytes": source_bytes,
             "compression_ratio_vs_source_mxfp4": source_bytes / max(1, len(bundle)),
             "relative_weight_rmse": rmse,
-            "quality_threshold_5pct_pass": rmse <= 0.05,
+            "relative_projection_rmse": math.sqrt(
+                sum(float(x["squared_projection_error_sum"]) for x in rows)
+                / max(sum(float(x["projection_energy_sum"]) for x in rows), 1e-30)
+            ),
+            "weight_quality_threshold_5pct_pass": rmse <= 0.05,
+            "projection_quality_threshold_5pct_pass": math.sqrt(
+                sum(float(x["squared_projection_error_sum"]) for x in rows)
+                / max(sum(float(x["projection_energy_sum"]) for x in rows), 1e-30)
+            ) <= 0.05,
+            "quality_threshold_5pct_pass": (
+                rmse <= 0.05
+                and math.sqrt(
+                    sum(float(x["squared_projection_error_sum"]) for x in rows)
+                    / max(sum(float(x["projection_energy_sum"]) for x in rows), 1e-30)
+                ) <= 0.05
+            ),
             "worker_count": 20,
             "all_worker_stream_hashes_verified": True,
         }
     under5 = [k for k, v in results.items() if v["quality_threshold_5pct_pass"]]
     smallest = min(keys, key=lambda k: (results[k]["exact_bundle_bytes_including_zip_and_tensor_index"], results[k]["relative_weight_rmse"]))
-    best_quality = min(keys, key=lambda k: (results[k]["relative_weight_rmse"], results[k]["exact_bundle_bytes_including_zip_and_tensor_index"]))
+    best_quality = min(
+        keys,
+        key=lambda k: (
+            max(results[k]["relative_weight_rmse"], results[k]["relative_projection_rmse"]),
+            results[k]["exact_bundle_bytes_including_zip_and_tensor_index"],
+        ),
+    )
     selected = min(
         under5,
         key=lambda k: (results[k]["exact_bundle_bytes_including_zip_and_tensor_index"], results[k]["relative_weight_rmse"]),

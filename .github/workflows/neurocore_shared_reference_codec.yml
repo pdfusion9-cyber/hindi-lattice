@@ -118,15 +118,22 @@ jobs:
         with:
           name: neurocore-shared-reference-models
           path: artifacts/models
-      - name: Download all 20 worker archives
+      - name: Download and normalize 20 worker archives plus source samples
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p artifacts/workers
+          mkdir -p artifacts/workers artifacts/samples
           for worker in {0..19}; do
+            mkdir -p "artifacts/workers/worker-$worker" "artifacts/samples/worker-$worker"
             gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" \
-              --name neurocore-shared-reference-worker-$worker \
-              --dir artifacts/workers/worker-$worker
+              --name "neurocore-shared-reference-worker-$worker" \
+              --dir "artifacts/workers/worker-$worker"
+            source_zip="artifacts/workers/worker-$worker/worker-d${{ matrix.subatom_dim }}-$worker.zip"
+            test -f "$source_zip"
+            cp "$source_zip" "artifacts/workers/shared-reference-worker-$worker.zip"
+            gh run download 51931007194 --repo pdfusion9-cyber/hindi-lattice \
+              --name "neurocore-kimi-real-weight-sample-20-$worker" \
+              --dir "artifacts/samples/worker-$worker"
           done
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,7 +142,7 @@ jobs:
           python models/neurocore_edge/canonical_shared_reference_codec.py merge \
             --shards-dir artifacts/workers \
             --model artifacts/models/model-d${{ matrix.subatom_dim }}.npz \
-            --samples-dir artifacts/workers \
+            --samples-dir artifacts/samples \
             --output-dir artifacts/final-d${{ matrix.subatom_dim }}
       - uses: actions/upload-artifact@v4
         with:
