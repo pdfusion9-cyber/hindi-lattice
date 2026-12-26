@@ -25,7 +25,7 @@ SCHEMA = "neurocore.kimi.wide_range_tensor_genome.v1"
 GROUP_SIZE = 32
 PACKED_SUFFIX = ".weight_packed"
 SCALE_SUFFIX = ".weight_scale"
-DTYPE_BYTES = {"U8": 1, "BF16": 2, "F32": 4}
+DTYPE_BYTES = {\n    "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1, "F8_E8M0": 1,\n    "U16": 2, "I16": 2, "F16": 2, "BF16": 2,\n    "U32": 4, "I32": 4, "F32": 4,\n    "U64": 8, "I64": 8, "F64": 8,\n}
 E2M1_MAGNITUDES = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0]
 
 
