@@ -475,8 +475,8 @@ def aggregate_samples(
                             )
                             tuning_codec_results.append({
                                 "atom_count": atom_count,
-                    "base_dictionary_atom_count": base_bank_count,
-                    "residual_dictionary_atom_count": residual_bank_count,
+                                "base_dictionary_atom_count": base_bank_count,
+                                "residual_dictionary_atom_count": residual_bank_count,
                                 "dictionary_precision": precision,
                                 "dictionary_strategy": strategy,
                                 "terms_per_tile": terms,
@@ -502,8 +502,8 @@ def aggregate_samples(
                             )
                             tuning_codec_results.append({
                                 "atom_count": atom_count,
-                    "base_dictionary_atom_count": base_bank_count,
-                    "residual_dictionary_atom_count": residual_bank_count,
+                                "base_dictionary_atom_count": base_bank_count,
+                                "residual_dictionary_atom_count": residual_bank_count,
                                 "dictionary_precision": precision,
                                 "dictionary_strategy": strategy,
                                 "terms_per_tile": terms,
@@ -532,10 +532,11 @@ def aggregate_samples(
             residual_encoding=residual_encoding,
             residual_bits=residual_bits,
         )
+        base_bank_count, residual_bank_count = dictionary_bank_counts(atom_count, strategy)
         full_validation_results.append({
             "atom_count": atom_count,
-                    "base_dictionary_atom_count": base_bank_count,
-                    "residual_dictionary_atom_count": residual_bank_count,
+            "base_dictionary_atom_count": base_bank_count,
+            "residual_dictionary_atom_count": residual_bank_count,
             "dictionary_precision": precision,
             "dictionary_strategy": strategy,
             "terms_per_tile": terms,

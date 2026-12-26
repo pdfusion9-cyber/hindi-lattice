@@ -13,7 +13,8 @@ import numpy as np
 
 from aggregate_kimi_weight_samples import (
     SampleAggregateError, _read_worker_archive,
-    dictionary_bank_counts, fit_residual_augmented_dictionary,
+    build_paired_strategy_comparisons, dictionary_bank_counts,
+    fit_residual_augmented_dictionary,
 )
 
 
@@ -68,6 +69,28 @@ class ResidualAugmentedDictionaryTests(unittest.TestCase):
         self.assertEqual(dictionary_bank_counts(128, "single_stage"), (128, 0))
         self.assertEqual(dictionary_bank_counts(128, "residual_augmented"), (64, 64))
         self.assertEqual(dictionary_bank_counts(127, "residual_augmented"), (63, 64))
+
+    def test_paired_strategy_report_calculates_size_and_error_deltas(self):
+        base = {
+            "atom_count": 128,
+            "dictionary_precision": "int4",
+            "terms_per_tile": 4,
+            "coefficient_precision": "int8",
+            "residual_keep": 0,
+            "residual_encoding": "dense_block_quantized",
+            "residual_bits": 4,
+        }
+        paired = build_paired_strategy_comparisons([
+            {**base, "dictionary_strategy": "single_stage",
+             "zlib_archive_bytes": 1000, "relative_rmse": 0.05},
+            {**base, "dictionary_strategy": "residual_augmented",
+             "zlib_archive_bytes": 1032, "relative_rmse": 0.04},
+        ])
+        self.assertEqual(len(paired), 1)
+        self.assertEqual(paired[0]["residual_augmented_minus_single_stage_archive_bytes"], 32)
+        self.assertAlmostEqual(
+            paired[0]["residual_augmented_minus_single_stage_relative_rmse"], -0.01
+        )
 
     def test_dictionary_is_reproducible_and_has_requested_global_size(self):
         rng = np.random.default_rng(20261226)
