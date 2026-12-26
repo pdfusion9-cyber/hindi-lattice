@@ -11,6 +11,8 @@ on:
       - models/neurocore_edge/open_model_weight_reader.py
       - models/neurocore_edge/hierarchical_block_patterns.py
       - models/neurocore_edge/kimi_inventory_to_ncmap.py
+      - models/neurocore_edge/neurocore_kimi_wide_range_map.py
+      - models/neurocore_edge/neurocore_kimi_ondemand_loader.py
       - .github/workflows/neurocore_kimi_28t_full_tensor_map.yml
   workflow_dispatch:
 
@@ -93,6 +95,11 @@ jobs:
           python models/neurocore_edge/kimi_inventory_to_ncmap.py \
             --input-dir artifacts/kimi-inventory-merged \
             --output-dir artifacts/kimi-ncmap
+      - name: Build formula-addressable wide-range genome from this run's full JSON map
+        run: |
+          python models/neurocore_edge/neurocore_kimi_wide_range_map.py \\
+            --catalog artifacts/kimi-ncmap/kimi-full-global-atom-map.json \\
+            --output artifacts/kimi-ncmap/kimi-full-wide-range-genome.ncwide
       - name: Upload complete encoded 2.8T tensor map
         uses: actions/upload-artifact@v4
         with:
@@ -100,6 +107,8 @@ jobs:
           path: |
             artifacts/kimi-ncmap/kimi-full-global-atom-map.ncmap
             artifacts/kimi-ncmap/kimi-full-global-atom-map-codec-report.json
+            artifacts/kimi-ncmap/kimi-full-wide-range-genome.ncwide
+            artifacts/kimi-ncmap/kimi-full-wide-range-genome.ncwide.report.json
           if-no-files-found: error
           retention-days: 90
       - name: Upload complete source tensor locator inventory
