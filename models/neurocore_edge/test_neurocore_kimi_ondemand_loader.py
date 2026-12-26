@@ -57,6 +57,7 @@ def make_catalog():
         "schema": "neurocore.kimi.global_atom_fabric.tensor_map.v1",
         "model_id": "moonshotai/Kimi-K3.1-Pro",
         "revision": "c51ef0766d2cef8b78c972f97710245f9866c939",
+        "index_sha256": "6500b553254ae3955e19bbf93d8cf3eee17101df4430493b33ce44d8ea1e2925",
         "tensor_count": 1, "shard_count": 1,
         "shards": {"model-00001-of-000096.safetensors": {
             "data_start": data_start, "shard_size": len(shard_bytes), "tensor_count": 1,
@@ -84,6 +85,12 @@ class OnDemandTensorLoaderTests(unittest.TestCase):
             cache_bytes=cache_bytes, chunk_bytes=3,
         )
         return loader, session, payload
+
+    def test_rejects_catalog_with_wrong_index_hash(self):
+        catalog, _, _ = make_catalog()
+        catalog["index_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "index SHA-256"):
+            KimiOnDemandTensorLoader(catalog)
 
     def test_exact_tensor_range_and_header_hash_validation(self):
         loader, session, payload = self.make_loader()
