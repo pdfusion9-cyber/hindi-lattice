@@ -337,6 +337,77 @@ def _read_worker_archive(path: Path, expected_plan_sha: str) -> tuple[dict, byte
     return manifest, data
 
 
+def summarize_codec_economics(
+    codec_results: list[dict[str, Any]],
+    *,
+    holdout_source_mxfp4_bytes: int,
+    relative_rmse_threshold: float = 0.002,
+) -> dict[str, Any]:
+    """Compare sampled codec candidates with the original MXFP4 bytes for the same holdout.
+
+    Ratios below 1.0 mean the generated representation is larger than the source
+    MXFP4 packed+scale bytes. This is a sample-only comparison, never a full-model
+    compression claim.
+    """
+    if type(holdout_source_mxfp4_bytes) is not int or holdout_source_mxfp4_bytes <= 0:
+        raise SampleAggregateError("holdout source MXFP4 byte count must be positive")
+    if (not isinstance(relative_rmse_threshold, (int, float))
+            or not math.isfinite(float(relative_rmse_threshold))
+            or relative_rmse_threshold < 0):
+        raise SampleAggregateError("relative RMSE threshold must be finite and nonnegative")
+    if not codec_results:
+        raise SampleAggregateError("codec economics requires at least one validated candidate")
+
+    def summarize(candidate: dict[str, Any]) -> dict[str, Any]:
+        encoded = int(candidate["zlib_archive_bytes"])
+        if encoded <= 0:
+            raise SampleAggregateError("candidate archive byte count must be positive")
+        return {
+            "atom_count": int(candidate["atom_count"]),
+            "dictionary_strategy": str(candidate["dictionary_strategy"]),
+            "terms_per_tile": int(candidate["terms_per_tile"]),
+            "coefficient_precision": str(candidate["coefficient_precision"]),
+            "residual_encoding": str(candidate["residual_encoding"]),
+            "residual_bits": int(candidate["residual_bits"]),
+            "residual_keep": int(candidate["residual_keep"]),
+            "relative_rmse": float(candidate["relative_rmse"]),
+            "encoded_bytes": encoded,
+            "source_mxfp4_bytes": holdout_source_mxfp4_bytes,
+            "source_to_encoded_ratio": holdout_source_mxfp4_bytes / encoded,
+            "encoded_bytes_vs_source": encoded - holdout_source_mxfp4_bytes,
+            "smaller_than_original_mxfp4": encoded < holdout_source_mxfp4_bytes,
+        }
+
+    smallest = min(codec_results, key=lambda item: (int(item["zlib_archive_bytes"]), float(item["relative_rmse"])))
+    best_quality = min(codec_results, key=lambda item: (float(item["relative_rmse"]), int(item["zlib_archive_bytes"])))
+    quality_eligible = [
+        item for item in codec_results
+        if float(item["relative_rmse"]) <= float(relative_rmse_threshold)
+    ]
+    best_quality_and_size = (
+        min(quality_eligible, key=lambda item: (int(item["zlib_archive_bytes"]), float(item["relative_rmse"])))
+        if quality_eligible else None
+    )
+    return {
+        "comparison_scope": "same full sampled holdout rows; original MXFP4 packed bytes plus E8M0 scale bytes",
+        "candidate_count": len(codec_results),
+        "relative_rmse_threshold": float(relative_rmse_threshold),
+        "holdout_source_mxfp4_bytes": holdout_source_mxfp4_bytes,
+        "smallest_candidate": summarize(smallest),
+        "best_quality_candidate": summarize(best_quality),
+        "best_candidate_at_quality_threshold": (
+            summarize(best_quality_and_size) if best_quality_and_size is not None else None
+        ),
+        "any_candidate_beats_original_mxfp4_at_quality_threshold": any(
+            int(item["zlib_archive_bytes"]) < holdout_source_mxfp4_bytes
+            and float(item["relative_rmse"]) <= float(relative_rmse_threshold)
+            for item in codec_results
+        ),
+        "full_model_compression_proven": False,
+        "note": "A candidate is only a sampled approximate representation; it is not the full checkpoint archive.",
+    }
+
+
 def aggregate_samples(
     plan_path: Path,
     shard_paths: list[Path],
@@ -400,6 +471,13 @@ def aggregate_samples(
     if not shard_paths:
         raise SampleAggregateError("no worker sample archives were supplied")
 
+    task_map = {
+        str(task["task_id"]): task for task in plan["sampling"]["tasks"]
+        if isinstance(task, dict) and isinstance(task.get("task_id"), str)
+    }
+    if len(task_map) != len(plan["sampling"]["tasks"]):
+        raise SampleAggregateError("sampling plan contains invalid or duplicate task records")
+
     manifests = []
     seen_workers = set()
     seen_tasks = set()
@@ -408,6 +486,7 @@ def aggregate_samples(
     total_source_bytes = 0
     total_decoded_bytes = 0
     holdout_source_values = 0
+    holdout_source_mxfp4_bytes = 0
     for shard_path in sorted(Path(path) for path in shard_paths):
         manifest, blob = _read_worker_archive(shard_path, plan_digest)
         worker_id = int(manifest["worker_id"])
@@ -436,6 +515,16 @@ def aggregate_samples(
             byte_count = int(record["decoded_bytes"])
             rows = int(record["rows"])
             values = int(record["values"])
+            planned_task = task_map[task_id]
+            if rows != int(planned_task["sample_rows"]):
+                raise SampleAggregateError(f"{task_id}: decoded row count differs from sampling plan")
+            packed_row_bytes = int(planned_task["packed_row_bytes"])
+            scale_row_bytes = int(planned_task["scale_row_bytes"])
+            if (int(record["packed_source_bytes"]) != rows * packed_row_bytes
+                    or int(record["scale_source_bytes"]) != rows * scale_row_bytes):
+                raise SampleAggregateError(f"{task_id}: original MXFP4 source-byte accounting differs from plan")
+            # The last complete row of each sampled tensor is reserved as holdout.
+            holdout_source_mxfp4_bytes += packed_row_bytes + scale_row_bytes
             if offset != cursor or byte_count != values * 4 or rows < 2 or values % rows:
                 raise SampleAggregateError(f"{task_id}: decoded sample offsets/shape do not reconcile")
             end = offset + byte_count
@@ -722,6 +811,11 @@ def aggregate_samples(
 
     codec_results = full_validation_results
     codec_results.sort(key=lambda item: (item["zlib_archive_bytes"], item["relative_rmse"]))
+    codec_economics = summarize_codec_economics(
+        codec_results,
+        holdout_source_mxfp4_bytes=holdout_source_mxfp4_bytes,
+        relative_rmse_threshold=0.002,
+    )
     dictionary_results.sort(key=lambda item: (item["atom_count"], item["precision"], item["dictionary_strategy"]))
     report = {
         "schema": "neurocore.kimi.global_canonical_atom_sample_report.v3",
@@ -746,7 +840,9 @@ def aggregate_samples(
             "full_holdout_tiles": holdout_tiles,
             "holdout_tiles": holdout_tiles,
             "holdout_values": holdout_source_values,
+                        "holdout_source_mxfp4_bytes": holdout_source_mxfp4_bytes,
             "tile_dimension": ATOM_DIM,
+"tile_dimension": ATOM_DIM,
             "training_sample_cap_applied": training_tiles < sum(len(part) for part in train_parts),
             "holdout_split": "last complete sampled row per tensor; all prior sampled rows train",
         },
@@ -769,6 +865,7 @@ def aggregate_samples(
         "finalist_selection": "min-size, min-RMSE, threshold fronts, diversity across codec settings, and paired single-stage/one-pass/multi-step residual dictionaries",
         "paired_strategy_comparisons": build_paired_strategy_comparisons(codec_results),
         "holdout_codec_results": codec_results,
+        "codec_economics": codec_economics,
         "targets": {
             "compression_ratio_target": 10000,
             "hard_cap_bytes": 1_000_000_000,
