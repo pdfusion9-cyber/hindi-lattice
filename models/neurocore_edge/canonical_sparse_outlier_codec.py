@@ -263,10 +263,16 @@ def encode_sparse_outlier_worker(
                 restored = decode_sparse_outlier_stream(stream)
                 if restored.shape != tiles.shape or not np.isfinite(restored).all():
                     raise SparseOutlierCodecError(f"{key} round-trip shape / finite check failed")
-                if not np.isclose(metrics["relative_rmse"], base_meta["relative_rmse"], atol=1e-12):
-                    # A zero-outlier stream is allowed to retain the base error.
-                    if outlier_fraction == 0.0:
-                        raise SparseOutlierCodecError(f"{key} zero-outlier metrics mismatch")
+                expected_error = tiles.astype(np.float64) - restored.astype(np.float64)
+                expected_energy = float(np.sum(expected_error * expected_error))
+                expected_signal = float(np.sum(tiles.astype(np.float64) ** 2))
+                expected_rmse = math.sqrt(expected_energy / max(expected_signal, 1e-30))
+                if (
+                    not np.isclose(metrics["squared_error_sum"], expected_energy, rtol=1e-10, atol=1e-12)
+                    or not np.isclose(metrics["signal_energy_sum"], expected_signal, rtol=1e-10, atol=1e-12)
+                    or not np.isclose(metrics["relative_rmse"], expected_rmse, rtol=1e-10, atol=1e-12)
+                ):
+                    raise SparseOutlierCodecError(f"{key} reconstruction metrics do not match decoded values")
                 metrics.update({
                     "residual_bits": bits,
                     "residual_scale_group_size": group_size,
