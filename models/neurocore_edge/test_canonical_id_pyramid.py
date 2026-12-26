@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import unittest
 
 from canonical_id_pyramid import CanonicalIdPyramid, CanonicalPyramidError
@@ -105,6 +106,17 @@ class CanonicalIdPyramidTests(unittest.TestCase):
         self.assertAlmostEqual(restored[0], 0.5)
         self.assertAlmostEqual(restored[1], 0.25)
         self.assertAlmostEqual(restored[2], 0.01)
+
+    def test_identity_tile_preserves_negative_zero_bit_pattern(self):
+        graph = CanonicalIdPyramid()
+        atom = graph.add_node("atom", {"values": [-0.0, 1.25]})
+        coeff = graph.add_node("coefficient_vector", {"values": [1.0]})
+        tile = graph.add_node(
+            "tile", {}, [("atom", 0, atom), ("coefficient_vector", 0, coeff)]
+        )
+        restored = graph.reconstruct_tile(tile)
+        self.assertEqual(math.copysign(1.0, restored[0]), -1.0)
+        self.assertEqual(restored[1], 1.25)
 
     def test_custom_decoder_supports_packed_atom_payloads(self):
         graph = CanonicalIdPyramid()
