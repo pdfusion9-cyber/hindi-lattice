@@ -122,13 +122,28 @@ class SparseOutlierCodecTests(unittest.TestCase):
                 )
                 self.assertEqual(result["configuration_count"], len(SCALE_GROUP_SIZES) * len(RESIDUAL_WIDTHS) * len(SCALE_PERCENTILES))
             report_path = root / "global.json"
-            merged = merge_sparse_outlier_artifacts(root, report_path, expected_workers=2)
+            archive_path = root / "smallest-sample-bundle.zip"
+            merged = merge_sparse_outlier_artifacts(
+                root, report_path, model_path, archive_path, expected_workers=2
+            )
             self.assertEqual(merged["status"], "VALID_GLOBAL_SPARSE_OUTLIER_SWEEP")
             self.assertEqual(merged["worker_ids"], [0, 1])
             self.assertEqual(merged["configuration_count"], 42)
             self.assertGreaterEqual(len(merged["pareto_frontier"]), 1)
             self.assertLessEqual(len(merged["pareto_frontier"]), 42)
             self.assertFalse(merged["ten_thousand_x_goal_proven"])
+            self.assertTrue(merged["sample_bundle_built"])
+            smallest = merged["smallest_archive_configuration"]
+            self.assertTrue(merged["results"][smallest]["archive_size_is_exact_serialized_zip"])
+            self.assertEqual(
+                archive_path.stat().st_size,
+                merged["results"][smallest]["encoded_plus_shared_model_bytes"],
+            )
+            with zipfile.ZipFile(archive_path) as bundle:
+                names = bundle.namelist()
+                self.assertIn("shared/neurocore-global-subatom-model.npz", names)
+                self.assertIn("manifest.json", names)
+                self.assertEqual(len([name for name in names if name.endswith(".ncso")]), 2)
 
     def test_global_aggregate_rejects_missing_workers(self):
         with self.assertRaises(SparseOutlierCodecError):
