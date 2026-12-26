@@ -85,6 +85,8 @@ class KimiOnDemandTensorLoader:
             raise ValueError("unsupported NeuroCore tensor-map schema")
         if catalog.get("model_id") != MODEL_ID or catalog.get("revision") != REVISION:
             raise ValueError("catalog does not match the pinned Kimi source revision")
+        if catalog.get("index_sha256") != EXPECTED_INDEX_SHA256:
+            raise ValueError("catalog Safetensors index SHA-256 does not match the pinned source")
         if not isinstance(catalog.get("tensors"), dict) or not isinstance(catalog.get("shards"), dict):
             raise ValueError("catalog is missing tensor/shard inventories")
         if max_tensor_bytes <= 0 or chunk_bytes <= 0:
@@ -328,7 +330,8 @@ def live_remote_range_smoke(token: str | None = None,
         start, end = row["data_offsets"]
         catalog = {
             "schema": "neurocore.kimi.global_atom_fabric.tensor_map.v1",
-            "model_id": MODEL_ID, "revision": REVISION, "tensor_count": 1, "shard_count": 1,
+            "model_id": MODEL_ID, "revision": REVISION, "index_sha256": index_sha,
+            "tensor_count": 1, "shard_count": 1,
             "shards": {shard_name: {
                 "data_start": data_start, "shard_size": shard_size,
                 "tensor_count": len(descriptors),
