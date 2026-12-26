@@ -173,7 +173,7 @@ jobs:
             --output ../../artifacts/kimi-global-canonical-atom-sample-report.json \
             --max-training-tiles 100000 \
             --atom-counts 128,256 \
-            --dense-residual-bits 2,3,4 \
+            --dense-residual-bits 2,3,4,6,8 \
             --residual-training-terms 4 \
             --iterations 6
       - name: Upload global dictionary sample report
