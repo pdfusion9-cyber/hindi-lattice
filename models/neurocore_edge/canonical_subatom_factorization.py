@@ -259,6 +259,7 @@ def encode_subatom_tiles(
     dictionary: np.ndarray,
     coefficient_codebook: np.ndarray,
     residual_bits: int = 4,
+    residual_scale_group_size: int | None = None,
 ) -> tuple[bytes, dict]:
     """Encode tiles with shared sub-atom IDs, coefficient-vector IDs and residuals."""
     values = _validate_tiles(tiles)
@@ -284,37 +285,48 @@ def encode_subatom_tiles(
         )
     residual = values - base
 
+    tile_dim = int(values.shape[1])
+    tile_count = int(len(values))
+    scale_group_size = tile_dim if residual_scale_group_size is None else residual_scale_group_size
+    if type(scale_group_size) is not int or scale_group_size < 1 or tile_dim % scale_group_size:
+        raise SubAtomCodecError("residual scale group size must be a positive divisor of tile dimension")
+    scale_group_count = tile_dim // scale_group_size
+
     qmax = (1 << (residual_bits - 1)) - 1
-    scale32 = np.max(np.abs(residual), axis=1) / qmax
+    residual_groups = residual.reshape(tile_count, scale_group_count, scale_group_size)
+    scale32 = np.max(np.abs(residual_groups), axis=2) / qmax
     scales = scale32.astype("<f2")
     underflow = (scale32 > 0.0) & (scales == 0.0)
     if np.any(underflow):
         scales[underflow] = np.nextafter(np.float16(0), np.float16(1), dtype=np.float16)
     scale_decoded = scales.astype(np.float32)
-    codes = np.zeros_like(residual, dtype=np.int16)
-    nonzero = scale_decoded > 0.0
-    if np.any(nonzero):
-        codes[nonzero] = np.rint(
-            residual[nonzero] / scale_decoded[nonzero, None]
-        ).clip(-qmax, qmax).astype(np.int16)
+    codes_groups = np.zeros_like(residual_groups, dtype=np.int16)
+    for group_index in range(scale_group_count):
+        nonzero = scale_decoded[:, group_index] > 0.0
+        if np.any(nonzero):
+            codes_groups[nonzero, group_index, :] = np.rint(
+                residual_groups[nonzero, group_index, :]
+                / scale_decoded[nonzero, group_index, None]
+            ).clip(-qmax, qmax).astype(np.int16)
+    codes = codes_groups.reshape(tile_count, tile_dim)
     residual_payload = _pack_residuals(codes, residual_bits)
     scale_payload = scales.tobytes(order="C")
 
     id_bits = max(1, (len(centers) - 1).bit_length())
     id_payload = _pack_unsigned(ids, id_bits)
     dictionary_payload = centers.astype("<f2").tobytes(order="C")
-    tile_dim = int(values.shape[1])
     subdim = int(centers.shape[1])
     dictionary_count = int(len(centers))
-    tile_count = int(len(values))
     dictionary_bytes = len(dictionary_payload)
     id_bytes = len(id_payload)
     coefficient_bytes = len(coefficient_payload)
     scale_bytes = len(scale_payload)
     residual_bytes = len(residual_payload)
+    stream_version = 1 if scale_group_count == 1 else 2
+    scale_groups_field = 0 if scale_group_count == 1 else scale_group_count
     header = _HEADER.pack(
-        _MAGIC, _VERSION, residual_bits, tile_dim, subdim, dictionary_count,
-        segments, tile_count, id_bits, 0, dictionary_bytes, id_bytes,
+        _MAGIC, stream_version, residual_bits, tile_dim, subdim, dictionary_count,
+        segments, tile_count, id_bits, scale_groups_field, dictionary_bytes, id_bytes,
         coefficient_bytes, scale_bytes, residual_bytes,
     )
     stream = header + dictionary_payload + id_payload + coefficient_payload + scale_payload + residual_payload
@@ -325,7 +337,7 @@ def encode_subatom_tiles(
     signal_energy = float(np.sum(values.astype(np.float64) ** 2))
     relative_rmse = math.sqrt(error_energy / max(signal_energy, 1e-30))
     metadata = {
-        "schema": "neurocore.subatom_factorized_stream.v1",
+        "schema": "neurocore.subatom_factorized_stream.v2" if scale_group_count > 1 else "neurocore.subatom_factorized_stream.v1",
         "tile_count": tile_count,
         "tile_dimension": tile_dim,
         "subatom_dimension": subdim,
@@ -334,6 +346,8 @@ def encode_subatom_tiles(
         "coefficient_codebook_size": int(len(coefficient_table)),
         "subatom_id_bits": id_bits,
         "residual_bits": residual_bits,
+        "residual_scale_group_size": scale_group_size,
+        "residual_scale_groups_per_tile": scale_group_count,
         "dictionary_bytes": dictionary_bytes,
         "subatom_id_bytes": id_bytes,
         "coefficient_vector_payload_bytes": coefficient_bytes,
@@ -361,8 +375,16 @@ def decode_subatom_tiles(stream: bytes) -> np.ndarray:
         segments, tile_count, id_bits, reserved, dictionary_bytes, id_bytes,
         coefficient_bytes, scale_bytes, residual_bytes,
     ) = _HEADER.unpack_from(stream)
-    if magic != _MAGIC or version != _VERSION or reserved != 0:
+    if magic != _MAGIC or version not in (1, 2):
         raise SubAtomCodecError("unsupported sub-atom stream header")
+    if version == 1:
+        if reserved != 0:
+            raise SubAtomCodecError("legacy stream must have a zero reserved field")
+        scale_group_count = 1
+    else:
+        if reserved < 2 or tile_dim < 1 or tile_dim % reserved:
+            raise SubAtomCodecError("invalid group-wise residual scale count")
+        scale_group_count = reserved
     if residual_bits not in _SUPPORTED_RESIDUAL_BITS or tile_dim < 1 or subdim < 1:
         raise SubAtomCodecError("invalid sub-atom stream dimensions or residual width")
     if tile_dim % subdim or segments != tile_dim // subdim:
@@ -375,7 +397,7 @@ def decode_subatom_tiles(stream: bytes) -> np.ndarray:
         raise SubAtomCodecError("dictionary byte count mismatch")
     if id_bytes != (tile_count * segments * id_bits + 7) // 8:
         raise SubAtomCodecError("sub-atom ID byte count mismatch")
-    if scale_bytes != tile_count * 2:
+    if scale_bytes != tile_count * scale_group_count * 2:
         raise SubAtomCodecError("residual scale byte count mismatch")
     if residual_bytes != (tile_count * tile_dim * residual_bits + 7) // 8:
         raise SubAtomCodecError("residual value byte count mismatch")
@@ -404,7 +426,7 @@ def decode_subatom_tiles(stream: bytes) -> np.ndarray:
         raise SubAtomCodecError("coefficient-vector dimensions do not match tile shape")
     scale_raw = stream[cursor:cursor + scale_bytes]
     cursor += scale_bytes
-    scales = np.frombuffer(scale_raw, dtype="<f2").astype(np.float32)
+    scales = np.frombuffer(scale_raw, dtype="<f2").astype(np.float32).reshape(tile_count, scale_group_count)
     if not np.isfinite(scales).all() or np.any(scales < 0):
         raise SubAtomCodecError("residual scales must be finite and non-negative")
     residual_raw = stream[cursor:cursor + residual_bytes]
@@ -418,7 +440,10 @@ def decode_subatom_tiles(stream: bytes) -> np.ndarray:
         output[:, segment * subdim:(segment + 1) * subdim] = (
             coefficients[:, segment, None] * dictionary[ids[:, segment]]
         )
-    output += codes.astype(np.float32) * scales[:, None]
+    scale_group_size = tile_dim // scale_group_count
+    residual_values = codes.astype(np.float32).reshape(tile_count, scale_group_count, scale_group_size)
+    residual_values *= scales[:, :, None]
+    output += residual_values.reshape(tile_count, tile_dim)
     if not np.isfinite(output).all():
         raise SubAtomCodecError("decoded tile matrix contains non-finite values")
     return output
@@ -565,7 +590,10 @@ def encode_command(args) -> dict:
     for key in ("model_id", "revision", "plan_sha256"):
         if metadata.get(key) != manifest.get(key):
             raise SubAtomCodecError(f"sub-atom model {key} does not match sample shard")
-    stream, metrics = encode_subatom_tiles(tiles, dictionary, coefficient_codebook, args.residual_bits)
+    stream, metrics = encode_subatom_tiles(
+        tiles, dictionary, coefficient_codebook, args.residual_bits,
+        residual_scale_group_size=getattr(args, "residual_scale_group_size", None),
+    )
     compressed = zlib.compress(stream, level=9)
     report = {
         "schema": "neurocore.subatom_factorized_worker.v1",
@@ -691,6 +719,7 @@ def main() -> int:
     encode.add_argument("--model", type=Path, required=True)
     encode.add_argument("--output", type=Path, required=True)
     encode.add_argument("--residual-bits", type=int, choices=_SUPPORTED_RESIDUAL_BITS, default=4)
+    encode.add_argument("--residual-scale-group-size", type=int, default=None)
 
     merge = commands.add_parser("merge", help="merge worker metrics and audit coverage")
     merge.add_argument("--shards-dir", type=Path, required=True)
