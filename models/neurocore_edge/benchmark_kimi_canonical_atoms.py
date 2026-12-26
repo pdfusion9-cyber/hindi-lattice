@@ -84,6 +84,40 @@ def fit_spherical_kmeans(samples: np.ndarray, atom_count: int = 128,
     return centers
 
 
+def extract_atom_assignments(tiles: np.ndarray, centers: np.ndarray, terms: int):
+    """Return greedy atom IDs and their ordered scalar coefficient vectors."""
+    values = np.asarray(tiles, dtype=np.float32)
+    atoms = np.asarray(centers, dtype=np.float32)
+    if values.ndim != 2 or atoms.ndim != 2 or values.shape[1] != atoms.shape[1]:
+        raise ValueError("tiles and atoms must be rank-2 with matching dimensions")
+    if not len(values) or not len(atoms) or type(terms) is not int or terms < 1 or terms > 64:
+        raise ValueError("tiles, atoms, and terms must be non-empty and valid")
+    if not np.isfinite(values).all() or not np.isfinite(atoms).all():
+        raise ValueError("tiles and atoms must be finite")
+    norms = np.sum(atoms.astype(np.float64) ** 2, axis=1).astype(np.float32)
+    if np.any(norms <= 1e-20):
+        raise ValueError("dictionary contains zero or near-zero atoms")
+    ids = np.empty((len(values), terms), dtype=np.uint8)
+    coefficients = np.empty((len(values), terms), dtype=np.float32)
+    for start in range(0, len(values), 4096):
+        block = values[start:start + 4096]
+        residual = block.copy()
+        stop = start + len(block)
+        for term in range(terms):
+            similarities = residual @ atoms.T
+            selected = np.argmax(np.abs(similarities) / np.sqrt(norms)[None, :], axis=1)
+            coefficient = similarities[np.arange(len(block)), selected] / norms[selected]
+            ids[start:stop, term] = selected.astype(np.uint8)
+            coefficients[start:stop, term] = coefficient
+            residual -= coefficient[:, None] * atoms[selected]
+    return ids, coefficients
+
+
+def extract_atom_coefficients(tiles: np.ndarray, centers: np.ndarray, terms: int) -> np.ndarray:
+    """Extract coefficients for fitting a shared vector codebook on training tiles."""
+    return extract_atom_assignments(tiles, centers, terms)[1]
+
+
 def evaluate_vector_codec(
     test: np.ndarray,
     centers: np.ndarray,
@@ -95,6 +129,7 @@ def evaluate_vector_codec(
     atom_id_sequence_lengths: Sequence[tuple[str, int]] | None = None,
     residual_encoding: str = "sparse_topk_int8",
     residual_bits: int = 4,
+    coefficient_vector_codebook: np.ndarray | None = None,
 ) -> dict:
     """Measure a fully accounted shared-dictionary vector stream on holdout tiles.
 
@@ -142,27 +177,19 @@ def evaluate_vector_codec(
         raise ValueError("dictionary contains zero or near-zero atoms")
 
     tile_count, dim = test.shape
-    ids = np.empty((tile_count, terms), dtype=np.uint8)
-    raw_coefficients = np.empty((tile_count, terms), dtype=np.float32)
-
-    # Choose the matching atom sequence using full-precision working values.
-    for start in range(0, tile_count, 4096):
-        block = test[start:start + 4096]
-        residual = block.copy()
-        stop = start + len(block)
-        for term in range(terms):
-            similarities = residual @ atoms.T
-            scores = np.abs(similarities) / np.sqrt(atom_norms)[None, :]
-            selected = np.argmax(scores, axis=1)
-            coefficient = similarities[np.arange(len(block)), selected] / atom_norms[selected]
-            ids[start:stop, term] = selected.astype(np.uint8)
-            raw_coefficients[start:stop, term] = coefficient
-            residual -= coefficient[:, None] * atoms[selected]
-
-    coefficient_scale_raw, coefficient_code_raw, decoded_coefficients = encode_coefficients(
-        raw_coefficients.reshape(-1).tolist(), terms, coefficient_precision
-    )
-    decoded_coefficients = np.asarray(decoded_coefficients, dtype=np.float32).reshape(tile_count, terms)
+    ids, raw_coefficients = extract_atom_assignments(test, atoms, terms)
+    coefficient_codebook_meta = None
+    if coefficient_vector_codebook is not None:
+        from canonical_coefficient_vector_codebook import encode_coefficient_vectors
+        coefficient_code_raw, decoded_coefficients, coefficient_codebook_meta = encode_coefficient_vectors(
+            raw_coefficients, coefficient_vector_codebook
+        )
+        coefficient_scale_raw = b""
+    else:
+        coefficient_scale_raw, coefficient_code_raw, decoded_coefficients = encode_coefficients(
+            raw_coefficients.reshape(-1).tolist(), terms, coefficient_precision
+        )
+        decoded_coefficients = np.asarray(decoded_coefficients, dtype=np.float32).reshape(tile_count, terms)
 
     reconstructed = np.empty_like(test, dtype=np.float32)
     all_scales, all_counts, all_positions, all_values = [], [], [], []
@@ -299,6 +326,11 @@ def evaluate_vector_codec(
         "residual_encoding": residual_encoding,
         "residual_bits": residual_bits if residual_encoding == "dense_block_quantized" else 8,
         "coefficient_precision": coefficient_precision,
+        "coefficient_encoding": "shared_vector_codebook" if coefficient_codebook_meta is not None else coefficient_precision,
+        "coefficient_codebook_bytes": int(coefficient_codebook_meta["codebook_bytes"]) if coefficient_codebook_meta else 0,
+        "coefficient_codebook_id_bytes": int(coefficient_codebook_meta["id_bytes"]) if coefficient_codebook_meta else 0,
+        "coefficient_codebook_size": int(coefficient_codebook_meta["codebook_size"]) if coefficient_codebook_meta else 0,
+        "coefficient_codebook_id_bits": int(coefficient_codebook_meta["id_bits"]) if coefficient_codebook_meta else 0,
         "test_weight_values": value_count,
         "mse": mse,
         "rmse": math.sqrt(mse),

@@ -16,7 +16,10 @@ from typing import Any
 
 import numpy as np
 
-from benchmark_kimi_canonical_atoms import fit_spherical_kmeans, evaluate_vector_codec
+from benchmark_kimi_canonical_atoms import (
+    fit_spherical_kmeans, evaluate_vector_codec, extract_atom_coefficients,
+)
+from canonical_coefficient_vector_codebook import fit_coefficient_vector_codebook
 from canonical_atom_quantization import encode_dictionary, decode_dictionary
 
 MODEL_ID = "moonshotai/Kimi-K3.1-Pro"
@@ -346,6 +349,8 @@ def aggregate_samples(
     coefficient_precisions: tuple[str, ...] = ("int8", "fp16"),
     residual_keeps: tuple[int, ...] = (0, 4, 8, 16, 24, 32),
     dense_residual_bits: tuple[int, ...] = (2, 3, 4),
+    coefficient_vector_codebook_sizes: tuple[int, ...] = (64, 256),
+    coefficient_vector_codebook_training_tiles: int = 4096,
     residual_training_terms: int = 4,
     iterations: int = 6,
     seed: int = 20261225,
@@ -364,6 +369,15 @@ def aggregate_samples(
     if (not dense_residual_bits or len(set(dense_residual_bits)) != len(dense_residual_bits)
             or any(type(x) is not int or x not in (2, 3, 4, 6, 8) for x in dense_residual_bits)):
         raise SampleAggregateError("dense_residual_bits must be unique values from 2, 3, 4, 6, or 8")
+    if (not coefficient_vector_codebook_sizes
+            or len(set(coefficient_vector_codebook_sizes)) != len(coefficient_vector_codebook_sizes)
+            or any(type(x) is not int or x not in (16, 32, 64, 128, 256)
+                   for x in coefficient_vector_codebook_sizes)):
+        raise SampleAggregateError("coefficient_vector_codebook_sizes must be unique values from 16, 32, 64, 128, 256")
+    if (type(coefficient_vector_codebook_training_tiles) is not int
+            or coefficient_vector_codebook_training_tiles < 128
+            or coefficient_vector_codebook_training_tiles > max_training_tiles):
+        raise SampleAggregateError("coefficient_vector_codebook_training_tiles must be in 128..max_training_tiles")
     if type(residual_training_terms) is not int or residual_training_terms < 2 or residual_training_terms > 8:
         raise SampleAggregateError("residual_training_terms must be an integer in 2..8")
 
@@ -483,6 +497,7 @@ def aggregate_samples(
     tuning_codec_results = []
     full_validation_results = []
     dictionary_payloads = {}
+    coefficient_vector_codebooks = {}
 
     # Use an evenly spaced, per-tensor tuning subset so the first sweep is
     # bounded while retaining tensor/layer/expert coverage. Full holdout is
@@ -601,6 +616,67 @@ def aggregate_samples(
                                 "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
                             })
 
+    # Shared vector codebooks are trained from training tiles only.
+    # One packed ID represents the complete ordered coefficient tuple per tile.
+    training_count = min(coefficient_vector_codebook_training_tiles, len(train))
+    training_indices = np.linspace(0, len(train) - 1, num=training_count, dtype=np.int64)
+    codebook_training_tiles = train[training_indices]
+    for (atom_count, precision, strategy), (dict_raw_for_cb, decoded_bank) in sorted(dictionary_payloads.items()):
+        if precision != "int4":
+            continue
+        for terms in (4, 8):
+            if terms not in term_counts:
+                continue
+            training_coefficients = extract_atom_coefficients(
+                codebook_training_tiles, decoded_bank, terms
+            )
+            for requested_size in coefficient_vector_codebook_sizes:
+                codebook = fit_coefficient_vector_codebook(
+                    training_coefficients, requested_size, iterations=16,
+                    seed=seed + atom_count + terms + requested_size,
+                )
+                coefficient_vector_codebooks[
+                    (atom_count, precision, strategy, terms, requested_size)
+                ] = codebook
+                coefficient_label = f"vector_cb{requested_size}"
+                residual_options = []
+                if 16 in residual_keeps:
+                    residual_options.append(("sparse_topk_int8", 16, 8))
+                if 32 in residual_keeps:
+                    residual_options.append(("sparse_topk_int8", 32, 8))
+                for bits in (4, 6, 8):
+                    if bits in dense_residual_bits:
+                        residual_options.append(("dense_block_quantized", 0, bits))
+                for residual_encoding, residual_keep, residual_bits in residual_options:
+                    measured = evaluate_vector_codec(
+                        tune_holdout, decoded_bank, terms=terms,
+                        residual_keep=residual_keep,
+                        coefficient_precision=coefficient_label,
+                        coefficient_vector_codebook=codebook,
+                        dictionary_payload=dict_raw_for_cb,
+                        atom_id_sequence_lengths=tune_sequence_lengths,
+                        residual_encoding=residual_encoding,
+                        residual_bits=residual_bits,
+                    )
+                    tuning_codec_results.append({
+                        "atom_count": atom_count,
+                        "base_dictionary_atom_count": dictionary_bank_counts(atom_count, strategy)[0],
+                        "residual_dictionary_atom_count": dictionary_bank_counts(atom_count, strategy)[1],
+                        "residual_training_terms": dictionary_residual_training_terms(strategy, residual_training_terms),
+                        "dictionary_precision": precision,
+                        "dictionary_strategy": strategy,
+                        "terms_per_tile": terms,
+                        "coefficient_precision": coefficient_label,
+                        "coefficient_vector_codebook_size_requested": requested_size,
+                        "coefficient_vector_codebook_training_tiles": training_count,
+                        "residual_keep": residual_keep,
+                        **measured,
+                        "holdout_signal_rms": tuning_signal_rms,
+                        "relative_rmse": float(measured["rmse"] / max(tuning_signal_rms, 1e-30)),
+                        "dictionary_bytes": len(dict_raw_for_cb),
+                        "evaluation_split": "evenly_spaced_four_tiles_per_sampled_tensor",
+                    })
+
     # Select a small, diverse set of finalists by size and quality thresholds.
     # Then run each finalist on every holdout tile (not just tuning rows).
     candidate_keys = select_full_validation_finalists(tuning_codec_results)
@@ -608,10 +684,18 @@ def aggregate_samples(
     for (atom_count, precision, terms, coefficient_precision, residual_keep,
          residual_encoding, residual_bits, strategy) in candidate_keys:
         dict_raw, decoded_bank = dictionary_payloads[(atom_count, precision, strategy)]
+        coefficient_vector_codebook = None
+        requested_codebook_size = None
+        if coefficient_precision.startswith("vector_cb"):
+            requested_codebook_size = int(coefficient_precision.removeprefix("vector_cb"))
+            coefficient_vector_codebook = coefficient_vector_codebooks[
+                (atom_count, precision, strategy, terms, requested_codebook_size)
+            ]
         measured = evaluate_vector_codec(
             holdout, decoded_bank, terms=terms,
             residual_keep=residual_keep,
             coefficient_precision=coefficient_precision,
+            coefficient_vector_codebook=coefficient_vector_codebook,
             dictionary_payload=dict_raw,
             atom_id_sequence_lengths=holdout_sequence_lengths,
             residual_encoding=residual_encoding,
@@ -674,6 +758,8 @@ def aggregate_samples(
             "dictionary_precisions": list(dictionary_precisions),
             "term_counts": list(term_counts),
             "coefficient_precisions": list(coefficient_precisions),
+            "coefficient_vector_codebook_sizes": list(coefficient_vector_codebook_sizes),
+            "coefficient_vector_codebook_training_tiles": training_count,
             "residual_keeps": list(residual_keeps),
             "dense_residual_bits": list(dense_residual_bits),
             "residual_training_terms": residual_training_terms,
@@ -717,6 +803,8 @@ def main() -> int:
     parser.add_argument("--coefficient-precisions", type=lambda value: tuple(value.split(",")), default=("int8", "fp16"))
     parser.add_argument("--residual-keeps", type=lambda value: tuple(int(x) for x in value.split(",")), default=(0, 4, 8, 16, 24, 32))
     parser.add_argument("--dense-residual-bits", type=lambda value: tuple(int(x) for x in value.split(",")), default=(2, 3, 4))
+    parser.add_argument("--coefficient-vector-codebook-sizes", type=lambda value: tuple(int(x) for x in value.split(",")), default=(64, 256))
+    parser.add_argument("--coefficient-vector-codebook-training-tiles", type=int, default=4096)
     parser.add_argument("--residual-training-terms", type=int, default=4)
     parser.add_argument("--iterations", type=int, default=6)
     parser.add_argument("--seed", type=int, default=20261225)
@@ -728,6 +816,8 @@ def main() -> int:
         atom_counts=args.atom_counts, dictionary_precisions=args.dictionary_precisions,
         term_counts=args.term_counts, coefficient_precisions=args.coefficient_precisions,
         residual_keeps=args.residual_keeps, dense_residual_bits=args.dense_residual_bits,
+        coefficient_vector_codebook_sizes=args.coefficient_vector_codebook_sizes,
+        coefficient_vector_codebook_training_tiles=args.coefficient_vector_codebook_training_tiles,
         residual_training_terms=args.residual_training_terms,
         iterations=args.iterations, seed=args.seed,
     )

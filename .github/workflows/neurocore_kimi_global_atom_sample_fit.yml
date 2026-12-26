@@ -38,7 +38,9 @@ jobs:
             models/neurocore_edge/test_kimi_mxfp4_sample_worker.py \
             models/neurocore_edge/test_aggregate_kimi_weight_samples.py \
             models/neurocore_edge/test_kimi_real_holdout_hierarchical_ids.py \
-            models/neurocore_edge/test_kimi_multi_term_holdout_sweep.py
+            models/neurocore_edge/test_kimi_multi_term_holdout_sweep.py \
+            models/neurocore_edge/canonical_coefficient_vector_codebook.py \
+            models/neurocore_edge/test_kimi_coefficient_vector_codebook.py
       - name: Run planner, decoder, and archive integrity tests
         working-directory: models/neurocore_edge
         env:
@@ -51,7 +53,8 @@ jobs:
             test_canonical_atom_quantization.py \
             test_dense_residual_codec.py \
             test_kimi_real_holdout_hierarchical_ids.py \
-            test_kimi_multi_term_holdout_sweep.py
+            test_kimi_multi_term_holdout_sweep.py \
+            test_kimi_coefficient_vector_codebook.py
 
   full-map-and-sample-plan:
     needs: sample-and-fit-tests
@@ -174,6 +177,8 @@ jobs:
             --max-training-tiles 100000 \
             --atom-counts 128,256 \
             --dense-residual-bits 2,3,4,6,8 \
+            --coefficient-vector-codebook-sizes 64,256 \
+            --coefficient-vector-codebook-training-tiles 4096 \
             --residual-training-terms 4 \
             --iterations 6
       - name: Upload global dictionary sample report
