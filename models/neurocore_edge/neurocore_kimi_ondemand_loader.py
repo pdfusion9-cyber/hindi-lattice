@@ -284,15 +284,14 @@ def live_remote_range_smoke(token: str | None = None,
     try:
         from kimi_checkpoint_inventory import (
             MODEL_ID as SOURCE_MODEL, REVISION as SOURCE_REVISION,
-            EXPECTED_INDEX_SHA256 as SOURCE_INDEX_SHA,
             read_safetensors_header, validate_shard_header, sha256_bytes,
         )
     except ImportError:
         from .kimi_checkpoint_inventory import (
             MODEL_ID as SOURCE_MODEL, REVISION as SOURCE_REVISION,
-            EXPECTED_INDEX_SHA256 as SOURCE_INDEX_SHA,
             read_safetensors_header, validate_shard_header, sha256_bytes,
         )
+    SOURCE_INDEX_SHA = EXPECTED_INDEX_SHA256
     if max_smoke_bytes < 1:
         raise ValueError("max_smoke_bytes must be positive")
     info = HfApi(token=token).model_info(MODEL_ID, revision=REVISION)
