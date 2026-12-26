@@ -260,6 +260,7 @@ def encode_subatom_tiles(
     coefficient_codebook: np.ndarray,
     residual_bits: int = 4,
     residual_scale_group_size: int | None = None,
+    residual_scale_percentile: float = 100.0,
 ) -> tuple[bytes, dict]:
     """Encode tiles with shared sub-atom IDs, coefficient-vector IDs and residuals."""
     values = _validate_tiles(tiles)
@@ -267,6 +268,13 @@ def encode_subatom_tiles(
     coefficient_table = np.asarray(coefficient_codebook, dtype="<f2").astype(np.float32)
     if residual_bits not in _SUPPORTED_RESIDUAL_BITS:
         raise SubAtomCodecError("residual_bits must be one of 2, 3, 4, 6, or 8")
+    if (
+        type(residual_scale_percentile) not in (int, float)
+        or not math.isfinite(float(residual_scale_percentile))
+        or not 0.0 < float(residual_scale_percentile) <= 100.0
+    ):
+        raise SubAtomCodecError("residual_scale_percentile must be in (0, 100]")
+    residual_scale_percentile = float(residual_scale_percentile)
     if centers.ndim != 2 or not len(centers) or len(centers) > 256:
         raise SubAtomCodecError("sub-atom dictionary must contain 1..256 vectors")
     if coefficient_table.ndim != 2 or not len(coefficient_table):
@@ -294,7 +302,9 @@ def encode_subatom_tiles(
 
     qmax = (1 << (residual_bits - 1)) - 1
     residual_groups = residual.reshape(tile_count, scale_group_count, scale_group_size)
-    scale32 = np.max(np.abs(residual_groups), axis=2) / qmax
+    scale32 = np.percentile(
+        np.abs(residual_groups), residual_scale_percentile, axis=2
+    ) / qmax
     scales = scale32.astype("<f2")
     underflow = (scale32 > 0.0) & (scales == 0.0)
     if np.any(underflow):
@@ -348,6 +358,7 @@ def encode_subatom_tiles(
         "residual_bits": residual_bits,
         "residual_scale_group_size": scale_group_size,
         "residual_scale_groups_per_tile": scale_group_count,
+        "residual_scale_percentile": residual_scale_percentile,
         "dictionary_bytes": dictionary_bytes,
         "subatom_id_bytes": id_bytes,
         "coefficient_vector_payload_bytes": coefficient_bytes,
