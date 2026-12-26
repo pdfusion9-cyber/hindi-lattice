@@ -373,7 +373,7 @@ jobs:
             --sparse-dir artifacts/sparse \
             --sweep-report-zip artifacts/sweep/neurocore-global-sparse-outlier-sweep.json \
             --output artifacts/neurocore-compressed-sampled-inference-report.json \
-            --configs rb2_g32_p100,rb3_g8_p60
+            --configs rb2_g32_p60,rb2_g32_p70,rb2_g32_p80,rb2_g32_p90,rb2_g32_p95,rb2_g32_p98,rb2_g32_p100,rb3_g32_p60,rb3_g32_p70,rb3_g32_p80,rb3_g32_p90,rb3_g32_p95,rb3_g32_p98,rb3_g32_p100,rb2_g16_p60,rb2_g16_p70,rb2_g16_p80,rb2_g16_p90,rb2_g16_p95,rb2_g16_p98,rb2_g16_p100,rb3_g16_p60,rb3_g16_p70,rb3_g16_p80,rb3_g16_p90,rb3_g16_p95,rb3_g16_p98,rb3_g16_p100,rb2_g8_p60,rb2_g8_p70,rb2_g8_p80,rb2_g8_p90,rb2_g8_p95,rb2_g8_p98,rb2_g8_p100,rb3_g8_p60,rb3_g8_p70,rb3_g8_p80,rb3_g8_p90,rb3_g8_p95,rb3_g8_p98,rb3_g8_p100
       - name: Upload compressed inference report
         uses: actions/upload-artifact@v4
         with:
