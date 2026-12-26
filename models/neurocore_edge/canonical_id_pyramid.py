@@ -387,7 +387,21 @@ class CanonicalIdPyramid:
             "schema_version": SCHEMA_VERSION,
             "root_id": root_id,
             "validation": report,
-            "nodes": [self.get_node(node_id) for node_id in sorted(self._nodes)],
+            "nodes": [
+                {
+                    "node_id": node.node_id,
+                    "kind": node.kind,
+                    "level": node.level,
+                    # Keep canonical normalized payloads (including byte envelopes)
+                    # in the archive; get_node() intentionally returns decoded values.
+                    "payload": node.payload,
+                    "children": [
+                        {"role": role, "slot": slot, "child_id": child_id}
+                        for role, slot, child_id in node.children
+                    ],
+                }
+                for node in sorted(self._nodes.values(), key=lambda item: item.node_id)
+            ],
             "edges": [
                 {
                     "edge_id": edge.edge_id,
@@ -437,7 +451,9 @@ class CanonicalIdPyramid:
                 if any(not isinstance(child, dict) or child.get("child_id") not in graph._nodes
                        for child in children):
                     continue
-                payload = record.get("payload")
+                # Archive payloads are stored in the canonical normalized form.
+                # Decode byte/float envelopes before add_node normalizes them again.
+                payload = _denormalize(record.get("payload"))
                 node_id = graph.add_node(
                     record.get("kind"), payload,
                     [(child.get("role"), child.get("slot"), child.get("child_id"))
