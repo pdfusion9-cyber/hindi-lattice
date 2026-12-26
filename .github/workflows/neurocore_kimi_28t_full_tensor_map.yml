@@ -99,18 +99,9 @@ jobs:
             --input-dir artifacts/kimi-inventory-merged \
             --output-dir artifacts/kimi-ncmap
       - name: Build formula-addressable wide-range genome from this run's full JSON map
-        run: |
-          python models/neurocore_edge/neurocore_kimi_wide_range_map.py \\
-            --catalog artifacts/kimi-ncmap/kimi-full-global-atom-map.json \\
-            --output artifacts/kimi-ncmap/kimi-full-wide-range-genome.ncwide
+        run: python models/neurocore_edge/neurocore_kimi_wide_range_map.py --catalog artifacts/kimi-ncmap/kimi-full-global-atom-map.json --output artifacts/kimi-ncmap/kimi-full-wide-range-genome.ncwide
       - name: Build 20-worker model-wide real-weight sample plan
-        run: |
-          python models/neurocore_edge/kimi_full_weight_sampling_plan.py \\
-            --input artifacts/kimi-ncmap/kimi-full-global-atom-map.json \\
-            --output artifacts/kimi-ncmap/kimi-full-weight-sampling-plan.json \\
-            --workers 20 --experts-per-layer 8 --sample-rows 4 \\
-            --atom-dim 32 --chunk-bytes 8388608 \\
-            --compression-target 10000 --hard-cap-bytes 1000000000
+        run: python models/neurocore_edge/kimi_full_weight_sampling_plan.py --input artifacts/kimi-ncmap/kimi-full-global-atom-map.json --output artifacts/kimi-ncmap/kimi-full-weight-sampling-plan.json --workers 20 --experts-per-layer 8 --sample-rows 4 --atom-dim 32 --chunk-bytes 8388608 --compression-target 10000 --hard-cap-bytes 1000000000
       - name: Upload complete encoded 2.8T tensor map
         uses: actions/upload-artifact@v4
         with:
@@ -164,11 +155,7 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_HUB_DISABLE_XET: "1"
-        run: |
-          python kimi_mxfp4_sample_worker.py \
-            --plan ../../artifacts/kimi-map/kimi-full-weight-sampling-plan.json \
-            --worker-id ${{ matrix.worker_id }} \
-            --output ../../artifacts/kimi-samples/kimi-real-mxfp4-samples-worker-${{ matrix.worker_id }}.zip
+        run: python kimi_mxfp4_sample_worker.py --plan ../../artifacts/kimi-map/kimi-full-weight-sampling-plan.json --worker-id ${{ matrix.worker_id }} --output ../../artifacts/kimi-samples/kimi-real-mxfp4-samples-worker-${{ matrix.worker_id }}.zip
       - name: Upload decoded worker sample
         uses: actions/upload-artifact@v4
         with:
@@ -204,18 +191,7 @@ jobs:
           merge-multiple: true
       - name: Fit one global dictionary and evaluate all held-out samples
         working-directory: models/neurocore_edge
-        run: |
-          python aggregate_kimi_weight_samples.py \
-            --plan ../../artifacts/kimi-map/kimi-full-weight-sampling-plan.json \
-            --shards-dir ../../artifacts/worker-samples \
-            --output ../../artifacts/kimi-global-canonical-atom-sample-report.json \
-            --max-training-tiles 100000 \
-            --atom-counts 128,256 \
-            --dense-residual-bits 2,3,4,6,8 \
-            --coefficient-vector-codebook-sizes 64,256 \
-            --coefficient-vector-codebook-training-tiles 4096 \
-            --residual-training-terms 4 \
-            --iterations 6
+        run: python aggregate_kimi_weight_samples.py --plan ../../artifacts/kimi-map/kimi-full-weight-sampling-plan.json --shards-dir ../../artifacts/worker-samples --output ../../artifacts/kimi-global-canonical-atom-sample-report.json --max-training-tiles 100000 --atom-counts 128,256 --dense-residual-bits 2,3,4,6,8 --coefficient-vector-codebook-sizes 64,256 --coefficient-vector-codebook-training-tiles 4096 --residual-training-terms 4 --iterations 6
       - name: Upload global codebook size and fidelity report
         uses: actions/upload-artifact@v4
         with:
