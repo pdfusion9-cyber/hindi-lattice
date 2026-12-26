@@ -1,0 +1,583 @@
+name: NeuroCore subatom dimension sweep (2, 4)
+
+on:
+  push:
+    branches:
+      - feat/neurocore-canonical-basis-factorization-20261225
+    paths:
+      - ".github/workflows/neurocore_subatom_dimension_sweep_small.yml"
+      - "models/neurocore_edge/canonical_subatom_factorization.py"
+      - "models/neurocore_edge/canonical_sparse_outlier_codec.py"
+      - "models/neurocore_edge/neurocore_compressed_inference_smoke.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  fit-global-dimension:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        subatom_dim: [2, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU dependency
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
+      - name: Download source sample 0
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-0
+          path: artifacts/samples/worker-0
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 1
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-1
+          path: artifacts/samples/worker-1
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 2
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-2
+          path: artifacts/samples/worker-2
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 3
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-3
+          path: artifacts/samples/worker-3
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 4
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-4
+          path: artifacts/samples/worker-4
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 5
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-5
+          path: artifacts/samples/worker-5
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 6
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-6
+          path: artifacts/samples/worker-6
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 7
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-7
+          path: artifacts/samples/worker-7
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 8
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-8
+          path: artifacts/samples/worker-8
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 9
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-9
+          path: artifacts/samples/worker-9
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 10
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-10
+          path: artifacts/samples/worker-10
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 11
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-11
+          path: artifacts/samples/worker-11
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 12
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-12
+          path: artifacts/samples/worker-12
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 13
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-13
+          path: artifacts/samples/worker-13
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 14
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-14
+          path: artifacts/samples/worker-14
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 15
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-15
+          path: artifacts/samples/worker-15
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 16
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-16
+          path: artifacts/samples/worker-16
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 17
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-17
+          path: artifacts/samples/worker-17
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 18
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-18
+          path: artifacts/samples/worker-18
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 19
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-19
+          path: artifacts/samples/worker-19
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Verify 20 source sample shards
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=$(find artifacts/samples -type f -name 'sample-worker-*.zip' | wc -l)
+          test "$count" -eq 20
+      - name: Fit shared 256-entry model for selected subatom dimension
+        run: |
+          python models/neurocore_edge/canonical_subatom_factorization.py fit \
+            --samples-dir artifacts/samples \
+            --output artifacts/neurocore-global-subatom-model.npz \
+            --training-tiles 100000 \
+            --subatom-dim ${{ matrix.subatom_dim }} \
+            --dictionary-size 256 \
+            --coefficient-codebook-size 256 \
+            --iterations 12 \
+            --seed 20261226
+      - name: Upload dimension-specific shared decoder
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-global-subatom-d${{ matrix.subatom_dim }}
+          path: artifacts/neurocore-global-subatom-model.npz
+          if-no-files-found: error
+          retention-days: 30
+
+  encode-dimension-workers:
+    needs: fit-global-dimension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        subatom_dim: [2, 4]
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU dependency
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
+      - name: Download this worker source sample
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-${{ matrix.worker_id }}
+          path: artifacts/sample
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download dimension-specific shared decoder
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-global-subatom-d${{ matrix.subatom_dim }}
+          path: artifacts/model
+      - name: Encode all 42 sparse-outlier configurations
+        run: |
+          python models/neurocore_edge/canonical_sparse_outlier_codec.py worker \
+            --input-zip artifacts/sample/sample-worker-${{ matrix.worker_id }}.zip \
+            --model artifacts/model/neurocore-global-subatom-model.npz \
+            --worker-id ${{ matrix.worker_id }} \
+            --output artifacts/sparse-outlier-worker-${{ matrix.worker_id }}.zip
+      - name: Upload dimension-specific compressed worker
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-${{ matrix.worker_id }}
+          path: artifacts/sparse-outlier-worker-${{ matrix.worker_id }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  merge-and-inference-by-dimension:
+    needs: encode-dimension-workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        subatom_dim: [2, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned CPU dependency
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 0
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-0
+          path: artifacts/sparse/worker-0
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 1
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-1
+          path: artifacts/sparse/worker-1
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 2
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-2
+          path: artifacts/sparse/worker-2
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 3
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-3
+          path: artifacts/sparse/worker-3
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 4
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-4
+          path: artifacts/sparse/worker-4
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 5
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-5
+          path: artifacts/sparse/worker-5
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 6
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-6
+          path: artifacts/sparse/worker-6
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 7
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-7
+          path: artifacts/sparse/worker-7
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 8
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-8
+          path: artifacts/sparse/worker-8
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 9
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-9
+          path: artifacts/sparse/worker-9
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 10
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-10
+          path: artifacts/sparse/worker-10
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 11
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-11
+          path: artifacts/sparse/worker-11
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 12
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-12
+          path: artifacts/sparse/worker-12
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 13
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-13
+          path: artifacts/sparse/worker-13
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 14
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-14
+          path: artifacts/sparse/worker-14
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 15
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-15
+          path: artifacts/sparse/worker-15
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 16
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-16
+          path: artifacts/sparse/worker-16
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 17
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-17
+          path: artifacts/sparse/worker-17
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 18
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-18
+          path: artifacts/sparse/worker-18
+      - name: Download encoded dimension ${{ matrix.subatom_dim }} worker 19
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-sparse-d${{ matrix.subatom_dim }}-worker-19
+          path: artifacts/sparse/worker-19
+      - name: Download source sample 0
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-0
+          path: artifacts/samples/worker-0
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 1
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-1
+          path: artifacts/samples/worker-1
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 2
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-2
+          path: artifacts/samples/worker-2
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 3
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-3
+          path: artifacts/samples/worker-3
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 4
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-4
+          path: artifacts/samples/worker-4
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 5
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-5
+          path: artifacts/samples/worker-5
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 6
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-6
+          path: artifacts/samples/worker-6
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 7
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-7
+          path: artifacts/samples/worker-7
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 8
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-8
+          path: artifacts/samples/worker-8
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 9
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-9
+          path: artifacts/samples/worker-9
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 10
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-10
+          path: artifacts/samples/worker-10
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 11
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-11
+          path: artifacts/samples/worker-11
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 12
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-12
+          path: artifacts/samples/worker-12
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 13
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-13
+          path: artifacts/samples/worker-13
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 14
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-14
+          path: artifacts/samples/worker-14
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 15
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-15
+          path: artifacts/samples/worker-15
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 16
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-16
+          path: artifacts/samples/worker-16
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 17
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-17
+          path: artifacts/samples/worker-17
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 18
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-18
+          path: artifacts/samples/worker-18
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download source sample 19
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-real-weight-sample-20-19
+          path: artifacts/samples/worker-19
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51931007194
+          github-token: ${{ github.token }}
+      - name: Download matching dimension-specific shared decoder
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-global-subatom-d${{ matrix.subatom_dim }}
+          path: artifacts/model
+      - name: Verify all 20 exact source and encoded inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          sample_count=$(find artifacts/samples -type f -name 'sample-worker-*.zip' | wc -l)
+          sparse_count=$(find artifacts/sparse -type f -name 'sparse-outlier-worker-*.zip' | wc -l)
+          test "$sample_count" -eq 20
+          test "$sparse_count" -eq 20
+          test -s artifacts/model/neurocore-global-subatom-model.npz
+      - name: Merge 20 workers and build exact sample bundle
+        run: |
+          python models/neurocore_edge/canonical_sparse_outlier_codec.py merge \
+            --shards-dir artifacts/sparse \
+            --model artifacts/model/neurocore-global-subatom-model.npz \
+            --output artifacts/neurocore-global-sparse-d${{ matrix.subatom_dim }}-sweep.json \
+            --archive-output artifacts/neurocore-sparse-d${{ matrix.subatom_dim }}-smallest-sample-bundle.zip \
+            --expected-workers 20
+      - name: Decode all 42 configurations and run sampled projections
+        run: |
+          python models/neurocore_edge/neurocore_compressed_inference_smoke.py \
+            --sample-dir artifacts/samples \
+            --sparse-dir artifacts/sparse \
+            --sweep-report-zip artifacts/neurocore-global-sparse-d${{ matrix.subatom_dim }}-sweep.json \
+            --output artifacts/neurocore-compressed-inference-d${{ matrix.subatom_dim }}-report.json \
+            --configs rb2_g32_p60,rb2_g32_p70,rb2_g32_p80,rb2_g32_p90,rb2_g32_p95,rb2_g32_p98,rb2_g32_p100,rb3_g32_p60,rb3_g32_p70,rb3_g32_p80,rb3_g32_p90,rb3_g32_p95,rb3_g32_p98,rb3_g32_p100,rb2_g16_p60,rb2_g16_p70,rb2_g16_p80,rb2_g16_p90,rb2_g16_p95,rb2_g16_p98,rb2_g16_p100,rb3_g16_p60,rb3_g16_p70,rb3_g16_p80,rb3_g16_p90,rb3_g16_p95,rb3_g16_p98,rb3_g16_p100,rb2_g8_p60,rb2_g8_p70,rb2_g8_p80,rb2_g8_p90,rb2_g8_p95,rb2_g8_p98,rb2_g8_p100,rb3_g8_p60,rb3_g8_p70,rb3_g8_p80,rb3_g8_p90,rb3_g8_p95,rb3_g8_p98,rb3_g8_p100
+      - name: Upload dimension sweep report and exact sample bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-subatom-d${{ matrix.subatom_dim }}-inference-report
+          path: |
+            artifacts/neurocore-global-sparse-d${{ matrix.subatom_dim }}-sweep.json
+            artifacts/neurocore-compressed-inference-d${{ matrix.subatom_dim }}-report.json
+            artifacts/neurocore-sparse-d${{ matrix.subatom_dim }}-smallest-sample-bundle.zip
+          if-no-files-found: error
+          retention-days: 30
