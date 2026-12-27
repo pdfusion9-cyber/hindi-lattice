@@ -276,13 +276,20 @@ class KimiDecoderBlockResidualRuntime:
             raise KimiDecoderResidualError("attention output token count mismatch")
 
         if boundary:
+            # Kimi starts a new residual block with this layer's attention output.
             post_prefix, post_delta = attention_delta, None
             mlp_num_blocks = prev_valid_blocks + 1
+            next_prefix_sum = attention_delta
         else:
-            post_prefix, post_delta = prefix_after_pre, attention_delta
+            # Non-boundary layers keep the block prefix fixed. Their attention
+            # output is a one-call delta for MLP AttnRes, not a mutation of the
+            # persistent prefix. The current layer's MLP output is returned as
+            # the pending delta for the next layer's pre-attention AttnRes.
+            post_prefix, post_delta = prefix, attention_delta
             mlp_num_blocks = prev_valid_blocks
+            next_prefix_sum = prefix
 
-        normalized_mlp, prefix_after_post, anchors = attn_residual_mix(
+        normalized_mlp, _prefix_after_post, anchors = attn_residual_mix(
             post_prefix, post_delta, anchors,
             num_blocks=mlp_num_blocks, block_write_index=-1,
             norm_weight=weights.mlp_res_norm,
@@ -296,7 +303,7 @@ class KimiDecoderBlockResidualRuntime:
         if len(mlp_delta) != token_count:
             raise KimiDecoderResidualError("MLP/MoE output token count mismatch")
 
-        state.prefix_sum = prefix_after_post
+        state.prefix_sum = [row[:] for row in next_prefix_sum]
         state.block_residual = anchors
         state.next_layer_index = layer_index + 1
         return {
