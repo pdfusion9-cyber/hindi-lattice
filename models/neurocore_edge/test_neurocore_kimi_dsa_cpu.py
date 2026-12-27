@@ -74,12 +74,17 @@ class KimiDSACPUTests(unittest.TestCase):
             ))
         for actual, expected in zip(direct, [0.5, 0.5, 1.0]):
             self.assertAlmostEqual(actual, expected, places=14)
+        # Runtime returns selected key indices in ascending causal order;
+        # score ranking is used only to choose the set, not to order the result.
+        expected = sorted(
+            i for _, i in sorted(
+                ((score, i) for i, score in enumerate(direct)),
+                key=lambda row: (-row[0], row[1]),
+            )[:2]
+        )
         self.assertEqual(
-            dsa_topk_for_query(q,keys,gates,topk=2),
-            [i for _,i in sorted(
-                ((score,i) for i,score in enumerate(direct)),
-                key=lambda row:(-row[0],row[1])
-            )[:2]]
+            dsa_topk_for_query(q, keys, gates, topk=2),
+            expected,
         )
 
     def test_long_context_topk_keeps_causal_2048_keys(self):
