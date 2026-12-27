@@ -347,6 +347,282 @@ class LocalOnlyKimiRuntime:
         }
 
 
+
+
+class LocalSparseTensorPayloadRuntime:
+    """CPU runtime over verified, locally cached Safetensors tensor byte-ranges.
+
+    Unlike LocalOnlyKimiRuntime, this store does not require multi-gigabyte
+    source shards on disk. It requires the exact pinned shard header plus
+    separately downloaded tensor payloads, each with a SHA-256 manifest.
+    Network access is performed only by the separate ingestion/smoke tool.
+    """
+
+    def __init__(
+        self,
+        catalog: dict[str, Any],
+        payload_manifest: Mapping[str, Mapping[str, Any]],
+        payload_root: Path | str,
+        header_paths: Mapping[str, Path | str],
+        *,
+        max_output_elements: int = 1_000_000,
+    ) -> None:
+        if not isinstance(catalog, dict) or catalog.get("schema") != CATALOG_SCHEMA:
+            raise LocalWeightError("unsupported sparse payload catalog schema")
+        if catalog.get("model_id") != MODEL_ID or catalog.get("revision") != REVISION:
+            raise LocalWeightError("sparse payload catalog is not the pinned source model/revision")
+        if catalog.get("index_sha256") != INDEX_SHA256:
+            raise LocalWeightError("sparse payload catalog index SHA-256 mismatch")
+        if not isinstance(catalog.get("tensors"), dict) or not isinstance(catalog.get("shards"), dict):
+            raise LocalWeightError("sparse payload catalog is missing tensor/shard records")
+        if not isinstance(payload_manifest, Mapping) or not isinstance(header_paths, Mapping):
+            raise LocalWeightError("payload manifest and header paths must be mappings")
+        if type(max_output_elements) is not int or max_output_elements < 1:
+            raise ValueError("max_output_elements must be positive")
+        self.catalog = catalog
+        self.payload_manifest = dict(payload_manifest)
+        self.payload_root = Path(payload_root).resolve()
+        self.header_paths = {str(k): Path(v) for k, v in header_paths.items()}
+        self.max_output_elements = max_output_elements
+        self._verified_payloads: set[str] = set()
+        self._headers: dict[str, dict[str, Any]] = {}
+        self._bytes_read = self._range_reads = 0
+
+        for shard_name, shard in catalog["shards"].items():
+            if Path(shard_name).name != shard_name or not shard_name.endswith(".safetensors"):
+                raise LocalWeightError("sparse catalog contains unsafe shard filename")
+            header_path = self.header_paths.get(shard_name)
+            if header_path is None or not header_path.is_file():
+                raise LocalWeightUnavailable(f"{shard_name}: verified local header file is missing")
+            try:
+                data_start = int(shard["data_start"])
+                expected_hash = shard["header_sha256"]
+            except (KeyError, TypeError, ValueError) as exc:
+                raise LocalWeightError(f"{shard_name}: incomplete header locator") from exc
+            raw = header_path.read_bytes()
+            if (len(raw) != data_start or len(raw) < 8
+                    or int.from_bytes(raw[:8], "little") + 8 != len(raw)
+                    or hashlib.sha256(raw).hexdigest() != expected_hash):
+                raise LocalWeightError(f"{shard_name}: sparse Safetensors header hash/boundary mismatch")
+            try:
+                parsed = json.loads(raw[8:])
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise LocalWeightError(f"{shard_name}: sparse Safetensors header JSON is invalid") from exc
+            if not isinstance(parsed, dict):
+                raise LocalWeightError(f"{shard_name}: Safetensors header root is not an object")
+            self._headers[shard_name] = parsed
+
+    def _record(self, tensor_name: str) -> dict[str, Any]:
+        record = self.catalog["tensors"].get(tensor_name)
+        if not isinstance(record, dict) or record.get("name") != tensor_name:
+            raise KeyError(f"tensor not present in sparse local map: {tensor_name}")
+        shard_name = record.get("shard")
+        shard = self.catalog["shards"].get(shard_name) if isinstance(shard_name, str) else None
+        if not isinstance(shard, dict) or Path(shard_name).name != shard_name:
+            raise LocalWeightError(f"{tensor_name}: invalid sparse shard locator")
+        try:
+            start, end = record["data_offsets"]
+            data_start = int(shard["data_start"])
+            shard_size = int(shard["shard_size"])
+            payload_start = int(record["payload_start"])
+            payload_end = int(record["payload_end"])
+            payload_bytes = int(record["payload_bytes"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LocalWeightError(f"{tensor_name}: incomplete sparse byte locator") from exc
+        if (type(start) is not int or type(end) is not int or start < 0 or end <= start
+                or end - start != payload_bytes or payload_start != data_start + start
+                or payload_end != data_start + end or payload_end > shard_size):
+            raise LocalWeightError(f"{tensor_name}: sparse relative/absolute offsets do not reconcile")
+        shape = _shape(record.get("shape"), tensor_name)
+        dtype = record.get("dtype")
+        width = DTYPE_BYTES.get(dtype)
+        if width is None or math.prod(shape) * width != payload_bytes:
+            raise LocalWeightError(f"{tensor_name}: dtype/shape payload size mismatch")
+        header_record = self._headers.get(shard_name, {}).get(tensor_name)
+        if (not isinstance(header_record, dict)
+                or header_record.get("dtype") != dtype
+                or header_record.get("shape") != shape
+                or header_record.get("data_offsets") != [start, end]):
+            raise LocalWeightError(f"{tensor_name}: source map disagrees with verified Safetensors header")
+        return record
+
+    def tensor_shape(self, packed_name: str) -> list[int]:
+        if not isinstance(packed_name, str) or not packed_name.endswith(PACKED_SUFFIX):
+            raise LocalWeightError("MXFP4 tensor key must end with .weight_packed")
+        packed = self._record(packed_name)
+        scale_name = packed_name[:-len(PACKED_SUFFIX)] + SCALE_SUFFIX
+        scale = self._record(scale_name)
+        if (packed.get("storage_kind") != "mxfp4_packed"
+                or scale.get("storage_kind") != "mxfp4_e8m0_scale"
+                or packed.get("dtype") != "U8" or scale.get("dtype") != "U8"):
+            raise LocalWeightError(f"{packed_name}: invalid MXFP4 packed/scale pair")
+        if packed.get("layer") != scale.get("layer") or packed.get("expert") != scale.get("expert"):
+            raise LocalWeightError(f"{packed_name}: packed/scale identity mismatch")
+        packed_shape = _shape(packed.get("shape"), packed_name)
+        scale_shape = _shape(scale.get("shape"), scale_name)
+        if len(packed_shape) < 2 or len(scale_shape) != len(packed_shape):
+            raise LocalWeightError(f"{packed_name}: packed/scale ranks mismatch")
+        logical_shape = packed_shape[:-1] + [packed_shape[-1] * 2]
+        expected_scale = packed_shape[:-1] + [logical_shape[-1] // GROUP_VALUES]
+        if logical_shape[-1] % GROUP_VALUES or scale_shape != expected_scale:
+            raise LocalWeightError(f"{packed_name}: MXFP4 scale shape does not match logical shape")
+        return logical_shape
+
+    def native_tensor_shape(self, tensor_name: str) -> list[int]:
+        record = self._record(tensor_name)
+        if record.get("storage_kind", "native") != "native":
+            raise LocalWeightError(f"{tensor_name}: expected native tensor storage")
+        return list(record["shape"])
+
+    def _payload_bytes(self, tensor_name: str) -> bytes:
+        record = self._record(tensor_name)
+        item = self.payload_manifest.get(tensor_name)
+        if not isinstance(item, Mapping):
+            raise LocalWeightUnavailable(f"{tensor_name}: exact local tensor payload is not cached")
+        relative = item.get("file")
+        expected_hash = item.get("sha256")
+        expected_bytes = int(record["payload_bytes"])
+        if (not isinstance(relative, str) or Path(relative).is_absolute()
+                or ".." in Path(relative).parts or not isinstance(expected_hash, str)
+                or len(expected_hash) != 64 or item.get("bytes") != expected_bytes):
+            raise LocalWeightError(f"{tensor_name}: invalid sparse payload manifest row")
+        path = (self.payload_root / relative).resolve()
+        if self.payload_root not in path.parents or not path.is_file():
+            raise LocalWeightUnavailable(f"{tensor_name}: sparse payload file is missing")
+        raw = path.read_bytes()
+        if len(raw) != expected_bytes:
+            raise LocalWeightError(f"{tensor_name}: sparse payload byte count mismatch")
+        if tensor_name not in self._verified_payloads:
+            if hashlib.sha256(raw).hexdigest() != expected_hash:
+                raise LocalWeightError(f"{tensor_name}: sparse payload SHA-256 mismatch")
+            self._verified_payloads.add(tensor_name)
+        self._bytes_read += len(raw)
+        self._range_reads += 1
+        return raw
+
+    def native_vector(self, tensor_name: str) -> list[float]:
+        record = self._record(tensor_name)
+        shape = record["shape"]
+        if len(shape) != 1:
+            raise LocalWeightError(f"{tensor_name}: native_vector requires rank-1 tensor")
+        if shape[0] > self.max_output_elements:
+            raise LocalWeightError(f"{tensor_name}: vector exceeds output limit")
+        values = LocalOnlyKimiRuntime._decode_native_values(
+            self._payload_bytes(tensor_name), record["dtype"]
+        )
+        if len(values) != shape[0] or any(not math.isfinite(x) for x in values):
+            raise LocalWeightError(f"{tensor_name}: native vector contains invalid values")
+        return values
+
+    def native_matvec(self, tensor_name: str, vector: Sequence[float]) -> list[float]:
+        record = self._record(tensor_name)
+        shape = record["shape"]
+        if record.get("storage_kind", "native") != "native" or len(shape) != 2:
+            raise LocalWeightError(f"{tensor_name}: native_matvec requires a rank-2 native tensor")
+        rows, columns = shape
+        if rows > self.max_output_elements or len(vector) != columns:
+            raise LocalWeightError(f"{tensor_name}: native matvec geometry/limit mismatch")
+        if any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(float(x)) for x in vector):
+            raise LocalWeightError("native matvec input must contain finite numeric values")
+        raw = self._payload_bytes(tensor_name)
+        try:
+            import numpy as np
+            if record["dtype"] == "BF16":
+                words = np.frombuffer(raw, dtype="<u2").astype(np.uint32)
+                matrix = (words << 16).view(np.float32).reshape(rows, columns)
+            elif record["dtype"] == "F32":
+                matrix = np.frombuffer(raw, dtype="<f4").reshape(rows, columns)
+            elif record["dtype"] == "F16":
+                matrix = np.frombuffer(raw, dtype="<f2").reshape(rows, columns).astype(np.float32)
+            else:
+                raise LocalWeightError(f"{tensor_name}: unsupported native matvec dtype {record['dtype']}")
+            output = matrix @ np.asarray(vector, dtype=np.float32)
+            values = output.astype(np.float64).tolist()
+        except ImportError:
+            values = []
+            decoded = LocalOnlyKimiRuntime._decode_native_values(raw, record["dtype"])
+            for row in range(rows):
+                begin = row * columns
+                values.append(math.fsum(a * float(b) for a, b in zip(
+                    decoded[begin:begin + columns], vector
+                )))
+        if len(values) != rows or any(not math.isfinite(x) for x in values):
+            raise LocalWeightError(f"{tensor_name}: native matvec produced invalid values")
+        return values
+
+    def matvec(self, packed_name: str, vector: Sequence[float]) -> list[float]:
+        record = self._record(packed_name)
+        logical_shape = self.tensor_shape(packed_name)
+        rows, columns = math.prod(logical_shape[:-1]), logical_shape[-1]
+        if rows > self.max_output_elements or len(vector) != columns:
+            raise LocalWeightError(f"{packed_name}: MXFP4 matvec geometry/limit mismatch")
+        packed_raw = self._payload_bytes(packed_name)
+        scale_name = packed_name[:-len(PACKED_SUFFIX)] + SCALE_SUFFIX
+        scale_raw = self._payload_bytes(scale_name)
+        packed_cols = int(record["shape"][-1])
+        groups_per_row = columns // GROUP_VALUES
+        try:
+            import numpy as np
+            packed = np.frombuffer(packed_raw, dtype=np.uint8).reshape(rows, packed_cols)
+            scales = np.frombuffer(scale_raw, dtype=np.uint8).reshape(rows, groups_per_row)
+            if np.any(scales == 255):
+                raise LocalWeightError(f"{packed_name}: E8M0 scale 255 is reserved")
+            codes = np.empty((rows, columns), dtype=np.uint8)
+            codes[:, 0::2] = packed & 0x0F
+            codes[:, 1::2] = packed >> 4
+            lut = np.asarray([
+                0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0,
+                -0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0,
+            ], dtype=np.float32)
+            weights = lut[codes]
+            scale_factors = np.exp2(scales.astype(np.int16) - 127).astype(np.float32)
+            weights *= np.repeat(scale_factors, GROUP_VALUES, axis=1)
+            output = weights @ np.asarray(vector, dtype=np.float32)
+            values = output.astype(np.float64).tolist()
+        except ImportError:
+            values = list(self.iter_matvec(packed_name, vector))
+        if len(values) != rows or any(not math.isfinite(x) for x in values):
+            raise LocalWeightError(f"{packed_name}: MXFP4 matvec produced invalid values")
+        return values
+
+    def iter_matvec(self, packed_name: str, vector: Sequence[float]) -> Iterable[float]:
+        logical_shape = self.tensor_shape(packed_name)
+        rows, columns = math.prod(logical_shape[:-1]), logical_shape[-1]
+        if len(vector) != columns:
+            raise ValueError("MXFP4 input vector width mismatch")
+        packed = self._payload_bytes(packed_name)
+        scale_name = packed_name[:-len(PACKED_SUFFIX)] + SCALE_SUFFIX
+        scales = self._payload_bytes(scale_name)
+        row_bytes = columns // 2
+        groups = columns // GROUP_VALUES
+        for row in range(rows):
+            total = 0.0
+            position = 0
+            for group in range(groups):
+                scale_code = scales[row * groups + group]
+                decoded = decode_mxfp4_group(
+                    packed[row * row_bytes + group * PACKED_BYTES_PER_GROUP:
+                           row * row_bytes + (group + 1) * PACKED_BYTES_PER_GROUP],
+                    scale_code,
+                )
+                total += math.fsum(
+                    weight * float(vector[position + index])
+                    for index, weight in enumerate(decoded)
+                )
+                position += GROUP_VALUES
+            yield total
+
+    def stats(self) -> dict[str, int]:
+        return {
+            "network_calls_by_runtime": 0,
+            "decoded_weights_written_to_disk": 0,
+            "verified_payload_tensors": len(self._verified_payloads),
+            "payload_read_bytes": self._bytes_read,
+            "payload_read_operations": self._range_reads,
+            "verified_shards_headers": len(self._headers),
+        }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, required=True)
