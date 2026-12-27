@@ -34,7 +34,7 @@ jobs:
         run: python -m unittest -v test_audit_kimi_decoder_layer_inventory.py
       - name: Download verified complete metadata map artifact only
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice \
             -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
