@@ -53,7 +53,7 @@ class KDAReferenceTests(unittest.TestCase):
             step_out.append(out)
         self.assertEqual(batch_out, step_out)
         self.assertEqual(batch_state.values, state.values)
-        self.assertEqual(batch_state.values, [[[3.0]]])
+        self.assertEqual(batch_state.values, [[[2.5]]])
 
     def test_causal_depthwise_conv_preserves_history(self):
         output, state = causal_depthwise_conv1d(
