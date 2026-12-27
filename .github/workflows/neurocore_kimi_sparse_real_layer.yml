@@ -49,7 +49,8 @@ jobs:
         run: |
           MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
           test -n "$MAP"
-          python neurocore_kimi_sparse_layer_smoke.py --map "$MAP" --layer "${{ inputs.layer }}" --cache ../../neurocore-kimi-sparse-cache
+          LAYER="${{ inputs.layer }}"
+          python neurocore_kimi_sparse_layer_smoke.py --map "$MAP" --layer "${LAYER:-1}" --cache ../../neurocore-kimi-sparse-cache
       - name: Upload sparse range manifest and real layer smoke report
         if: always()
         uses: actions/upload-artifact@v4
