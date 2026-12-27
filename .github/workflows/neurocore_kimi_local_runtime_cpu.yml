@@ -9,6 +9,8 @@ on:
       - models/neurocore_edge/neurocore_kimi_kda_cpu.py
       - models/neurocore_edge/test_neurocore_kimi_kda_cpu.py
       - models/neurocore_edge/neurocore_kimi_kda_runtime.py
+      - models/neurocore_edge/audit_kimi_kda_tensor_map.py
+      - models/neurocore_edge/test_audit_kimi_kda_tensor_map.py
       - models/neurocore_edge/test_neurocore_kimi_kda_runtime.py
       - models/neurocore_edge/neurocore_kimi_cpu_moe.py
       - models/neurocore_edge/test_neurocore_kimi_cpu_moe.py
@@ -38,7 +40,7 @@ jobs:
       - name: Run local-only decoder and CPU matvec tests
         working-directory: models/neurocore_edge
         run: |
-          python -m unittest -v test_kimi_mxfp4_decoder.py test_neurocore_kimi_local_weight_runtime.py test_neurocore_kimi_cpu_moe.py test_neurocore_kimi_kda_cpu.py test_neurocore_kimi_kda_runtime.py
+          python -m unittest -v test_kimi_mxfp4_decoder.py test_neurocore_kimi_local_weight_runtime.py test_neurocore_kimi_cpu_moe.py test_neurocore_kimi_kda_cpu.py test_neurocore_kimi_kda_runtime.py test_audit_kimi_kda_tensor_map.py
       - name: Static safety assertions
         working-directory: models/neurocore_edge
         run: |
