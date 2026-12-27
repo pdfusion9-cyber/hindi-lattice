@@ -46,7 +46,7 @@ LAYER0 = 0
 LAYER1 = 1
 LAYER2 = 2
 BLOCK_LAYERS = tuple(range(93))
-DSA_LAYERS = tuple(range(3, 92, 4))
+DSA_LAYERS = tuple(range(3, 92, 4)) + (92,)
 KDA_LAYERS = tuple(layer for layer in BLOCK_LAYERS if layer not in DSA_LAYERS)
 MOE_LAYERS = tuple(range(1, 93))
 
