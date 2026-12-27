@@ -129,9 +129,8 @@ class DecoderExecutionPlanTests(unittest.TestCase):
 
     def test_rejects_missing_decoder_layer(self):
         catalog = fixture_catalog()
-        del catalog["tensors"]["language_model.model.layers.92.self_attn.q_conv1d.weight"]
-        del catalog["tensors"]["language_model.model.layers.92.self_attn.A_log"]
-        del catalog["tensors"]["language_model.model.layers.92.self_attn.f_a_proj.weight"]
+        del catalog["tensors"]["language_model.model.layers.92.self_attn.q_a_proj.weight"]
+        del catalog["tensors"]["language_model.model.layers.92.self_attn.indexer.wk.weight"]
         with self.assertRaises(ValueError):
             build_decoder_execution_plan(catalog)
 
