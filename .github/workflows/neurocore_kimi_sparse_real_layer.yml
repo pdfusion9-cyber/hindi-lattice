@@ -1,6 +1,15 @@
 name: NeuroCore real Kimi sparse routed-layer CPU smoke
 
 on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_sparse_layer_smoke.py
+      - models/neurocore_edge/neurocore_kimi_sparse_range_ingest.py
+      - models/neurocore_edge/neurocore_kimi_local_weight_runtime.py
+      - models/neurocore_edge/neurocore_kimi_cpu_moe.py
+      - .github/workflows/neurocore_kimi_sparse_real_layer.yml
   workflow_dispatch:
     inputs:
       layer:
