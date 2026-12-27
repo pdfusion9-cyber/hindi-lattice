@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Run one real-weight Kimi DSA main-attention query over a 2,049-token context.
+"""Run a real-weight Kimi DSA query window over a 2,049-token context.
 
 The full context's K/V and DSA indexer keys are projected in bounded chunks.
-Only the final query's sparse main-attention output is evaluated. This is not
+Only the final query window's sparse main-attention outputs are evaluated. This is not
 a full 2,049-token decoder forward or autoregressive text generation.
 """
 from __future__ import annotations
@@ -100,6 +100,7 @@ def main() -> int:
     parser.add_argument("--layer", type=int, default=3)
     parser.add_argument("--sequence-length", type=int, default=INDEX_TOPK + 1)
     parser.add_argument("--chunk-size", type=int, default=16)
+    parser.add_argument("--query-window-size", type=int, default=8)
     parser.add_argument("--max-payload-bytes", type=int, default=800_000_000)
     parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
     parser.add_argument("--output", type=Path, default=Path("dsa-long-context-attention-report.json"))
@@ -111,6 +112,8 @@ def main() -> int:
         raise ValueError(f"this smoke requires exactly {INDEX_TOPK + 1} context tokens")
     if not 1 <= args.chunk_size <= 64:
         raise ValueError("chunk size must be in 1..64")
+    if not 1 <= args.query_window_size <= 16 or args.query_window_size > args.sequence_length:
+        raise ValueError("query window size must be in 1..16 and no larger than the context")
     if args.max_payload_bytes <= 0:
         raise ValueError("payload budget must be positive")
 
@@ -181,7 +184,9 @@ def main() -> int:
     index_weights_matrix = load_native_matrix(runtime, keys["index_weights"])
 
     index_key_chunks: list[np.ndarray] = []
-    index_gate_last: np.ndarray | None = None
+    index_gate_window_chunks: list[np.ndarray] = []
+    query_hidden_chunks: list[np.ndarray] = []
+    query_start = args.sequence_length - args.query_window_size
     key_nope_chunks: list[np.ndarray] = []
     key_pe_chunks: list[np.ndarray] = []
     value_chunks: list[np.ndarray] = []
@@ -200,8 +205,10 @@ def main() -> int:
         )
         index_key_chunks.append(np.asarray(index_k_rows, dtype=np.float32))
         gates = project(index_weights_matrix, hidden_norm, "DSA index gates")
-        if end == args.sequence_length:
-            index_gate_last = gates[-1].copy()
+        if end > query_start:
+            local_start = max(0, query_start - start)
+            query_hidden_chunks.append(hidden_norm[local_start:].copy())
+            index_gate_window_chunks.append(gates[local_start:].copy())
 
         # MLA compressed K/V latent, then per-head K_nope and V expansion.
         kv_a_rows = project(kv_a_matrix, hidden_norm, "KV-A")
@@ -223,13 +230,19 @@ def main() -> int:
     del kv_a_matrix, kv_b_matrix, index_k_matrix, index_weights_matrix
 
     index_keys = np.concatenate(index_key_chunks, axis=0)
+    index_gate_window = np.concatenate(index_gate_window_chunks, axis=0)
+    query_hidden = np.concatenate(query_hidden_chunks, axis=0)
     key_nope = np.concatenate(key_nope_chunks, axis=0)
     key_pe = np.concatenate(key_pe_chunks, axis=0)
     values = np.concatenate(value_chunks, axis=0)
     del index_key_chunks, key_nope_chunks, key_pe_chunks, value_chunks
 
-    if index_gate_last is None or index_keys.shape != (args.sequence_length, INDEX_HEAD_DIM):
+    if index_keys.shape != (args.sequence_length, INDEX_HEAD_DIM):
         raise RuntimeError("full context DSA index-key cache is incomplete")
+    if index_gate_window.shape != (args.query_window_size, INDEX_HEADS):
+        raise RuntimeError("query-window DSA index-gate cache is incomplete")
+    if query_hidden.shape != (args.query_window_size, HIDDEN_SIZE):
+        raise RuntimeError("query-window normalized hidden cache is incomplete")
     if key_nope.shape != (args.sequence_length, NUM_HEADS, QK_NOPE_DIM):
         raise RuntimeError("full context MLA K-nope cache has invalid shape")
     if key_pe.shape != (args.sequence_length, QK_ROPE_DIM):
@@ -237,13 +250,9 @@ def main() -> int:
     if values.shape != (args.sequence_length, NUM_HEADS, V_HEAD_DIM):
         raise RuntimeError("full context MLA value cache has invalid shape")
 
-    # Project only the final token's query through q_a, q_b and the DSA indexer.
-    last_hidden = np.asarray(
-        rms_norm([synthetic_hidden(args.sequence_length - 1)], input_norm_weight.tolist()),
-        dtype=np.float32,
-    )
+    # Project the final query window through Q-A, Q-B and the DSA indexer.
     q_a_matrix = load_native_matrix(runtime, keys["q_a"])
-    q_a_raw = project(q_a_matrix, last_hidden, "Q-A")
+    q_a_raw = project(q_a_matrix, query_hidden, "Q-A query window")
     del q_a_matrix
     q_lora = np.asarray(rms_norm(
         q_a_raw.tolist(), runtime.native_vector(keys["q_a_norm"])
@@ -251,57 +260,98 @@ def main() -> int:
     del q_a_raw
 
     index_q_matrix = load_native_matrix(runtime, keys["index_q"])
-    index_q_flat = project(index_q_matrix, q_lora, "DSA index query")
+    index_q_flat = project(index_q_matrix, q_lora, "DSA index query window")
     del index_q_matrix
-    index_queries = reshape_query_heads(index_q_flat, INDEX_HEADS, INDEX_HEAD_DIM, "DSA index query")
+    expected_index_width = INDEX_HEADS * INDEX_HEAD_DIM
+    if index_q_flat.shape != (args.query_window_size, expected_index_width):
+        raise RuntimeError("DSA index-query window has an invalid shape")
+    index_queries = index_q_flat.reshape(
+        args.query_window_size, INDEX_HEADS, INDEX_HEAD_DIM
+    )
 
     index_key_lists = index_keys.tolist()
-    selected = dsa_topk_for_query(
-        index_queries.tolist(), index_key_lists, index_gate_last.tolist(), topk=INDEX_TOPK
-    )
-    if len(selected) != INDEX_TOPK or selected != sorted(selected):
-        raise RuntimeError("final DSA sparse selection did not return sorted Top-2048 indices")
-    if any(index < 0 or index >= args.sequence_length for index in selected):
-        raise RuntimeError("final DSA selection contains an out-of-prefix key")
-
-    q_b_matrix = load_native_matrix(runtime, keys["q_b"])
-    q_flat = project(q_b_matrix, q_lora, "Q-B")
-    del q_b_matrix, q_lora
-    q_heads = reshape_query_heads(
-        q_flat, NUM_HEADS, QK_NOPE_DIM + QK_ROPE_DIM, "main DSA query"
-    )
-    q_nope = q_heads[:, :QK_NOPE_DIM]
-    q_pe = q_heads[:, QK_NOPE_DIM:]
-
-    selected_array = np.asarray(selected, dtype=np.int64)
-    selected_key_nope = key_nope[selected_array]
-    selected_key_pe = key_pe[selected_array]
-    selected_values = values[selected_array]
-
+    selected_by_query: list[list[int]] = []
+    attention_head_rows: list[np.ndarray] = []
     scale = 1.0 / math.sqrt(QK_NOPE_DIM + QK_ROPE_DIM)
-    dot_nope = np.einsum("hd,khd->hk", q_nope, selected_key_nope, optimize=True)
-    dot_pe = np.einsum("hd,kd->hk", q_pe, selected_key_pe, optimize=True)
-    logits = (dot_nope + dot_pe) * scale
-    logits -= np.max(logits, axis=1, keepdims=True)
-    probabilities = np.exp(logits)
-    probabilities /= np.sum(probabilities, axis=1, keepdims=True)
-    attention_heads = np.einsum("hk,khd->hd", probabilities, selected_values, optimize=True)
-    if attention_heads.shape != (NUM_HEADS, V_HEAD_DIM) or not np.isfinite(attention_heads).all():
-        raise RuntimeError("long-context attention head output is invalid")
+    q_b_matrix = load_native_matrix(runtime, keys["q_b"])
+    q_flat_window = project(q_b_matrix, q_lora, "Q-B query window")
+    del q_b_matrix, q_lora
+    expected_q_width = NUM_HEADS * (QK_NOPE_DIM + QK_ROPE_DIM)
+    if q_flat_window.shape != (args.query_window_size, expected_q_width):
+        raise RuntimeError("main DSA query window has an invalid shape")
+    q_heads_window = q_flat_window.reshape(
+        args.query_window_size, NUM_HEADS, QK_NOPE_DIM + QK_ROPE_DIM
+    )
+
+    for offset in range(args.query_window_size):
+        position = query_start + offset
+        selected = dsa_topk_for_query(
+            index_queries[offset].tolist(),
+            index_key_lists[:position + 1],
+            index_gate_window[offset].tolist(),
+            topk=INDEX_TOPK,
+        )
+        expected_count = min(position + 1, INDEX_TOPK)
+        if len(selected) != expected_count or selected != sorted(selected):
+            raise RuntimeError(
+                f"query position {position}: DSA selection count/order mismatch"
+            )
+        if any(index < 0 or index > position for index in selected):
+            raise RuntimeError(f"query position {position}: non-causal selected key")
+        selected_by_query.append(selected)
+
+        q_heads = q_heads_window[offset]
+        q_nope = q_heads[:, :QK_NOPE_DIM]
+        q_pe = q_heads[:, QK_NOPE_DIM:]
+        selected_array = np.asarray(selected, dtype=np.int64)
+        selected_key_nope = key_nope[selected_array]
+        selected_key_pe = key_pe[selected_array]
+        selected_values = values[selected_array]
+
+        dot_nope = np.einsum("hd,khd->hk", q_nope, selected_key_nope, optimize=True)
+        dot_pe = np.einsum("hd,kd->hk", q_pe, selected_key_pe, optimize=True)
+        logits = (dot_nope + dot_pe) * scale
+        logits -= np.max(logits, axis=1, keepdims=True)
+        probabilities = np.exp(logits)
+        probabilities /= np.sum(probabilities, axis=1, keepdims=True)
+        attention_heads = np.einsum(
+            "hk,khd->hd", probabilities, selected_values, optimize=True
+        )
+        if (attention_heads.shape != (NUM_HEADS, V_HEAD_DIM)
+                or not np.isfinite(attention_heads).all()):
+            raise RuntimeError(f"query position {position}: invalid attention head output")
+        attention_head_rows.append(attention_heads)
+
+        del q_nope, q_pe, selected_array, selected_key_nope
+        del selected_key_pe, selected_values, dot_nope, dot_pe
+        del logits, probabilities, attention_heads
+
+    del q_flat_window, q_heads_window, index_queries
+    attention_window = np.stack(attention_head_rows, axis=0)
+    if attention_window.shape != (args.query_window_size, NUM_HEADS, V_HEAD_DIM):
+        raise RuntimeError("multi-query attention window has an invalid shape")
 
     gate_matrix = load_native_matrix(runtime, keys["gate"])
-    gate_logits = project(gate_matrix, last_hidden, "main DSA output gate")[0]
+    gate_logits = project(gate_matrix, query_hidden, "main DSA output gate window")
     del gate_matrix
     gate_values = 1.0 / (1.0 + np.exp(-np.clip(gate_logits, -80.0, 80.0)))
-    gated_attention = (attention_heads.reshape(1, -1) * gate_values.reshape(1, -1)).astype(np.float32)
+    gated_attention = (
+        attention_window.reshape(args.query_window_size, -1) * gate_values
+    ).astype(np.float32)
 
     o_matrix = load_native_matrix(runtime, keys["o_proj"])
-    final_output = project(o_matrix, gated_attention, "main DSA output projection")[0]
+    final_output = project(o_matrix, gated_attention, "main DSA output projection window")
     del o_matrix
-    if final_output.shape != (HIDDEN_SIZE,) or not np.isfinite(final_output).all():
-        raise RuntimeError("o_proj output is not a finite 7,168-dimensional vector")
+    if (final_output.shape != (args.query_window_size, HIDDEN_SIZE)
+            or not np.isfinite(final_output).all()):
+        raise RuntimeError("o_proj window output is not finite [query_window, 7168]")
 
-    digest = hashlib.sha256(final_output.astype("<f4", copy=False).tobytes()).hexdigest()
+    digest = hashlib.sha256(
+        final_output.astype("<f4", copy=False).tobytes()
+    ).hexdigest()
+    selected_digest = hashlib.sha256(
+        json.dumps(selected_by_query, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     stats = runtime.stats()
     if stats.get("verified_payload_tensors") != len(tensor_names):
         raise RuntimeError("not all 14 DSA attention tensors were hash-verified")
@@ -311,12 +361,14 @@ def main() -> int:
         raise RuntimeError("decoded weights were unexpectedly written to disk")
 
     report: dict[str, Any] = {
-        "status": "PASS_REAL_KIMI_DSA_SINGLE_QUERY_LONG_CONTEXT_ATTENTION",
+        "status": "PASS_REAL_KIMI_DSA_MULTI_QUERY_LONG_CONTEXT_ATTENTION",
         "model_id": MODEL_ID,
         "revision": REVISION,
         "layer": args.layer,
         "sequence_length": args.sequence_length,
-        "query_position": args.sequence_length - 1,
+        "query_window_start": query_start,
+        "query_window_end": args.sequence_length - 1,
+        "query_window_size": args.query_window_size,
         "projection_chunk_size": args.chunk_size,
         "index_topk": INDEX_TOPK,
         "index_heads": INDEX_HEADS,
@@ -326,19 +378,17 @@ def main() -> int:
         "payload_bytes": payload_bytes,
         "source_shards": sorted(shards),
         "runtime_stats": stats,
-        "selected_key_count": len(selected),
-        "selected_key_min": min(selected),
-        "selected_key_max": max(selected),
-        "selected_key_sha256": hashlib.sha256(
-            json.dumps(selected, separators=(",", ":")).encode("utf-8")
-        ).hexdigest(),
-        "output_dimensions": int(final_output.size),
+        "selected_key_counts": [len(row) for row in selected_by_query],
+        "selected_key_min": min(min(row) for row in selected_by_query),
+        "selected_key_max": max(max(row) for row in selected_by_query),
+        "selected_window_sha256": selected_digest,
+        "output_dimensions": list(final_output.shape),
         "output_sha256": digest,
-        "output_preview": final_output[:8].tolist(),
+        "output_preview": final_output[0, :8].tolist(),
         "input_kind": "deterministic_synthetic_hidden",
         "real_checkpoint_attention_weights": True,
         "full_context_kv_cache_built": True,
-        "single_final_query_attention_executed": True,
+        "multi_query_window_attention_executed": True,
         "all_context_queries_executed": False,
         "full_decoder_or_text_generation": False,
         "full_shard_downloaded": False,
