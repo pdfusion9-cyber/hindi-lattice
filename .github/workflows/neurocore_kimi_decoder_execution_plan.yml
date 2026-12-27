@@ -1,0 +1,65 @@
+name: NeuroCore pinned 93-layer decoder execution plan
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/build_kimi_decoder_execution_plan.py
+      - models/neurocore_edge/test_build_kimi_decoder_execution_plan.py
+      - models/neurocore_edge/audit_kimi_decoder_layer_inventory.py
+      - models/neurocore_edge/kimi_full_model_map_codec.py
+      - .github/workflows/neurocore_kimi_decoder_execution_plan.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  validate-plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile plan and tests
+        run: |
+          python -m py_compile \
+            models/neurocore_edge/build_kimi_decoder_execution_plan.py \
+            models/neurocore_edge/test_build_kimi_decoder_execution_plan.py \
+            models/neurocore_edge/audit_kimi_decoder_layer_inventory.py
+      - name: Run decoder execution plan unit tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_build_kimi_decoder_execution_plan.py
+      - name: Download pinned metadata-only tensor map artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice \
+            -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
+          MAP=$(find artifacts -name 'kimi-full-global-atom-map.ncmap' | head -1)
+          test -n "$MAP"
+      - name: Build exact ordered 93-layer decoder execution plan
+        working-directory: models/neurocore_edge
+        run: |
+          set -euo pipefail
+          MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' | head -1)
+          test -n "$MAP"
+          python build_kimi_decoder_execution_plan.py \
+            --map "$MAP" \
+            --output ../../kimi-decoder-execution-plan.json
+      - name: Upload ordered decoder execution plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-93-layer-decoder-execution-plan
+          path: kimi-decoder-execution-plan.json
+          if-no-files-found: error
+          retention-days: 30
