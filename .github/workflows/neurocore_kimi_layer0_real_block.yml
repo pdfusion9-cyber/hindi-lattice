@@ -1,0 +1,67 @@
+name: NeuroCore real Kimi layer-0 KDA dense MLP AttnRes block
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_layer0_real_block_smoke.py
+      - models/neurocore_edge/neurocore_kimi_decoder_block_residual.py
+      - models/neurocore_edge/neurocore_kimi_kda_runtime.py
+      - models/neurocore_edge/neurocore_kimi_kda_cpu.py
+      - models/neurocore_edge/neurocore_kimi_local_weight_runtime.py
+      - models/neurocore_edge/neurocore_kimi_sparse_range_ingest.py
+      - models/neurocore_edge/neurocore_kda_real_layer_smoke.py
+      - .github/workflows/neurocore_kimi_layer0_real_block.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  real-layer0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: "4"
+      OPENBLAS_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU numerical dependency
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3"
+      - name: Download pinned tensor-map metadata only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice \
+            -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
+          MAP=$(find artifacts -name 'kimi-full-global-atom-map.ncmap' | head -1)
+          test -n "$MAP"
+      - name: Run actual layer-0 KDA + dense SiTU-MLP + AttnRes
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' | head -1)
+          test -n "$MAP"
+          python neurocore_kimi_layer0_real_block_smoke.py \
+            --map "$MAP" --sequence-length 2 --max-payload-bytes 2500000000 \
+            --cache ../../neurocore-kimi-layer0-real-block-cache \
+            --output neurocore-kimi-layer0-real-block-cache/report.json
+      - name: Upload real layer-0 block report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-real-layer0-kda-dense-attnres-report
+          path: models/neurocore_edge/neurocore-kimi-layer0-real-block-cache/report.json
+          if-no-files-found: warn
+          retention-days: 30
