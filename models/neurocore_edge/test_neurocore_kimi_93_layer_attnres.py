@@ -2,7 +2,7 @@ from __future__ import annotations
 import math
 import unittest
 from neurocore_kimi_93_layer_attnres_real_smoke import (
-    BLOCK_LAYERS, DSA_LAYERS, KDA_LAYERS, MOE_LAYERS,
+    BLOCK_LAYERS, DSA_LAYERS, KDA_LAYERS, MOE_LAYERS, FINAL_LAYER_INDEX,
     attention_family_for_layer,
 )
 from neurocore_kimi_decoder_block_residual import (
@@ -30,6 +30,7 @@ class Kimi93LayerPlanTests(unittest.TestCase):
 
     def test_moe_paths_cover_layers_1_through_92(self):
         self.assertEqual(MOE_LAYERS, tuple(range(1, 93)))
+        self.assertIsNone(FINAL_LAYER_INDEX)
         self.assertNotIn(0, MOE_LAYERS)
 
     def test_eight_attnres_blocks_chain_layers_0_through_92(self):
