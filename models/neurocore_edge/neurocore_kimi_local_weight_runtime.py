@@ -388,9 +388,28 @@ class LocalSparseTensorPayloadRuntime:
         self._headers: dict[str, dict[str, Any]] = {}
         self._bytes_read = self._range_reads = 0
 
-        for shard_name, shard in catalog["shards"].items():
-            if Path(shard_name).name != shard_name or not shard_name.endswith(".safetensors"):
-                raise LocalWeightError("sparse catalog contains unsafe shard filename")
+        # A global catalog can contain many shards. Sparse runtime startup must
+        # require headers only for shards actually referenced by this payload
+        # manifest; requiring all catalog headers would defeat sparse loading.
+        required_shards: set[str] = set()
+        for tensor_name, manifest_row in self.payload_manifest.items():
+            if not isinstance(tensor_name, str) or not isinstance(manifest_row, Mapping):
+                raise LocalWeightError("sparse payload manifest contains an invalid tensor row")
+            tensor_record = catalog["tensors"].get(tensor_name)
+            if not isinstance(tensor_record, dict) or tensor_record.get("name") != tensor_name:
+                raise LocalWeightError(f"{tensor_name}: manifest tensor is absent from pinned catalog")
+            shard_name = tensor_record.get("shard")
+            shard = catalog["shards"].get(shard_name) if isinstance(shard_name, str) else None
+            if (not isinstance(shard, dict) or Path(shard_name).name != shard_name
+                    or not shard_name.endswith(".safetensors")):
+                raise LocalWeightError(f"{tensor_name}: sparse catalog contains an unsafe shard locator")
+            declared_shard = manifest_row.get("source_shard")
+            if declared_shard is not None and declared_shard != shard_name:
+                raise LocalWeightError(f"{tensor_name}: payload manifest source shard disagrees with catalog")
+            required_shards.add(shard_name)
+
+        for shard_name in sorted(required_shards):
+            shard = catalog["shards"][shard_name]
             header_path = self.header_paths.get(shard_name)
             if header_path is None or not header_path.is_file():
                 raise LocalWeightUnavailable(f"{shard_name}: verified local header file is missing")
