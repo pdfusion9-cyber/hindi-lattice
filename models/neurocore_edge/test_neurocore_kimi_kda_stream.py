@@ -20,13 +20,13 @@ class FakeRuntime:
 
     def native_matmul(self, name, rows):
         width = self.shapes[name][0]
+        key_offset = (sum(name.encode("utf-8")) % 13) * 0.001
         result = []
-        for token, row in enumerate(rows):
+        for row in rows:
             base = math.fsum(float(x) for x in row) / max(1, len(row))
-            key_offset = (sum(name.encode("utf-8")) % 13) * 0.001
             result.append([
                 base * (1.0 + ((index % 5) - 2) * 0.07)
-                + key_offset + ((index + token) % 7) * 0.002
+                + key_offset + (index % 7) * 0.002
                 for index in range(width)
             ])
         return result
