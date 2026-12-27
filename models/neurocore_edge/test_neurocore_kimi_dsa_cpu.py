@@ -57,7 +57,8 @@ class KimiDSACPUTests(unittest.TestCase):
     def test_single_query_topk_rejects_invalid_gate_shape(self):
         with self.assertRaises(KimiDSAError):
             dsa_topk_for_query([[1.0,0.0]],[[1.0,0.0]],[1.0,2.0],topk=1)
-\n    def test_pinned_layer_contract_is_24_layers(self):
+
+    def test_pinned_layer_contract_is_24_layers(self):
         self.assertEqual(len(NON_KDA_LAYER_INDICES),24)
         self.assertEqual(ATTENTION_SHAPES["self_attn.q_a_proj.weight"],[1536,7168])
         self.assertEqual(ATTENTION_SHAPES["self_attn.indexer.wq_b.weight"],[4096,1536])
