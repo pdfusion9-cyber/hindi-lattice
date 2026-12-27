@@ -18,6 +18,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -245,62 +246,89 @@ def main() -> int:
 
     root = args.cache.resolve()
     root.mkdir(parents=True, exist_ok=True)
-    ingestor = SparseTensorRangeIngestor(catalog, root / "common", token=args.token)
-    common_manifest = {name: ingestor.fetch_tensor(name) for name in expectations}
-    common_headers = {
-        shard: fetch_verified_header(catalog, shard, root / "common", args.token)
-        for shard in sorted(common_shards)
-    }
-    runtime = LocalSparseTensorPayloadRuntime(
-        catalog, common_manifest, root / "common", common_headers,
-        max_output_elements=1_000_000,
-    )
+    header_cache_root = root / "verified-header-cache"
 
-    decoder = KimiDecoderBlockResidualRuntime(hidden_size=HIDDEN_SIZE, block_size=12, layer_count=93)
+    def verified_header(shard_name: str) -> Path:
+        shard = catalog["shards"][shard_name]
+        header_path = (
+            header_cache_root / "headers" /
+            (hashlib.sha256(shard_name.encode("utf-8")).hexdigest() + ".header")
+        )
+        if header_path.is_file():
+            raw = header_path.read_bytes()
+            if (len(raw) == int(shard["data_start"])
+                    and hashlib.sha256(raw).hexdigest() == shard["header_sha256"]):
+                return header_path
+            header_path.unlink(missing_ok=True)
+        return fetch_verified_header(catalog, shard_name, header_cache_root, args.token)
+
+    def load_common_layer(layer_index: int):
+        layer_names = [
+            name for name, (declared_layer, _) in expectations.items()
+            if declared_layer == layer_index
+        ]
+        if not layer_names:
+            raise RuntimeError(f"layer {layer_index}: common tensor plan is empty")
+        layer_root = root / "common-layer-cache" / f"layer-{layer_index}"
+        layer_root.mkdir(parents=True, exist_ok=True)
+        layer_ingestor = SparseTensorRangeIngestor(catalog, layer_root, token=args.token)
+        manifest = {name: layer_ingestor.fetch_tensor(name) for name in layer_names}
+        layer_shards = sorted({
+            catalog["tensors"][name]["shard"] for name in layer_names
+        })
+        headers = {shard: verified_header(shard) for shard in layer_shards}
+        layer_runtime = LocalSparseTensorPayloadRuntime(
+            catalog, manifest, layer_root, headers, max_output_elements=1_000_000,
+        )
+        expected_bytes = sum(
+            int(catalog["tensors"][name]["payload_bytes"]) for name in layer_names
+        )
+        return layer_runtime, layer_root, layer_names, expected_bytes
+
+    def accumulate_stats(total: dict[str, int], current: dict[str, int]) -> None:
+        for key, value in current.items():
+            total[key] = total.get(key, 0) + int(value)
+
+    common_stats: dict[str, int] = {
+        "network_calls_by_runtime": 0,
+        "decoded_weights_written_to_disk": 0,
+        "verified_payload_tensors": 0,
+        "payload_read_bytes": 0,
+        "payload_read_operations": 0,
+        "verified_shards_headers": 0,
+    }
+    expert_stats_by_layer: dict[int, dict[str, int]] = {}
+    attention_status: dict[int, str] = {}
+    moe_reports: dict[int, dict[str, Any]] = {}
+    layer_results: dict[int, dict[str, Any]] = {}
+
+    decoder = KimiDecoderBlockResidualRuntime(
+        hidden_size=HIDDEN_SIZE, block_size=12, layer_count=93
+    )
     state = KimiDecoderResidualState.from_embeddings(
         synthetic_hidden(1, HIDDEN_SIZE), HIDDEN_SIZE
     )
 
-    residual_weights = {
-        layer_index: load_layer_residual_weights(runtime, catalog, layer_index=layer_index)
-        for layer_index in BLOCK_LAYERS
-    }
-    kda_runtimes = {
-        layer_index: KimiKDAProjectionRuntime.from_tensor_catalog(
-            runtime, catalog, layer_index=layer_index,
-            hidden_size=HIDDEN_SIZE, num_heads=NUM_HEADS,
-            head_dim=HEAD_DIM, conv_kernel_size=CONV_KERNEL_SIZE,
-        )
-        for layer_index in KDA_LAYERS
-    }
-    dsa_runtimes = {
-        layer_index: KimiDSAAttentionRuntime.from_tensor_catalog(
-            runtime, catalog, layer_index=layer_index,
-        )
-        for layer_index in DSA_LAYERS
-    }
+    def attention_for(layer_index: int, layer_runtime: LocalSparseTensorPayloadRuntime):
+        if layer_index in DSA_LAYERS:
+            attention_runtime = KimiDSAAttentionRuntime.from_tensor_catalog(
+                layer_runtime, catalog, layer_index=layer_index,
+            )
+        else:
+            attention_runtime = KimiKDAProjectionRuntime.from_tensor_catalog(
+                layer_runtime, catalog, layer_index=layer_index,
+                hidden_size=HIDDEN_SIZE, num_heads=NUM_HEADS,
+                head_dim=HEAD_DIM, conv_kernel_size=CONV_KERNEL_SIZE,
+            )
 
-    # Layer 0: real KDA plus dense SiTU-GLU MLP.
-    l0_prefix = f"language_model.model.layers.{LAYER0}."
-    def dense_layer0(hidden_rows: list[list[float]]) -> list[list[float]]:
-        gate = runtime.native_matmul(l0_prefix + "mlp.gate_proj.weight", hidden_rows)
-        up = runtime.native_matmul(l0_prefix + "mlp.up_proj.weight", hidden_rows)
-        activated = situ_glu(gate, up, beta=SITU_BETA, linear_beta=SITU_LINEAR_BETA)
-        del gate, up
-        output = runtime.native_matmul(l0_prefix + "mlp.down_proj.weight", activated)
-        del activated
-        return output
-
-    attention_status: dict[int, str] = {}
-    def attention_for(layer_index: int):
         def run_attention(hidden_rows: list[list[float]]) -> list[list[float]]:
             if layer_index in DSA_LAYERS:
-                result = dsa_runtimes[layer_index].forward(
+                result = attention_runtime.forward(
                     hidden_rows, include_output=True, input_is_normalized=True,
                 )
                 expected_status = "PASS_KIMI_MAPPED_DSA_MLA_CPU_ATTENTION"
             else:
-                result = kda_runtimes[layer_index].forward(hidden_rows)
+                result = attention_runtime.forward(hidden_rows)
                 expected_status = "PASS_KIMI_KDA_MAPPED_CPU_FORWARD"
             if result.get("status") != expected_status:
                 raise RuntimeError(
@@ -308,22 +336,51 @@ def main() -> int:
                 )
             output = result.get("output")
             if not isinstance(output, list) or len(output) != len(hidden_rows):
-                raise RuntimeError(f"layer {layer_index}: attention output missing or malformed")
+                raise RuntimeError(
+                    f"layer {layer_index}: attention output missing or malformed"
+                )
             attention_status[layer_index] = result["status"]
             return output
         return run_attention
 
+    # Layer 0: load only its tensors, execute, verify, and evict.
+    runtime0, common_root0, common_names0, common_expected0 = load_common_layer(LAYER0)
+    residual_weights0 = load_layer_residual_weights(runtime0, catalog, layer_index=LAYER0)
+    l0_prefix = f"language_model.model.layers.{LAYER0}."
+
+    def dense_layer0(hidden_rows: list[list[float]]) -> list[list[float]]:
+        gate = runtime0.native_matmul(l0_prefix + "mlp.gate_proj.weight", hidden_rows)
+        up = runtime0.native_matmul(l0_prefix + "mlp.up_proj.weight", hidden_rows)
+        activated = situ_glu(gate, up, beta=SITU_BETA, linear_beta=SITU_LINEAR_BETA)
+        del gate, up
+        output = runtime0.native_matmul(l0_prefix + "mlp.down_proj.weight", activated)
+        del activated
+        return output
+
     layer0_result = decoder.forward(
         None, layer_index=LAYER0, state=state,
-        weights=residual_weights[LAYER0],
-        attention=attention_for(LAYER0), mlp_or_moe=dense_layer0,
+        weights=residual_weights0,
+        attention=attention_for(LAYER0, runtime0),
+        mlp_or_moe=dense_layer0,
     )
+    layer0_stats = runtime0.stats()
+    if layer0_stats["verified_payload_tensors"] != len(common_names0):
+        raise RuntimeError("layer 0 common tensor hash count mismatch")
+    if layer0_stats["payload_read_bytes"] < common_expected0:
+        raise RuntimeError("layer 0 common payload readback incomplete")
+    if layer0_stats["network_calls_by_runtime"] != 0:
+        raise RuntimeError("layer 0 inference runtime unexpectedly used network")
+    accumulate_stats(common_stats, layer0_stats)
+    layer_results[LAYER0] = {
+        "block_residual_anchor_count": layer0_result["block_residual_anchor_count"]
+    }
     pending = layer0_result["pending_mlp_delta"]
+    shutil.rmtree(common_root0)
+    del runtime0, residual_weights0, layer0_result, layer0_stats
 
-    moe_reports: dict[int, dict[str, Any]] = {}
-    expert_runtimes: dict[int, LocalSparseTensorPayloadRuntime] = {}
-
-    def make_moe_backend(layer_index: int):
+    def make_moe_backend(
+        layer_index: int, layer_runtime: LocalSparseTensorPayloadRuntime
+    ):
         layer_prefix = f"language_model.model.layers.{layer_index}."
         report: dict[str, Any] = {}
         moe_reports[layer_index] = report
@@ -332,31 +389,31 @@ def main() -> int:
             if len(hidden_rows) != 1 or len(hidden_rows[0]) != HIDDEN_SIZE:
                 raise RuntimeError("MoE smoke requires one [1,7168] token")
             hidden = hidden_rows[0]
-            gate_logits = runtime.native_matmul(
+            gate_logits = layer_runtime.native_matmul(
                 layer_prefix + "block_sparse_moe.gate.weight", [hidden]
             )[0]
-            correction_bias = runtime.native_vector(
+            correction_bias = layer_runtime.native_vector(
                 layer_prefix + "block_sparse_moe.gate.e_score_correction_bias"
             )
             selected, route_weights = route_topk(gate_logits, correction_bias)
 
-            latent = runtime.native_matvec(
+            latent = layer_runtime.native_matvec(
                 layer_prefix + "block_sparse_moe.routed_expert_down_proj.weight", hidden
             )
-            latent_norm_weight = runtime.native_vector(
+            latent_norm_weight = layer_runtime.native_vector(
                 layer_prefix + "block_sparse_moe.routed_expert_norm.weight"
             )
-            shared_gate = runtime.native_matvec(
+            shared_gate = layer_runtime.native_matvec(
                 layer_prefix + "block_sparse_moe.shared_experts.gate_proj.weight", hidden
             )
-            shared_up = runtime.native_matvec(
+            shared_up = layer_runtime.native_matvec(
                 layer_prefix + "block_sparse_moe.shared_experts.up_proj.weight", hidden
             )
             shared_activated = situ_glu(
                 [shared_gate], [shared_up], beta=SITU_BETA,
                 linear_beta=SITU_LINEAR_BETA,
             )[0]
-            shared_output = runtime.native_matvec(
+            shared_output = layer_runtime.native_matvec(
                 layer_prefix + "block_sparse_moe.shared_experts.down_proj.weight",
                 shared_activated,
             )
@@ -382,156 +439,19 @@ def main() -> int:
                 )
 
             expert_root = root / f"selected-experts-layer-{layer_index}"
-            expert_ingestor = SparseTensorRangeIngestor(catalog, expert_root, token=args.token)
+            expert_ingestor = SparseTensorRangeIngestor(
+                catalog, expert_root, token=args.token
+            )
             expert_manifest = {
                 name: expert_ingestor.fetch_tensor(name) for name in expert_names
             }
             expert_headers = {
-                shard: fetch_verified_header(catalog, shard, expert_root, args.token)
-                for shard in sorted(expert_shards)
+                shard: verified_header(shard) for shard in sorted(expert_shards)
             }
             expert_runtime = LocalSparseTensorPayloadRuntime(
                 catalog, expert_manifest, expert_root, expert_headers,
                 max_output_elements=1_000_000,
             )
-            expert_runtimes[layer_index] = expert_runtime
-
-            routed_latent = [0.0] * MOE_LATENT_SIZE
-            expert_output_hashes: dict[str, str] = {}
-            for expert_id, mixing_weight in zip(selected, route_weights):
-                expert_prefix = (
-                    f"{layer_prefix}block_sparse_moe.experts.{expert_id}."
-                )
-                gate = expert_runtime.matvec(expert_prefix + "w1.weight_packed", latent)
-                up = expert_runtime.matvec(expert_prefix + "w3.weight_packed", latent)
-                activated = situ_glu(
-                    [gate], [up], beta=SITU_BETA,
-                    linear_beta=SITU_LINEAR_BETA,
-                )[0]
-                expert_output = expert_runtime.matvec(
-                    expert_prefix + "w2.weight_packed", activated
-                )
-                if len(expert_output) != MOE_LATENT_SIZE:
-                    raise RuntimeError(
-                        f"layer {layer_index} expert {expert_id}: invalid latent output width"
-                    )
-                routed_latent = [
-                    a + mixing_weight * b for a, b in zip(routed_latent, expert_output)
-                ]
-                expert_output_hashes[str(expert_id)] = hashlib.sha256(
-                    json.dumps(expert_output, separators=(",", ":"), allow_nan=False).encode()
-                ).hexdigest()
-                del gate, up, activated, expert_output
-
-            routed_latent = rms_norm_vector(routed_latent, latent_norm_weight, eps=1e-5)
-            routed_hidden = runtime.native_matvec(
-                layer_prefix + "block_sparse_moe.routed_expert_up_proj.weight",
-                routed_latent,
-            )
-            if len(routed_hidden) != HIDDEN_SIZE or len(shared_output) != HIDDEN_SIZE:
-                raise RuntimeError(f"layer {layer_index}: invalid shared/routed output width")
-            combined = [a + b for a, b in zip(routed_hidden, shared_output)]
-            if any(not math.isfinite(value) for value in combined):
-                raise RuntimeError(f"layer {layer_index}: non-finite MoE output")
-
-            report.update({
-                "selected_expert_ids": selected,
-                "selected_expert_weights": route_weights,
-                "selected_expert_count": len(selected),
-                "selected_expert_tensor_count": len(expert_names),
-                "selected_expert_tensor_names": expert_names,
-                "selected_expert_payload_bytes": expert_payload,
-                "selected_expert_shards": sorted(expert_shards),
-                "selected_expert_output_sha256": expert_output_hashes,
-                "router_scoring": "sigmoid(logits)",
-                "router_selection": "top16(sigmoid(logits)+e_score_correction_bias)",
-                "router_mixing": "renormalized unbiased sigmoid scores",
-                "router_groups": 1,
-                "topk_groups": 1,
-                "routed_scaling_factor": 1.0,
-                "moe_renormalize": True,
-                "latent_moe_use_norm": True,
-                "shared_experts_executed": 2,
-                "activation_situ_beta": SITU_BETA,
-                "activation_situ_linear_beta": SITU_LINEAR_BETA,
-            })
-            return [combined]
-        return run_moe
-
-    layer_results: dict[int, dict[str, Any]] = {LAYER0: layer0_result}
-    moe_reports: dict[int, dict[str, Any]] = {}
-    expert_runtimes: dict[int, LocalSparseTensorPayloadRuntime] = {}
-
-    def make_moe_backend(layer_index: int):
-        layer_prefix = f"language_model.model.layers.{layer_index}."
-        report: dict[str, Any] = {}
-        moe_reports[layer_index] = report
-
-        def run_moe(hidden_rows: list[list[float]]) -> list[list[float]]:
-            if len(hidden_rows) != 1 or len(hidden_rows[0]) != HIDDEN_SIZE:
-                raise RuntimeError("MoE smoke requires one [1,7168] token")
-            hidden = hidden_rows[0]
-            gate_logits = runtime.native_matmul(
-                layer_prefix + "block_sparse_moe.gate.weight", [hidden]
-            )[0]
-            correction_bias = runtime.native_vector(
-                layer_prefix + "block_sparse_moe.gate.e_score_correction_bias"
-            )
-            selected, route_weights = route_topk(gate_logits, correction_bias)
-
-            latent = runtime.native_matvec(
-                layer_prefix + "block_sparse_moe.routed_expert_down_proj.weight", hidden
-            )
-            latent_norm_weight = runtime.native_vector(
-                layer_prefix + "block_sparse_moe.routed_expert_norm.weight"
-            )
-            shared_gate = runtime.native_matvec(
-                layer_prefix + "block_sparse_moe.shared_experts.gate_proj.weight", hidden
-            )
-            shared_up = runtime.native_matvec(
-                layer_prefix + "block_sparse_moe.shared_experts.up_proj.weight", hidden
-            )
-            shared_activated = situ_glu(
-                [shared_gate], [shared_up], beta=SITU_BETA,
-                linear_beta=SITU_LINEAR_BETA,
-            )[0]
-            shared_output = runtime.native_matvec(
-                layer_prefix + "block_sparse_moe.shared_experts.down_proj.weight",
-                shared_activated,
-            )
-            del shared_gate, shared_up, shared_activated
-
-            expert_names: list[str] = []
-            expert_payload = 0
-            expert_shards: set[str] = set()
-            for expert_id in selected:
-                for suffix, (role, shape, dtype, storage) in EXPERT_TENSORS.items():
-                    name = f"{layer_prefix}block_sparse_moe.experts.{expert_id}.{suffix}"
-                    row = _record_contract(catalog, name, layer_index, (role, shape, dtype, storage))
-                    if row.get("expert") != expert_id or row.get("shared_expert") is not None:
-                        raise RuntimeError(f"{name}: expert identity metadata mismatch")
-                    expert_names.append(name)
-                    expert_payload += int(row["payload_bytes"])
-                    expert_shards.add(row["shard"])
-            if expert_payload > args.max_expert_payload_bytes:
-                raise RuntimeError(
-                    f"layer {layer_index}: selected expert payload {expert_payload} exceeds cap"
-                )
-
-            expert_root = root / f"selected-experts-layer-{layer_index}"
-            expert_ingestor = SparseTensorRangeIngestor(catalog, expert_root, token=args.token)
-            expert_manifest = {
-                name: expert_ingestor.fetch_tensor(name) for name in expert_names
-            }
-            expert_headers = {
-                shard: fetch_verified_header(catalog, shard, expert_root, args.token)
-                for shard in sorted(expert_shards)
-            }
-            expert_runtime = LocalSparseTensorPayloadRuntime(
-                catalog, expert_manifest, expert_root, expert_headers,
-                max_output_elements=1_000_000,
-            )
-            expert_runtimes[layer_index] = expert_runtime
 
             routed_latent = [0.0] * MOE_LATENT_SIZE
             expert_output_hashes: dict[str, str] = {}
@@ -540,8 +460,7 @@ def main() -> int:
                 gate = expert_runtime.matvec(expert_prefix + "w1.weight_packed", latent)
                 up = expert_runtime.matvec(expert_prefix + "w3.weight_packed", latent)
                 activated = situ_glu(
-                    [gate], [up], beta=SITU_BETA,
-                    linear_beta=SITU_LINEAR_BETA,
+                    [gate], [up], beta=SITU_BETA, linear_beta=SITU_LINEAR_BETA,
                 )[0]
                 expert_output = expert_runtime.matvec(
                     expert_prefix + "w2.weight_packed", activated
@@ -554,12 +473,14 @@ def main() -> int:
                     a + mixing_weight * b for a, b in zip(routed_latent, expert_output)
                 ]
                 expert_output_hashes[str(expert_id)] = hashlib.sha256(
-                    json.dumps(expert_output, separators=(",", ":"), allow_nan=False).encode()
+                    json.dumps(
+                        expert_output, separators=(",", ":"), allow_nan=False
+                    ).encode()
                 ).hexdigest()
                 del gate, up, activated, expert_output
 
             routed_latent = rms_norm_vector(routed_latent, latent_norm_weight, eps=1e-5)
-            routed_hidden = runtime.native_matvec(
+            routed_hidden = layer_runtime.native_matvec(
                 layer_prefix + "block_sparse_moe.routed_expert_up_proj.weight",
                 routed_latent,
             )
@@ -568,6 +489,26 @@ def main() -> int:
             combined = [a + b for a, b in zip(routed_hidden, shared_output)]
             if any(not math.isfinite(value) for value in combined):
                 raise RuntimeError(f"layer {layer_index}: non-finite MoE output")
+
+            expert_stats = expert_runtime.stats()
+            if expert_stats["verified_payload_tensors"] != len(expert_names):
+                raise RuntimeError(
+                    f"layer {layer_index}: selected expert tensor hash count mismatch"
+                )
+            if expert_stats["payload_read_bytes"] < expert_payload:
+                raise RuntimeError(
+                    f"layer {layer_index}: selected expert payload readback incomplete"
+                )
+            if expert_stats["network_calls_by_runtime"] != 0:
+                raise RuntimeError(
+                    f"layer {layer_index}: expert runtime unexpectedly used network"
+                )
+            if expert_stats["decoded_weights_written_to_disk"] != 0:
+                raise RuntimeError(
+                    f"layer {layer_index}: decoded expert weights written to disk"
+                )
+            expert_stats_by_layer[layer_index] = expert_stats
+            shutil.rmtree(expert_root)
 
             report.update({
                 "selected_expert_ids": selected,
@@ -593,16 +534,44 @@ def main() -> int:
             return [combined]
         return run_moe
 
-    pending = layer0_result["pending_mlp_delta"]
+    # One layer's common payloads and selected experts reside on disk at a time.
     for layer_index in MOE_LAYERS:
+        layer_runtime, common_root, common_names, common_expected = load_common_layer(
+            layer_index
+        )
+        residual_weights = load_layer_residual_weights(
+            layer_runtime, catalog, layer_index=layer_index
+        )
         result = decoder.forward(
             pending, layer_index=layer_index, state=state,
-            weights=residual_weights[layer_index],
-            attention=attention_for(layer_index),
-            mlp_or_moe=make_moe_backend(layer_index),
+            weights=residual_weights,
+            attention=attention_for(layer_index, layer_runtime),
+            mlp_or_moe=make_moe_backend(layer_index, layer_runtime),
         )
-        layer_results[layer_index] = result
+        layer_stats = layer_runtime.stats()
+        if layer_stats["verified_payload_tensors"] != len(common_names):
+            raise RuntimeError(
+                f"layer {layer_index}: common tensor hash count mismatch"
+            )
+        if layer_stats["payload_read_bytes"] < common_expected:
+            raise RuntimeError(
+                f"layer {layer_index}: common payload readback incomplete"
+            )
+        if layer_stats["network_calls_by_runtime"] != 0:
+            raise RuntimeError(
+                f"layer {layer_index}: common inference runtime unexpectedly used network"
+            )
+        if layer_stats["decoded_weights_written_to_disk"] != 0:
+            raise RuntimeError(
+                f"layer {layer_index}: decoded common weights written to disk"
+            )
+        accumulate_stats(common_stats, layer_stats)
         pending = result["pending_mlp_delta"]
+        layer_results[layer_index] = {
+            "block_residual_anchor_count": result["block_residual_anchor_count"]
+        }
+        shutil.rmtree(common_root)
+        del layer_runtime, residual_weights, result, layer_stats
 
     if state.next_layer_index != 72:
         raise RuntimeError(f"72-layer chaining stopped at layer {state.next_layer_index}")
@@ -611,7 +580,6 @@ def main() -> int:
             f"72-layer AttnRes should retain six block anchors, found {len(state.block_residual)}"
         )
 
-    common_stats = runtime.stats()
     if common_stats["verified_payload_tensors"] != len(expectations):
         raise RuntimeError("not all common layer tensors passed SHA-256 verification")
     if common_stats["payload_read_bytes"] < common_payload:
@@ -620,10 +588,9 @@ def main() -> int:
         raise RuntimeError("common inference runtime unexpectedly used network")
     if common_stats["decoded_weights_written_to_disk"] != 0:
         raise RuntimeError("decoded common weights were written to disk")
+    if set(expert_stats_by_layer) != set(MOE_LAYERS):
+        raise RuntimeError("not every MoE layer produced a verified expert runtime report")
 
-    expert_stats_by_layer = {
-        layer: expert_runtimes[layer].stats() for layer in MOE_LAYERS
-    }
     for layer in MOE_LAYERS:
         stats = expert_stats_by_layer[layer]
         selected_names = moe_reports[layer]["selected_expert_tensor_names"]
@@ -738,6 +705,11 @@ def main() -> int:
         "full_shard_downloaded": False,
         "network_calls_by_inference_runtime": 0,
         "decoded_weights_written_to_disk": 0,
+        "bounded_layer_cache_eviction": True,
+        "common_layer_payload_cache_evicted_after_each_layer": True,
+        "selected_expert_payload_cache_evicted_after_each_layer": True,
+        "common_cache_evicted_layer_count": len(BLOCK_LAYERS),
+        "expert_cache_evicted_layer_count": len(MOE_LAYERS),
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
