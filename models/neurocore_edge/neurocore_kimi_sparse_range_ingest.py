@@ -184,9 +184,12 @@ class SparseTensorRangeIngestor:
                     last_error = LocalWeightUnavailable(
                         f"{shard_name}: transient HTTP range status {status}"
                     )
-                    if attempt + 1 < self.max_attempts:
-                        continue
-                    raise last_error
+                    if attempt + 1 >= self.max_attempts:
+                        raise last_error
+                    delay = min(self.backoff_base_seconds * (2 ** attempt), 20.0)
+                    if delay:
+                        self.sleep(delay)
+                    continue
                 if status != 206:
                     raise LocalWeightUnavailable(
                         f"{shard_name}: range status {status}; full shard fallback refused"
