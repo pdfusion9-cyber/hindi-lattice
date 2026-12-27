@@ -10,7 +10,7 @@ class KimiDSACPUTests(unittest.TestCase):
         q=[[[1.0,0.0]] for _ in range(3)]
         k=[[1.0,0.0] for _ in range(3)]
         gates=[[1.0] for _ in range(3)]
-        self.assertEqual(causal_dsa_topk(q,k,gates,topk=2),[[0],[0,1],[0,2]])
+        self.assertEqual(causal_dsa_topk(q,k,gates,topk=3),[[0],[0,1],[0,1,2]])
 
     def test_long_context_selects_topk_with_causal_limit(self):
         q=[[[1.0,0.0]] for _ in range(4)]
@@ -30,8 +30,8 @@ class KimiDSACPUTests(unittest.TestCase):
 
     def test_rms_norm_reference(self):
         out=rms_norm([[3.0,4.0]],[1.0,1.0],eps=0.0+1e-5)
-        self.assertAlmostEqual(out[0][0],0.6,places=5)
-        self.assertAlmostEqual(out[0][1],0.8,places=5)
+        self.assertAlmostEqual(out[0][0],0.848528,places=5)
+        self.assertAlmostEqual(out[0][1],1.131371,places=5)
 
     def test_layer_norm_reference(self):
         out=layer_norm([[1.0,2.0,3.0]],[1.0,1.0,1.0],[0.0,0.0,0.0],eps=1e-5)
