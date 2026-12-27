@@ -145,6 +145,8 @@ def main() -> int:
     stats = runtime.stats()
     if stats.get("verified_payload_tensors") != len(names):
         raise RuntimeError("not all 9 residual vector payload hashes were verified")
+    if stats.get("payload_read_bytes", 0) < payload_bytes:
+        raise RuntimeError("not all nine residual tensor payload bytes were actually read")
     if stats.get("network_calls_by_runtime") != 0:
         raise RuntimeError("local residual runtime unexpectedly used network")
     if stats.get("decoded_weights_written_to_disk") != 0:
