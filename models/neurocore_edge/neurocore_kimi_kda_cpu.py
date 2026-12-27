@@ -111,14 +111,14 @@ def kda_delta_rule_step(
 ) -> tuple[list[list[float]], KDAState]:
     """One token KDA delta-rule step for heads with shared key/value dimensions.
 
-    Per head:
-      S <- exp(log_decay) * S
+    Per head, with state S laid out [key_dim, value_dim]:
+      S[i,:] <- exp(log_decay[i]) * S[i,:]  (per-key-dimension decay)
       residual <- v - k^T S
       S <- S + beta * k outer residual
       output <- (q * scale)^T S
 
-    Inputs q/k are L2-normalized upstream by the model projection path. The
-    log_decay input is already transformed by the checkpoint's decay-gate path.
+    The gate width is key_dim, not value_dim. Inputs q/k are L2-normalized
+    upstream; log_decay is already transformed by the checkpoint decay path.
     """
     heads = len(query)
     if heads < 1 or len(key) != heads or len(value) != heads or len(beta) != heads or len(log_decay) != heads:
@@ -130,7 +130,7 @@ def kda_delta_rule_step(
     k = [_finite_vector(row, "key head", key_dim) for row in key]
     v = [_finite_vector(row, "value head", value_dim) for row in value]
     b = _finite_vector(beta, "beta", heads)
-    decay = [_finite_vector(row, "log_decay head", value_dim) for row in log_decay]
+    decay = [_finite_vector(row, "log_decay head", key_dim) for row in log_decay]
     state.validate(heads, key_dim, value_dim)
     q_scale = 1.0 / math.sqrt(key_dim) if scale is None else float(scale)
     if not math.isfinite(q_scale):
@@ -142,7 +142,7 @@ def kda_delta_rule_step(
             raise KDAError("beta gate must be in [0,1]")
         matrix = state.values[h]
         decayed = [
-            [matrix[i][j] * math.exp(max(-80.0, min(0.0, decay[h][j])))
+            [matrix[i][j] * math.exp(max(-80.0, min(0.0, decay[h][i])))
              for j in range(value_dim)]
             for i in range(key_dim)
         ]
