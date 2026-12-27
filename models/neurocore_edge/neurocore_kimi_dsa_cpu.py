@@ -46,6 +46,7 @@ ATTENTION_SHAPES = {
     "self_attn.indexer.weights_proj.weight": [INDEX_HEADS, HIDDEN_SIZE],
 }
 NORM_SHAPES = {
+    "input_layernorm.weight": [HIDDEN_SIZE],
     "self_attn.q_a_layernorm.weight": [Q_LORA_RANK],
     "self_attn.kv_a_layernorm.weight": [KV_LORA_RANK],
     "self_attn.indexer.k_norm.weight": [INDEX_HEAD_DIM],
@@ -204,6 +205,7 @@ class KimiDSAProjectionKeys:
     index_q: str
     index_k: str
     index_weights: str
+    input_norm: str
     q_a_norm: str
     kv_a_norm: str
     index_k_norm_weight: str
@@ -246,6 +248,7 @@ class KimiDSAAttentionRuntime:
             index_q=prefix + "self_attn.indexer.wq_b.weight",
             index_k=prefix + "self_attn.indexer.wk.weight",
             index_weights=prefix + "self_attn.indexer.weights_proj.weight",
+            input_norm=prefix + "input_layernorm.weight",
             q_a_norm=prefix + "self_attn.q_a_layernorm.weight",
             kv_a_norm=prefix + "self_attn.kv_a_layernorm.weight",
             index_k_norm_weight=prefix + "self_attn.indexer.k_norm.weight",
@@ -263,10 +266,11 @@ class KimiDSAAttentionRuntime:
                     keys.index_q: (ATTENTION_SHAPES["self_attn.indexer.wq_b.weight"], "attention"),
                     keys.index_k: (ATTENTION_SHAPES["self_attn.indexer.wk.weight"], "attention"),
                     keys.index_weights: (ATTENTION_SHAPES["self_attn.indexer.weights_proj.weight"], "attention"),
-                    keys.q_a_norm: ([Q_LORA_RANK], "normalization"),
-                    keys.kv_a_norm: ([KV_LORA_RANK], "normalization"),
-                    keys.index_k_norm_weight: ([INDEX_HEAD_DIM], "normalization"),
-                    keys.index_k_norm_bias: ([INDEX_HEAD_DIM], "normalization")}
+                    keys.input_norm: ([HIDDEN_SIZE], "normalization"),
+                    keys.q_a_norm: ([Q_LORA_RANK], "attention"),
+                    keys.kv_a_norm: ([KV_LORA_RANK], "attention"),
+                    keys.index_k_norm_weight: ([INDEX_HEAD_DIM], "attention"),
+                    keys.index_k_norm_bias: ([INDEX_HEAD_DIM], "attention")}
         for name, (shape, role) in expected.items():
             row = tensors.get(name)
             if not isinstance(row, Mapping):
@@ -300,6 +304,8 @@ class KimiDSAAttentionRuntime:
         if len(pos) != seq_len or any(type(p) is not int or p < 0 for p in pos):
             raise KimiDSAError("positions must contain one non-negative integer per token")
 
+        input_norm_weight = self.tensor_runtime.native_vector(self.keys.input_norm)
+        hidden = rms_norm(hidden, input_norm_weight)
         q_lora_raw = self.tensor_runtime.native_matmul(self.keys.q_a, hidden)
         q_a_weight = self.tensor_runtime.native_vector(self.keys.q_a_norm)
         q_lora = rms_norm(q_lora_raw, q_a_weight)
@@ -382,12 +388,13 @@ class KimiDSAAttentionRuntime:
             "attention_heads": NUM_HEADS,
             "safety": {
                 "all_projection_weights_from_pinned_map": True,
-                "input_assumed_post_input_layernorm": True,
+                "input_layernorm_applied_from_pinned_checkpoint": True,
+                "synthetic_hidden_input": True,
                 "indexer_rope_dim": 0,
                 "mla_use_nope": True,
                 "main_attention_rotary_applied": False,
                 "indexer_unquantized_cpu_reference": True,
-                "decoder_residual_and_norm_path_included": False,
+                "decoder_residual_and_post_attention_norm_path_included": False,
                 "mlp_or_moe_path_included": False,
                 "tokenizer_or_real_prompt_embeddings_used": False,
                 "autoregressive_generation": False,
