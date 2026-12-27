@@ -156,9 +156,17 @@ class LocalOnlyRuntimeTests(unittest.TestCase):
               'tensors':{tensor:{'name':tensor,'shard':shard,'data_offsets':[0,len(payload)],'payload_start':len(header),
                 'payload_end':len(header)+len(payload),'payload_bytes':len(payload),'dtype':'F32','shape':[2],
                 'role':'router','storage_kind':'native','layer':1,'expert':None}}}
+            # An unrelated shard in the full-model catalog must not require a
+            # header download for this one-tensor sparse runtime.
+            catalog['shards']['model-00002-of-000096.safetensors']={
+                'data_start':8,'shard_size':8,'header_sha256':'0'*64
+            }
+            catalog['shard_count']=2
             manifest={tensor:{'file':'p','bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest()}}
             rt=LocalSparseTensorPayloadRuntime(catalog,manifest,root/'payloads',{shard:root/'headers'/'h'})
             self.assertEqual(rt.native_vector(tensor),[0.25,-0.5]); self.assertEqual(rt.stats()['network_calls_by_runtime'],0)
+            with self.assertRaisesRegex(LocalWeightUnavailable,'verified local header file is missing'):
+                LocalSparseTensorPayloadRuntime(catalog,manifest,root/'payloads',{})
     def test_sparse_payload_runtime_rejects_bad_payload_digest(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp); shard='model-00001-of-000096.safetensors'; tensor='layer.1.block_sparse_moe.gate.e_score_correction_bias'
