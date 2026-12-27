@@ -40,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-complete-tensor-map -D artifacts
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
           find artifacts -type f -maxdepth 3 -print
       - name: Decode map and fetch exact ranges for one routed layer
         working-directory: models/neurocore_edge
