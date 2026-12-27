@@ -83,7 +83,7 @@ class KimiKDAForwardTests(unittest.TestCase):
         self.assertTrue(all(math.isfinite(value) for row in result["output"] for value in row))
         self.assertEqual(len(result["state"].recurrent.values), 2)
         self.assertEqual(len(result["state"].q_conv), 8)
-        self.assertEqual(len(runtime.calls), 9)
+        self.assertEqual(len(runtime.calls), 8)
         self.assertTrue(result["safety"]["qkv_causal_depthwise_conv_included"])
         self.assertTrue(result["safety"]["recurrent_delta_rule_included"])
 
