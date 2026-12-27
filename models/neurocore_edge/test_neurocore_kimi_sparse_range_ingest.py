@@ -132,7 +132,10 @@ class SparseRangeIngestTests(unittest.TestCase):
             self.assertEqual(len(session.calls), 1)
 
     def test_truncated_body_retries_and_never_caches_partial(self):
-        session = Session([Response(body=PAYLOAD[:-3]), Response()])
+        truncated = Response(body=PAYLOAD[:-3])
+        # The server declares the full range length, then closes the stream early.
+        truncated.headers["Content-Length"] = str(len(PAYLOAD))
+        session = Session([truncated, Response()])
         with tempfile.TemporaryDirectory() as tmp:
             result = SparseTensorRangeIngestor(
                 catalog(), tmp, session=session, max_attempts=2,
