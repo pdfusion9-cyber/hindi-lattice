@@ -55,10 +55,15 @@ def main():
     for expert_id in selected:
         keys=expert_keys[expert_id]
         for name in (keys.gate,keys.up,keys.down):
-            packed=manifest.setdefault(name,ingest.fetch_tensor(name))
+            packed=ingest.fetch_tensor(name)
+            manifest[name]=packed
             scale=name[:-len(".weight_packed")]+".weight_scale"
-            manifest.setdefault(scale,ingest.fetch_tensor(scale))
-            headers[packed["source_shard"]]=fetch_header(catalog,packed["source_shard"],root,args.token)
+            scale_record=ingest.fetch_tensor(scale)
+            manifest[scale]=scale_record
+            for source_record in (packed,scale_record):
+                shard_name=source_record["source_shard"]
+                if shard_name not in headers:
+                    headers[shard_name]=fetch_header(catalog,shard_name,root,args.token)
     runtime=LocalSparseTensorPayloadRuntime(catalog,manifest,root,headers)
     block=KimiLocalMoEBlock.from_tensor_catalog(runtime,catalog,layer_index=layer,top_k=16,num_experts=896,hidden_size=7168,routed_hidden_size=3584,moe_intermediate_size=3072,renormalize=True,routed_scaling_factor=1.0,latent_moe_use_norm=True,rms_norm_eps=1e-5,situ_beta=4.0,situ_linear_beta=25.0,shared_expert_intermediate_size=6144)
     result=block.forward(hidden)
