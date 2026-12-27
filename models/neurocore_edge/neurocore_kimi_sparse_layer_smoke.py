@@ -39,7 +39,7 @@ def main():
         raise RuntimeError("map is not the pinned Kimi model/revision")
     root=Path(args.cache); ingest=SparseTensorRangeIngestor(catalog,root,token=args.token)
     layer=args.layer; prefix=f'language_model.model.layers.{layer}.block_sparse_moe.'
-    native=[prefix+"gate.weight",prefix+"gate.e_score_correction_bias",prefix+"routed_expert_down_proj.weight",prefix+"routed_expert_up_proj.weight",prefix+"routed_expert_norm.weight"]
+    native=[prefix+"gate.weight",prefix+"gate.e_score_correction_bias",prefix+"routed_expert_down_proj.weight",prefix+"routed_expert_up_proj.weight",prefix+"routed_expert_norm.weight",prefix+"shared_experts.gate_proj.weight",prefix+"shared_experts.up_proj.weight",prefix+"shared_experts.down_proj.weight"]
     manifest={}
     headers={}
     for name in native:
