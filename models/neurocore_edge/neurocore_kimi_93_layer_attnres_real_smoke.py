@@ -156,7 +156,7 @@ def rms_norm_vector(values: Sequence[float], weight: Sequence[float], eps: float
     return [float(x) * inverse * float(gamma) for x, gamma in zip(values, weight)]
 
 
-def _record_contract(catalog: dict[str, Any], name: str, layer: int, expected: tuple) -> dict[str, Any]:
+def _record_contract(catalog: dict[str, Any], name: str, layer: int | None, expected: tuple) -> dict[str, Any]:
     role, shape, dtype, storage = expected
     row = catalog["tensors"].get(name)
     if (not isinstance(row, dict) or row.get("name") != name
@@ -233,7 +233,8 @@ def main() -> int:
         for suffix, expected in LAYER1_MOE.items():
             expectations[layer_prefix + suffix] = (layer_index, expected)
 
-    FINAL_LAYER_INDEX = 93
+    # Model-level output tensors have a null layer locator in the pinned NCMAP inventory.
+    FINAL_LAYER_INDEX = None
     final_residual_contracts = {
         "output_attn_res_norm.weight": ("normalization", [HIDDEN_SIZE], "BF16", "native"),
         "output_attn_res_proj.weight": ("residual_projection", [1, HIDDEN_SIZE], "BF16", "native"),
@@ -274,7 +275,7 @@ def main() -> int:
             header_path.unlink(missing_ok=True)
         return fetch_verified_header(catalog, shard_name, header_cache_root, args.token)
 
-    def load_common_layer(layer_index: int):
+    def load_common_layer(layer_index: int | None):
         layer_names = [
             name for name, (declared_layer, _) in expectations.items()
             if declared_layer == layer_index
