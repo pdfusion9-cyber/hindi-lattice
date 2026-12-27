@@ -58,6 +58,29 @@ class KimiDSACPUTests(unittest.TestCase):
         with self.assertRaises(KimiDSAError):
             dsa_topk_for_query([[1.0,0.0]],[[1.0,0.0]],[1.0,2.0],topk=1)
 
+
+    def test_head_gate_and_query_scales_match_official_factorized_score(self):
+        # Official reference applies q_scale=1/sqrt(head_dim) and
+        # head_gate_scale=1/sqrt(num_heads) separately before ReLU-dot sum.
+        q=[[1.0,0.0],[0.0,1.0]]
+        keys=[[1.0,0.0],[0.0,1.0],[1.0,1.0]]
+        gates=[1.0,1.0]
+        direct=[]
+        for key in keys:
+            direct.append(sum(
+                max(0.0,sum(a*b for a,b in zip(head,key)))
+                * gate / (2.0**0.5) / (2.0**0.5)
+                for head,gate in zip(q,gates)
+            ))
+        self.assertEqual(direct,[0.5,0.5,1.0])
+        self.assertEqual(
+            dsa_topk_for_query(q,keys,gates,topk=2),
+            [i for _,i in sorted(
+                ((score,i) for i,score in enumerate(direct)),
+                key=lambda row:(-row[0],row[1])
+            )[:2]]
+        )
+
     def test_pinned_layer_contract_is_24_layers(self):
         self.assertEqual(len(NON_KDA_LAYER_INDICES),24)
         self.assertEqual(ATTENTION_SHAPES["self_attn.q_a_proj.weight"],[1536,7168])
