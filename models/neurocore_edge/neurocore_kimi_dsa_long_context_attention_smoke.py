@@ -100,7 +100,7 @@ def main() -> int:
     parser.add_argument("--layer", type=int, default=3)
     parser.add_argument("--sequence-length", type=int, default=INDEX_TOPK + 1)
     parser.add_argument("--chunk-size", type=int, default=16)
-    parser.add_argument("--query-window-size", type=int, default=8)
+    parser.add_argument("--query-window-size", type=int, default=32)
     parser.add_argument("--max-payload-bytes", type=int, default=800_000_000)
     parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
     parser.add_argument("--output", type=Path, default=Path("dsa-long-context-attention-report.json"))
@@ -112,8 +112,8 @@ def main() -> int:
         raise ValueError(f"this smoke requires exactly {INDEX_TOPK + 1} context tokens")
     if not 1 <= args.chunk_size <= 64:
         raise ValueError("chunk size must be in 1..64")
-    if not 1 <= args.query_window_size <= 16 or args.query_window_size > args.sequence_length:
-        raise ValueError("query window size must be in 1..16 and no larger than the context")
+    if not 1 <= args.query_window_size <= 32 or args.query_window_size > args.sequence_length:
+        raise ValueError("query window size must be in 1..32 and no larger than the context")
     if args.max_payload_bytes <= 0:
         raise ValueError("payload budget must be positive")
 
