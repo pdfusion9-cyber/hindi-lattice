@@ -12,6 +12,9 @@ on:
       - models/neurocore_edge/audit_kimi_kda_tensor_map.py
       - models/neurocore_edge/test_audit_kimi_kda_tensor_map.py
       - models/neurocore_edge/test_neurocore_kimi_kda_runtime.py
+      - models/neurocore_edge/neurocore_kimi_kda_stream.py
+      - models/neurocore_edge/test_neurocore_kimi_kda_stream.py
+      - models/neurocore_edge/test_neurocore_kimi_kda_forward.py
       - models/neurocore_edge/neurocore_kimi_cpu_moe.py
       - models/neurocore_edge/test_neurocore_kimi_cpu_moe.py
       - models/neurocore_edge/test_neurocore_kimi_local_weight_runtime.py
