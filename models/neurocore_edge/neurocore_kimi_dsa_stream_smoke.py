@@ -36,7 +36,7 @@ def main():
  rt=LocalSparseTensorPayloadRuntime(cat,manifest,root,headers,max_output_elements=1_000_000)
  att=KimiDSAAttentionRuntime.from_tensor_catalog(rt,cat,layer_index=a.layer,index_topk=2048)
  hidden=synthetic_hidden(a.sequence_length)
- full=att.forward(hidden)
+ full=att.forward(hidden,include_output=True)
  state=KimiDSAState.empty(a.layer);chunk_outputs=[];chunk_selected=[]
  for start in range(0,a.sequence_length,a.chunk_size):
   end=min(start+a.chunk_size,a.sequence_length)
