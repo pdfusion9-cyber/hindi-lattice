@@ -1,0 +1,37 @@
+name: NeuroCore Kimi decoder AttnRes runtime tests
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_decoder_block_residual.py
+      - models/neurocore_edge/test_neurocore_kimi_decoder_block_residual.py
+      - .github/workflows/neurocore_kimi_decoder_block_residual.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  attnres-cpu-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile residual runtime and tests
+        run: |
+          python -m py_compile \
+            models/neurocore_edge/neurocore_kimi_decoder_block_residual.py \
+            models/neurocore_edge/test_neurocore_kimi_decoder_block_residual.py
+      - name: Run AttnRes math and ordered 93-layer state tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_neurocore_kimi_decoder_block_residual.py
