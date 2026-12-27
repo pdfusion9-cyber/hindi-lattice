@@ -15,7 +15,10 @@ class Kimi93LayerPlanTests(unittest.TestCase):
     def test_exact_93_layer_coverage(self):
         self.assertEqual(BLOCK_LAYERS, tuple(range(93)))
         self.assertEqual(DSA_LAYERS, tuple(range(3, 92, 4)) + (92,))
+        self.assertEqual(len(DSA_LAYERS), 24)
+        self.assertEqual(len(set(DSA_LAYERS)), 24)
         self.assertEqual(len(KDA_LAYERS), 69)
+        self.assertNotIn(92, KDA_LAYERS)
         self.assertTrue(set(KDA_LAYERS).isdisjoint(DSA_LAYERS))
         self.assertEqual(set(KDA_LAYERS) | set(DSA_LAYERS), set(range(93)))
 
