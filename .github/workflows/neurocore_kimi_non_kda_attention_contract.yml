@@ -1,0 +1,54 @@
+name: NeuroCore pinned Kimi non-KDA attention contract
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/audit_kimi_non_kda_attention_contract.py
+      - models/neurocore_edge/test_audit_kimi_non_kda_attention_contract.py
+      - models/neurocore_edge/kimi_full_model_map_codec.py
+      - .github/workflows/neurocore_kimi_non_kda_attention_contract.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  non-kda-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout pinned NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run contract unit tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_audit_kimi_non_kda_attention_contract.py
+      - name: Download verified metadata map artifact only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice \
+            -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
+          test -s artifacts/kimi-full-global-atom-map.ncmap
+      - name: Validate all 24 pinned non-KDA attention layers
+        working-directory: models/neurocore_edge
+        run: |
+          python audit_kimi_non_kda_attention_contract.py \
+            --map ../../artifacts/kimi-full-global-atom-map.ncmap \
+            --output ../../kimi-non-kda-attention-contract.json
+      - name: Upload non-KDA attention contract report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-non-kda-attention-contract
+          path: kimi-non-kda-attention-contract.json
+          if-no-files-found: error
+          retention-days: 30
