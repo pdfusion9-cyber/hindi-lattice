@@ -483,7 +483,8 @@ class KimiDSAAttentionRuntime:
         }
 
     def forward(self, hidden_states: Sequence[Sequence[float]],
-                positions: Sequence[int] | None = None) -> dict[str, Any]:
+                positions: Sequence[int] | None = None,
+                *, include_output: bool = False) -> dict[str, Any]:
         """Run one DSA attention sublayer from the pre-norm hidden-state rows."""
         if not isinstance(hidden_states, Sequence) or isinstance(hidden_states, (str, bytes)) or not hidden_states:
             raise KimiDSAError("hidden_states must be a non-empty token sequence")
@@ -563,7 +564,7 @@ class KimiDSAAttentionRuntime:
         digest = hashlib.sha256(
             json.dumps(flat_output, separators=(",", ":"), allow_nan=False).encode()
         ).hexdigest()
-        return {
+        result = {
             "status": "PASS_KIMI_MAPPED_DSA_MLA_CPU_ATTENTION",
             "layer_index": self.layer_index,
             "sequence_length": seq_len,
@@ -591,3 +592,6 @@ class KimiDSAAttentionRuntime:
                 "full_transformer_generation": False,
             },
         }
+        if include_output:
+            result["output"] = output
+        return result
