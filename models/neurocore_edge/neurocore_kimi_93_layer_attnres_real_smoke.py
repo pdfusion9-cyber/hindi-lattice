@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Execute the complete 93-layer Kimi K3.1 decoder using eight 12-layer AttnRes blocks and final output residual.
 
-The pinned map uses the four-layer DSA/MLA cadence at layers 3,7,...,91; the other
-layers use KDA. Layer 0 has a dense SiTU MLP; layers 1-92 use their own checkpoint
+The pinned map uses the four-layer DSA/MLA cadence at layers 3,7,...,91, with
+its map-confirmed terminal DSA/MLA layer at 92; all remaining layers use KDA. Layer 0 has a dense SiTU MLP; layers 1-92 use their own checkpoint
 router, selected top-16 MXFP4 experts, latent-MoE projections and shared experts.
 All layer deltas are chained through eight 12-layer AttnRes blocks, with the final
 block containing layers 84-92. The model-level final AttnRes and RMSNorm are applied.
@@ -46,7 +46,7 @@ LAYER0 = 0
 LAYER1 = 1
 LAYER2 = 2
 BLOCK_LAYERS = tuple(range(93))
-DSA_LAYERS = tuple(range(3, 92, 4)) + (92,) + (92,)
+DSA_LAYERS = tuple(range(3, 92, 4)) + (92,)
 KDA_LAYERS = tuple(layer for layer in BLOCK_LAYERS if layer not in DSA_LAYERS)
 MOE_LAYERS = tuple(range(1, 93))
 
