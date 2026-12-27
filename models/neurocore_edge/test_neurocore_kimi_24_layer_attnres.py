@@ -1,4 +1,5 @@
 from __future__ import annotations
+import math
 import unittest
 from neurocore_kimi_24_layer_attnres_real_smoke import (
     BLOCK_LAYERS, DSA_LAYERS, KDA_LAYERS, MOE_LAYERS,
