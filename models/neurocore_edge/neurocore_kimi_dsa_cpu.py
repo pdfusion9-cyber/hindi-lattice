@@ -294,7 +294,7 @@ class KimiDSAAttentionRuntime:
 
     def forward(self, hidden_states: Sequence[Sequence[float]],
                 positions: Sequence[int] | None = None) -> dict[str, Any]:
-        """Run the DSA attention sublayer; caller supplies post-input-LayerNorm states."""
+        """Run one DSA attention sublayer from the pre-norm hidden-state rows."""
         if not isinstance(hidden_states, Sequence) or isinstance(hidden_states, (str, bytes)) or not hidden_states:
             raise KimiDSAError("hidden_states must be a non-empty token sequence")
         hidden = [_finite_vector(row, HIDDEN_SIZE, f"hidden state {i}")
