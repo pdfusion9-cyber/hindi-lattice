@@ -36,7 +36,6 @@ from neurocore_kimi_decoder_block_residual import (
     KimiDecoderResidualState,
     load_layer_residual_weights,
 )
-from neurocore_kimi_layer0_real_block_smoke import situ_glu
 
 
 LAYER0 = 0
@@ -99,6 +98,36 @@ def route_topk(
         raise RuntimeError("selected unbiased sigmoid scores have invalid normalizer")
     weights = [scores[index] / denominator for index in chosen]
     return chosen, weights
+
+
+def situ_glu(
+    gate_rows: Sequence[Sequence[float]],
+    up_rows: Sequence[Sequence[float]],
+    *,
+    beta: float = SITU_BETA,
+    linear_beta: float = SITU_LINEAR_BETA,
+) -> list[list[float]]:
+    """Width-generic Kimi SiTU-GLU for dense, shared, and routed expert widths."""
+    if not math.isfinite(beta) or beta <= 0 or not math.isfinite(linear_beta) or linear_beta <= 0:
+        raise ValueError("SiTU beta values must be positive and finite")
+    if len(gate_rows) != len(up_rows) or not gate_rows:
+        raise ValueError("SiTU gate/up token counts must match and be non-empty")
+    result: list[list[float]] = []
+    for token, (gate_row, up_row) in enumerate(zip(gate_rows, up_rows)):
+        if len(gate_row) != len(up_row) or not gate_row:
+            raise ValueError(f"SiTU token {token}: gate/up widths must match and be non-empty")
+        output = []
+        for gate_value, up_value in zip(gate_row, up_row):
+            gate_value, up_value = float(gate_value), float(up_value)
+            if not math.isfinite(gate_value) or not math.isfinite(up_value):
+                raise ValueError("SiTU inputs must be finite")
+            gate_activation = beta * math.tanh(gate_value / beta) / (
+                1.0 + math.exp(-max(-80.0, min(80.0, gate_value)))
+            )
+            up_activation = linear_beta * math.tanh(up_value / linear_beta)
+            output.append(gate_activation * up_activation)
+        result.append(output)
+    return result
 
 
 def rms_norm_vector(values: Sequence[float], weight: Sequence[float], eps: float = 1e-5) -> list[float]:
@@ -327,12 +356,18 @@ def main() -> int:
             "selected_expert_weights": route_weights,
             "selected_expert_count": len(selected),
             "selected_expert_tensor_count": len(expert_names),
+            "selected_expert_tensor_names": expert_names,
             "selected_expert_payload_bytes": expert_payload,
             "selected_expert_shards": sorted(expert_shards),
             "selected_expert_output_sha256": expert_output_hashes,
             "router_scoring": "sigmoid(logits)",
             "router_selection": "top16(sigmoid_score + e_score_correction_bias)",
             "router_mixing": "renormalized unbiased sigmoid scores",
+            "router_groups": 1,
+            "topk_groups": 1,
+            "routed_scaling_factor": 1.0,
+            "moe_renormalize": True,
+            "latent_moe_use_norm": True,
             "shared_experts_executed": 2,
             "shared_output_added_after_routed_up_projection": True,
             "latent_moe_norm_applied": True,
@@ -361,10 +396,8 @@ def main() -> int:
     total_expected_payload = common_payload + moe_report["selected_expert_payload_bytes"]
     if common_stats["verified_payload_tensors"] != len(expectations):
         raise RuntimeError("not all common layer tensors passed SHA-256 verification")
-    if expert_stats["verified_payload_tensors"] != len(moe_report["selected_expert_tensor_names"] if "selected_expert_tensor_names" in moe_report else []):
-        # Count is checked explicitly below from the selected expert count.
-        if expert_stats["verified_payload_tensors"] != MOE_TOP_K * len(EXPERT_TENSORS):
-            raise RuntimeError("not all selected MXFP4 expert tensors passed SHA-256 verification")
+    if expert_stats["verified_payload_tensors"] != len(moe_report["selected_expert_tensor_names"]):
+        raise RuntimeError("not all selected MXFP4 expert tensors passed SHA-256 verification")
     if total_read < total_expected_payload:
         raise RuntimeError("not all common and selected expert payload bytes were read")
     if common_stats["network_calls_by_runtime"] != 0 or expert_stats["network_calls_by_runtime"] != 0:
@@ -406,6 +439,8 @@ def main() -> int:
             "latent_hidden_size": MOE_LATENT_SIZE,
             "routed_intermediate_size": MOE_INTERMEDIATE_SIZE,
             "latent_moe_norm_applied": True,
+            "activation_situ_beta": SITU_BETA,
+            "activation_situ_linear_beta": SITU_LINEAR_BETA,
         },
         "attnres_block_size": 12,
         "block_residual_anchor_count": l1_result["block_residual_anchor_count"],
