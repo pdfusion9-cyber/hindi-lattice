@@ -294,7 +294,7 @@ def main() -> int:
         def run_attention(hidden_rows: list[list[float]]) -> list[list[float]]:
             if layer_index in DSA_LAYERS:
                 result = dsa_runtimes[layer_index].forward(
-                    hidden_rows, input_is_normalized=True,
+                    hidden_rows, include_output=True, input_is_normalized=True,
                 )
                 expected_status = "PASS_KIMI_MAPPED_DSA_MLA_CPU_ATTENTION"
             else:
