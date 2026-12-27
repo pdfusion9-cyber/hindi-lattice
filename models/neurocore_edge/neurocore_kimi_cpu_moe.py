@@ -450,7 +450,7 @@ class KimiLocalMoEBlock:
             (keys.correction_bias, "router", "F32", [num_experts]),
             (keys.latent_down, "routed_latent", "BF16", [routed_hidden_size, hidden_size]),
             (keys.latent_up, "routed_latent", "BF16", [hidden_size, routed_hidden_size]),
-            (keys.routed_norm, "normalization", "BF16", [routed_hidden_size]),
+            (keys.routed_norm, "routed_latent", "BF16", [routed_hidden_size]),
             (keys.shared_gate, "shared_expert", "BF16", [shared_expert_intermediate_size, hidden_size]),
             (keys.shared_up, "shared_expert", "BF16", [shared_expert_intermediate_size, hidden_size]),
             (keys.shared_down, "shared_expert", "BF16", [hidden_size, shared_expert_intermediate_size]),
