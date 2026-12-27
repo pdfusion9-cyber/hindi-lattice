@@ -14,7 +14,7 @@ on:
       - models/neurocore_edge/neurocore_kimi_local_weight_runtime.py
       - models/neurocore_edge/neurocore_kimi_sparse_range_ingest.py
       - models/neurocore_edge/test_neurocore_kimi_93_layer_attnres.py
-      - .github/workflows/neurocore_kimi_72_layer_attnres_real_smoke.yml
+      - .github/workflows/neurocore_kimi_93_layer_attnres_real_smoke.yml
   workflow_dispatch:
 
 permissions:
@@ -58,16 +58,16 @@ jobs:
           set -euo pipefail
           MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
           test -n "$MAP"
-          python neurocore_kimi_72_layer_attnres_real_smoke.py \
+          python neurocore_kimi_93_layer_attnres_real_smoke.py \
             --map "$MAP" \
-            --max-common-payload-bytes 100000000000 \
+            --max-common-payload-bytes 150000000000 \
             --max-expert-payload-bytes 500000000 \
             --cache ../../neurocore-kimi-93-layer-attnres-cache \
             --output ../../neurocore-kimi-93-layer-attnres-report.json
-      - name: Upload real 72-layer report
+      - name: Upload real 93-layer report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-real-93-layer-attnres-report
-          path: neurocore-kimi-72-layer-attnres-report.json
+          path: neurocore-kimi-93-layer-attnres-report.json
           if-no-files-found: warn
