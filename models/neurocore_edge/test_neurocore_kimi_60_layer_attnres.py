@@ -1,7 +1,7 @@
 from __future__ import annotations
 import math
 import unittest
-from neurocore_kimi_48_layer_attnres_real_smoke import (
+from neurocore_kimi_60_layer_attnres_real_smoke import (
     BLOCK_LAYERS, DSA_LAYERS, KDA_LAYERS, MOE_LAYERS,
     attention_family_for_layer,
 )
@@ -12,24 +12,24 @@ from neurocore_kimi_decoder_block_residual import (
 )
 
 class Kimi60LayerPlanTests(unittest.TestCase):
-    def test_exact_48_layer_coverage(self):
+    def test_exact_60_layer_coverage(self):
         self.assertEqual(BLOCK_LAYERS, tuple(range(60)))
         self.assertEqual(DSA_LAYERS, (3, 7, 11, 15, 19, 23, 27, 31, 35, 39, 43, 47, 51, 55, 59))
         self.assertEqual(len(KDA_LAYERS), 45)
         self.assertTrue(set(KDA_LAYERS).isdisjoint(DSA_LAYERS))
         self.assertEqual(set(KDA_LAYERS) | set(DSA_LAYERS), set(range(60)))
 
-    def test_attention_family_at_each_four_layer_pattern(self):
+    def test_attention_family_at_each_four_layer_pattern_over_60_layers(self):
         for layer in DSA_LAYERS:
             self.assertEqual(attention_family_for_layer(layer), "DSA_MLA")
         for layer in KDA_LAYERS:
             self.assertEqual(attention_family_for_layer(layer), "KDA")
 
-    def test_moe_paths_cover_layers_1_through_47(self):
+    def test_moe_paths_cover_layers_1_through_59(self):
         self.assertEqual(MOE_LAYERS, tuple(range(1, 60)))
         self.assertNotIn(0, MOE_LAYERS)
 
-    def test_four_attnres_blocks_chain_layers_0_through_47(self):
+    def test_five_attnres_blocks_chain_layers_0_through_59(self):
         hidden_size = 2
         decoder = KimiDecoderBlockResidualRuntime(
             hidden_size=hidden_size, block_size=12, layer_count=93,
