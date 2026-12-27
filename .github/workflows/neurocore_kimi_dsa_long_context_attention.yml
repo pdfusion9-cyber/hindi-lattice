@@ -1,4 +1,4 @@
-name: NeuroCore real Kimi DSA 2049-token single-query attention
+name: NeuroCore real Kimi DSA 2049-token 32-query attention window
 
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
             -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
           MAP=$(find artifacts -name 'kimi-full-global-atom-map.ncmap' | head -1)
           test -n "$MAP"
-      - name: Run real-weight 2,049-token context and final-query attention
+      - name: Run real-weight 2,049-token context and final 32-query attention window
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
