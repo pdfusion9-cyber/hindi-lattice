@@ -353,8 +353,12 @@ class KimiDSAAttentionRuntime:
         hidden_states: Sequence[Sequence[float]],
         state: KimiDSAState | None = None,
         positions: Sequence[int] | None = None,
+        *,
+        input_is_normalized: bool = False,
     ) -> dict[str, Any]:
-        """Incrementally process new tokens and retain exact CPU K/V + index-key cache."""
+        """Incrementally process tokens; optionally accept AttnRes-pre-normalized inputs."""
+        if type(input_is_normalized) is not bool:
+            raise KimiDSAError("input_is_normalized must be a boolean")
         if state is None:
             state = KimiDSAState.empty(self.layer_index)
         if not isinstance(state, KimiDSAState) or state.layer_index != self.layer_index:
@@ -499,6 +503,8 @@ class KimiDSAAttentionRuntime:
         of Kimi AttnRes, which has already applied input_layernorm, and set
         input_is_normalized=True to avoid applying it twice.
         """
+        if type(input_is_normalized) is not bool:
+            raise KimiDSAError("input_is_normalized must be a boolean")
         if not isinstance(hidden_states, Sequence) or isinstance(hidden_states, (str, bytes)) or not hidden_states:
             raise KimiDSAError("hidden_states must be a non-empty token sequence")
         hidden = [_finite_vector(row, HIDDEN_SIZE, f"hidden state {i}")
@@ -508,8 +514,9 @@ class KimiDSAAttentionRuntime:
         if len(pos) != seq_len or any(type(p) is not int or p < 0 for p in pos):
             raise KimiDSAError("positions must contain one non-negative integer per token")
 
-        input_norm_weight = self.tensor_runtime.native_vector(self.keys.input_norm)
-        hidden = rms_norm(hidden, input_norm_weight)
+        if not input_is_normalized:
+            input_norm_weight = self.tensor_runtime.native_vector(self.keys.input_norm)
+            hidden = rms_norm(hidden, input_norm_weight)
         q_lora_raw = self.tensor_runtime.native_matmul(self.keys.q_a, hidden)
         q_a_weight = self.tensor_runtime.native_vector(self.keys.q_a_norm)
         q_lora = rms_norm(q_lora_raw, q_a_weight)
