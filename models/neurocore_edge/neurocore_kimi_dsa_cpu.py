@@ -152,12 +152,14 @@ def causal_dsa_topk(
         keys.append(_finite_vector(index_keys[t], dim, "DSA index key"))
         gates.append(_finite_vector(head_gates[t], heads, "DSA head gates"))
 
-    if sequence <= topk:
-        return [list(range(t + 1)) for t in range(sequence)]
-
     score_scale = 1.0 / math.sqrt(dim * heads)
     selections: list[list[int]] = []
     for t in range(sequence):
+        # For a causal prefix no longer than topk, every visible key is selected.
+        # Skip scoring while retaining the exact full-prefix selection result.
+        if t + 1 <= topk:
+            selections.append(list(range(t + 1)))
+            continue
         scored = []
         for key_index in range(t + 1):
             score = 0.0
@@ -190,6 +192,9 @@ def dsa_topk_for_query(
     queries = [_finite_vector(row, dim, "single-query index head") for row in query_heads]
     keys = [_finite_vector(row, dim, "single-query index key") for row in index_keys]
     gates = _finite_vector(head_gates, heads, "single-query index gates")
+    # Exact causal short-context path: every key is visible and fits in top-k.
+    if len(keys) <= topk:
+        return list(range(len(keys)))
     scale = 1.0 / math.sqrt(dim * heads)
     scored = []
     for key_index, key in enumerate(keys):
