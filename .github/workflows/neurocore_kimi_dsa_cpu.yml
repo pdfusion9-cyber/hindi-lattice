@@ -1,0 +1,32 @@
+name: NeuroCore Kimi DSA MLA CPU reference
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
+      - models/neurocore_edge/test_neurocore_kimi_dsa_cpu.py
+      - .github/workflows/neurocore_kimi_dsa_cpu.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dsa-mla-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run CPU DSA/MLA reference tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_dsa_cpu.py
