@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from neurocore_kimi_local_weight_runtime import (
-    LocalOnlyKimiRuntime, LocalWeightError, LocalWeightUnavailable,
+    LocalOnlyKimiRuntime, LocalSparseTensorPayloadRuntime, LocalWeightError, LocalWeightUnavailable,
     MODEL_ID, REVISION, INDEX_SHA256,
 )
 
