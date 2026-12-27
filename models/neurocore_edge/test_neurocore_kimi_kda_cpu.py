@@ -76,6 +76,16 @@ class KDAReferenceTests(unittest.TestCase):
         with self.assertRaisesRegex(KDAError, "finite"):
             kda_delta_rule_step([[float("nan")]], [[1.0]], [[1.0]], [0.5], [[0.0]], state)
 
+    def test_decay_is_applied_per_key_dimension_not_value_dimension(self):
+        state = KDAState([[[2.0, 4.0], [6.0, 8.0]]])
+        out, next_state = kda_delta_rule_step(
+            query=[[1.0, 0.0]], key=[[0.0, 0.0]], value=[[0.0, 0.0]],
+            beta=[0.0], log_decay=[[math.log(0.5), math.log(0.25)]],
+            state=state, scale=1.0,
+        )
+        self.assertEqual(next_state.values, [[[1.0, 2.0], [1.5, 2.0]]])
+        self.assertEqual(out, [[1.0, 2.0]])
+
 
 if __name__ == "__main__":
     unittest.main()
