@@ -1,25 +1,42 @@
 name: NeuroCore pinned Kimi layer architecture probe
+
 on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - ".github/workflows/neurocore_kimi_layer_architecture_probe.yml"
+      - "models/neurocore_edge/neurocore_kimi_layer_architecture_probe.py"
   workflow_dispatch:
     inputs:
       layer:
         description: Kimi layer index to inspect (metadata only)
         required: true
         default: "1"
+
+permissions:
+  actions: read
+  contents: read
+
 jobs:
   architecture-probe:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: Checkout pinned NeuroCore branch
         uses: actions/checkout@v4
         with:
           ref: feat/neurocore-dna-helix-map-v1-20261226
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Download tensor-map metadata artifact only
+
+      - name: Download verified full tensor-map metadata artifact
         uses: actions/download-artifact@v4
         with:
           name: neurocore-kimi-2p8t-complete-tensor-map
@@ -27,15 +44,19 @@ jobs:
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51983397290
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Run metadata-only architecture probe
-        working-directory: models/neurocore_edge
+
+      - name: Verify artifact and run metadata-only architecture probe
         env:
-          LAYER_INDEX: ${{ inputs.layer }}
+          LAYER_INDEX: ${{ inputs.layer || '1' }}
         run: |
-          python -m pip install --disable-pip-version-check --no-cache-dir numpy
-          MAP_FILE="$(find ../../tensor-map -type f -name '*.ncmap' -o -name '*.ncwide' | head -n 1)"
-          test -n "$MAP_FILE"
-          python neurocore_kimi_layer_architecture_probe.py --map "$MAP_FILE" --layer "$LAYER_INDEX" --output ../../kimi-layer-architecture-probe.json
+          set -euo pipefail
+          MAP_FILE="tensor-map/kimi-full-global-atom-map.ncmap"
+          test -s "$MAP_FILE"
+          python models/neurocore_edge/neurocore_kimi_layer_architecture_probe.py \
+            --map "$MAP_FILE" \
+            --layer "$LAYER_INDEX" \
+            --output kimi-layer-architecture-probe.json
+
       - name: Upload architecture report
         uses: actions/upload-artifact@v4
         with:
