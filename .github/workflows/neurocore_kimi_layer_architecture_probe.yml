@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/neurocore_kimi_layer_architecture_probe.yml"
       - "models/neurocore_edge/neurocore_kimi_layer_architecture_probe.py"
+      - "models/neurocore_edge/audit_kimi_kda_tensor_map.py"
+      - "models/neurocore_edge/test_audit_kimi_kda_tensor_map.py"
   workflow_dispatch:
     inputs:
       layer:
@@ -56,10 +58,16 @@ jobs:
             --map "$MAP_FILE" \
             --layer "$LAYER_INDEX" \
             --output kimi-layer-architecture-probe.json
+          python models/neurocore_edge/audit_kimi_kda_tensor_map.py \
+            --map "$MAP_FILE" \
+            --expected-kda-layers 69 \
+            --output kimi-kda-tensor-map-audit.json
 
       - name: Upload architecture report
         uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-layer-architecture-probe
-          path: kimi-layer-architecture-probe.json
+          path: |
+            kimi-layer-architecture-probe.json
+            kimi-kda-tensor-map-audit.json
           if-no-files-found: error
