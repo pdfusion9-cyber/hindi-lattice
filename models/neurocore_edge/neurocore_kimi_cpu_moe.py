@@ -293,8 +293,8 @@ class KimiLocalMoEBlock:
       -> 7168-to-3584 latent projection -> selected MXFP4 W1/W3/W2 experts
       -> selected-score renormalization -> 3584-to-7168 projection.
 
-    Attention, decoder residuals and the two shared experts are intentionally
-    outside this routed-block executor; it is not a complete transformer layer.
+    Includes the routed path, SiTU activation, post-route RMSNorm and the
+    native shared-expert MLP. Attention and decoder residuals remain external.
     """
 
     def __init__(
@@ -422,7 +422,11 @@ class KimiLocalMoEBlock:
         moe_intermediate_size: int = 3072,
         renormalize: bool = True,
         routed_scaling_factor: float = 1.0,
-        latent_moe_use_norm: bool = False,
+        latent_moe_use_norm: bool = True,
+        rms_norm_eps: float = 1e-5,
+        situ_beta: float = 4.0,
+        situ_linear_beta: float | None = 25.0,
+        shared_expert_intermediate_size: int = 6144,
     ) -> "KimiLocalMoEBlock":
         """Bind the exact Kimi checkpoint keys from a validated tensor map."""
         if not isinstance(catalog, Mapping) or not isinstance(catalog.get("tensors"), Mapping):
