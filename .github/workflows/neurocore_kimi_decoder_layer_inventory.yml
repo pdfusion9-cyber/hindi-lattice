@@ -1,0 +1,59 @@
+name: NeuroCore pinned Kimi ordered decoder layer inventory
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/audit_kimi_decoder_layer_inventory.py
+      - models/neurocore_edge/test_audit_kimi_decoder_layer_inventory.py
+      - models/neurocore_edge/kimi_full_model_map_codec.py
+      - models/neurocore_edge/hierarchical_block_patterns.py
+      - .github/workflows/neurocore_kimi_decoder_layer_inventory.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  decoder-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout pinned NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run inventory unit tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_audit_kimi_decoder_layer_inventory.py
+      - name: Download verified complete metadata map artifact only
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice \
+            -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
+          find artifacts -maxdepth 3 -type f -print
+      - name: Decode pinned map and inventory every decoder layer
+        working-directory: models/neurocore_edge
+        run: |
+          set -euo pipefail
+          MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
+          test -s "$MAP"
+          python audit_kimi_decoder_layer_inventory.py \
+            --map "$MAP" \
+            --expected-layers 93 \
+            --expected-kda-layers 69 \
+            --output ../../kimi-decoder-layer-inventory.json
+      - name: Upload ordered decoder inventory
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-ordered-decoder-layer-inventory
+          path: kimi-decoder-layer-inventory.json
+          if-no-files-found: error
+          retention-days: 30
