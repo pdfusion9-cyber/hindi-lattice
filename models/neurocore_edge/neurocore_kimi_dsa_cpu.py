@@ -377,8 +377,9 @@ class KimiDSAAttentionRuntime:
             raise KimiDSAError("positions within a chunk must be strictly increasing")
 
         # Match the full attention forward: input RMSNorm precedes every projection.
-        input_norm_weight = self.tensor_runtime.native_vector(self.keys.input_norm)
-        hidden = rms_norm(hidden, input_norm_weight)
+        if not input_is_normalized:
+            input_norm_weight = self.tensor_runtime.native_vector(self.keys.input_norm)
+            hidden = rms_norm(hidden, input_norm_weight)
         q_lora_raw = self.tensor_runtime.native_matmul(self.keys.q_a, hidden)
         q_a_weight = self.tensor_runtime.native_vector(self.keys.q_a_norm)
         q_lora = rms_norm(q_lora_raw, q_a_weight)
@@ -489,8 +490,15 @@ class KimiDSAAttentionRuntime:
 
     def forward(self, hidden_states: Sequence[Sequence[float]],
                 positions: Sequence[int] | None = None,
-                *, include_output: bool = False) -> dict[str, Any]:
-        """Run one DSA attention sublayer from the pre-norm hidden-state rows."""
+                *, include_output: bool = False,
+                input_is_normalized: bool = False) -> dict[str, Any]:
+        """Run DSA attention; skip input RMSNorm when called inside decoder AttnRes.
+
+        Standalone DSA smoke tests pass raw hidden states and retain the default
+        checkpoint input_layernorm. Integrated decoder layers pass the output
+        of Kimi AttnRes, which has already applied input_layernorm, and set
+        input_is_normalized=True to avoid applying it twice.
+        """
         if not isinstance(hidden_states, Sequence) or isinstance(hidden_states, (str, bytes)) or not hidden_states:
             raise KimiDSAError("hidden_states must be a non-empty token sequence")
         hidden = [_finite_vector(row, HIDDEN_SIZE, f"hidden state {i}")
@@ -584,7 +592,8 @@ class KimiDSAAttentionRuntime:
             "attention_heads": NUM_HEADS,
             "safety": {
                 "all_projection_weights_from_pinned_map": True,
-                "input_layernorm_applied_from_pinned_checkpoint": True,
+                "input_layernorm_applied_from_pinned_checkpoint": not input_is_normalized,
+                "input_pre_normalized_by_decoder_attnres": input_is_normalized,
                 "synthetic_hidden_input": True,
                 "indexer_rope_dim": 0,
                 "mla_use_nope": True,
