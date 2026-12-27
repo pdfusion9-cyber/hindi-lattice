@@ -138,5 +138,35 @@ class LocalOnlyRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(LocalWeightError, "index SHA-256"):
                 LocalOnlyKimiRuntime(catalog, {name:path})
 
+    def test_sparse_payload_runtime_verifies_header_and_native_tensor(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); shard='model-00001-of-000096.safetensors'
+            tensor='layer.1.block_sparse_moe.gate.e_score_correction_bias'
+            payload=struct.pack('<2f',0.25,-0.5)
+            obj={tensor:{'dtype':'F32','shape':[2],'data_offsets':[0,len(payload)]}}
+            raw=json.dumps(obj,separators=(',',':')).encode(); raw+=b' '*((8-len(raw)%8)%8)
+            header=len(raw).to_bytes(8,'little')+raw
+            (root/'headers').mkdir(); (root/'payloads').mkdir()
+            (root/'headers'/'h').write_bytes(header); (root/'payloads'/'p').write_bytes(payload)
+            catalog={'schema':'neurocore.kimi.global_atom_fabric.tensor_map.v1','model_id':'moonshotai/Kimi-K3.1-Pro',
+              'revision':'c51ef0766d2cef8b78c972f97710245f9866c939',
+              'index_sha256':'6500b553254ae3955e19bbf93d8cf3eee17101df4430493b33ce44d8ea1e2925',
+              'tensor_count':1,'shard_count':1,
+              'shards':{shard:{'data_start':len(header),'shard_size':len(header)+len(payload),'header_sha256':hashlib.sha256(header).hexdigest()}},
+              'tensors':{tensor:{'name':tensor,'shard':shard,'data_offsets':[0,len(payload)],'payload_start':len(header),
+                'payload_end':len(header)+len(payload),'payload_bytes':len(payload),'dtype':'F32','shape':[2],
+                'role':'router','storage_kind':'native','layer':1,'expert':None}}}
+            manifest={tensor:{'file':'p','bytes':len(payload),'sha256':hashlib.sha256(payload).hexdigest()}}
+            rt=LocalSparseTensorPayloadRuntime(catalog,manifest,root/'payloads',{shard:root/'headers'/'h'})
+            self.assertEqual(rt.native_vector(tensor),[0.25,-0.5]); self.assertEqual(rt.stats()['network_calls_by_runtime'],0)
+    def test_sparse_payload_runtime_rejects_bad_payload_digest(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); shard='model-00001-of-000096.safetensors'; tensor='layer.1.block_sparse_moe.gate.e_score_correction_bias'
+            payload=struct.pack('<2f',0.25,-0.5); obj={tensor:{'dtype':'F32','shape':[2],'data_offsets':[0,len(payload)]}}
+            raw=json.dumps(obj,separators=(',',':')).encode(); raw+=b' '*((8-len(raw)%8)%8); header=len(raw).to_bytes(8,'little')+raw
+            (root/'headers').mkdir(); (root/'payloads').mkdir(); (root/'headers'/'h').write_bytes(header); (root/'payloads'/'p').write_bytes(payload)
+            catalog={'schema':'neurocore.kimi.global_atom_fabric.tensor_map.v1','model_id':'moonshotai/Kimi-K3.1-Pro','revision':'c51ef0766d2cef8b78c972f97710245f9866c939','index_sha256':'6500b553254ae3955e19bbf93d8cf3eee17101df4430493b33ce44d8ea1e2925','tensor_count':1,'shard_count':1,'shards':{shard:{'data_start':len(header),'shard_size':len(header)+len(payload),'header_sha256':hashlib.sha256(header).hexdigest()}},'tensors':{tensor:{'name':tensor,'shard':shard,'data_offsets':[0,len(payload)],'payload_start':len(header),'payload_end':len(header)+len(payload),'payload_bytes':len(payload),'dtype':'F32','shape':[2],'role':'router','storage_kind':'native','layer':1,'expert':None}}}
+            rt=LocalSparseTensorPayloadRuntime(catalog,{tensor:{'file':'p','bytes':len(payload),'sha256':'0'*64}},root/'payloads',{shard:root/'headers'/'h'})
+            with self.assertRaisesRegex(LocalWeightError,'SHA-256 mismatch'): rt.native_vector(tensor)
 if __name__ == "__main__":
     unittest.main()
