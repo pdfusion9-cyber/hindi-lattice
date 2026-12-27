@@ -533,6 +533,86 @@ class LocalSparseTensorPayloadRuntime:
             raise LocalWeightError(f"{tensor_name}: native vector contains invalid values")
         return values
 
+    def native_tensor_values(self, tensor_name: str) -> list[float]:
+        """Read a bounded native tensor payload as finite CPU float values."""
+        record = self._record(tensor_name)
+        shape = _shape(record.get("shape"), tensor_name)
+        elements = math.prod(shape)
+        if elements > self.max_output_elements:
+            raise LocalWeightError(
+                f"{tensor_name}: {elements} elements exceed native tensor value limit "
+                f"{self.max_output_elements}"
+            )
+        if record.get("storage_kind", "native") != "native":
+            raise LocalWeightError(f"{tensor_name}: expected native tensor storage")
+        values = LocalOnlyKimiRuntime._decode_native_values(
+            self._payload_bytes(tensor_name), record["dtype"]
+        )
+        if len(values) != elements or any(not math.isfinite(x) for x in values):
+            raise LocalWeightError(f"{tensor_name}: native tensor contains invalid values")
+        return values
+
+    def native_matmul(
+        self, tensor_name: str, input_rows: Sequence[Sequence[float]]
+    ) -> list[list[float]]:
+        """Apply one mapped [out,in] native matrix to multiple token vectors.
+
+        The matrix payload is read and verified once per call. This avoids
+        rereading a large projection for every token in a sequence.
+        """
+        record = self._record(tensor_name)
+        shape = record.get("shape")
+        if (record.get("storage_kind", "native") != "native"
+                or not isinstance(shape, list) or len(shape) != 2):
+            raise LocalWeightError(f"{tensor_name}: native_matmul requires a rank-2 native tensor")
+        rows, columns = shape
+        if rows > self.max_output_elements:
+            raise LocalWeightError(f"{tensor_name}: matrix output width exceeds limit")
+        if (not isinstance(input_rows, Sequence) or isinstance(input_rows, (str, bytes))
+                or not input_rows):
+            raise ValueError("native_matmul input must be a non-empty sequence of token vectors")
+        inputs = []
+        for vector in input_rows:
+            if (not isinstance(vector, Sequence) or isinstance(vector, (str, bytes))
+                    or len(vector) != columns):
+                raise ValueError(f"{tensor_name}: input vector width must be {columns}")
+            values = []
+            for item in vector:
+                if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(float(item)):
+                    raise ValueError("native_matmul inputs must contain finite numbers")
+                values.append(float(item))
+            inputs.append(values)
+        raw = self._payload_bytes(tensor_name)
+        try:
+            import numpy as np
+            if record["dtype"] == "BF16":
+                words = np.frombuffer(raw, dtype="<u2").astype(np.uint32)
+                matrix = (words << 16).view(np.float32).reshape(rows, columns)
+            elif record["dtype"] == "F32":
+                matrix = np.frombuffer(raw, dtype="<f4").reshape(rows, columns)
+            elif record["dtype"] == "F16":
+                matrix = np.frombuffer(raw, dtype="<f2").reshape(rows, columns).astype(np.float32)
+            else:
+                raise LocalWeightError(
+                    f"{tensor_name}: unsupported native matmul dtype {record['dtype']}"
+                )
+            output = matrix @ np.asarray(inputs, dtype=np.float32).T
+            result = output.T.astype(np.float64).tolist()
+        except ImportError:
+            decoded = LocalOnlyKimiRuntime._decode_native_values(raw, record["dtype"])
+            result = []
+            for vector in inputs:
+                result.append([
+                    math.fsum(decoded[row * columns + col] * vector[col]
+                              for col in range(columns))
+                    for row in range(rows)
+                ])
+        if (len(result) != len(inputs)
+                or any(len(row) != rows for row in result)
+                or any(not math.isfinite(value) for row in result for value in row)):
+            raise LocalWeightError(f"{tensor_name}: native_matmul produced invalid outputs")
+        return result
+
     def native_matvec(self, tensor_name: str, vector: Sequence[float]) -> list[float]:
         record = self._record(tensor_name)
         shape = record["shape"]
