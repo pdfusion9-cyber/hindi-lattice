@@ -139,6 +139,7 @@ class MoETests(unittest.TestCase):
         rt.native_tensor_shape=lambda key: (
             [3,2] if key=="router" else
             [3] if key=="bias" else
+            [2] if key=="routed_norm" else
             [2,2]
         )
         block=KimiLocalMoEBlock(
@@ -170,6 +171,7 @@ class MoETests(unittest.TestCase):
                 rt,experts,KimiLocalLayerKeys("router","bias","latent_down","latent_up"),
                 layer_index=1,num_experts=2,top_k=1,hidden_size=2,
                 routed_hidden_size=2,moe_intermediate_size=2,
+                latent_moe_use_norm=False,
             )
 
 if __name__=="__main__":
