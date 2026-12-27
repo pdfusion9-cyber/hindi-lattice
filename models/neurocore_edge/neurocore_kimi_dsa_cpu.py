@@ -172,6 +172,36 @@ def causal_dsa_topk(
     return selections
 
 
+
+def dsa_topk_for_query(
+    query_heads: Sequence[Sequence[float]],
+    index_keys: Sequence[Sequence[float]],
+    head_gates: Sequence[float],
+    *,
+    topk: int = INDEX_TOPK,
+) -> list[int]:
+    """Causal Kimi DSA top-k for one query against cached index keys."""
+    if not index_keys or not query_heads or len(query_heads) != len(head_gates):
+        raise KimiDSAError("single-query DSA needs keys and matching query/gate heads")
+    heads = len(head_gates)
+    dim = len(index_keys[0])
+    if type(topk) is not int or topk < 1 or dim < 1:
+        raise KimiDSAError("invalid single-query DSA top-k or key dimension")
+    queries = [_finite_vector(row, dim, "single-query index head") for row in query_heads]
+    keys = [_finite_vector(row, dim, "single-query index key") for row in index_keys]
+    gates = _finite_vector(head_gates, heads, "single-query index gates")
+    scale = 1.0 / math.sqrt(dim * heads)
+    scored = []
+    for key_index, key in enumerate(keys):
+        score = 0.0
+        for head, gate in enumerate(gates):
+            dot = math.fsum(a * b for a, b in zip(queries[head], key))
+            score += gate * max(0.0, dot) * scale
+        scored.append((score, key_index))
+    selected = sorted(scored, key=lambda row: (-row[0], row[1]))[:topk]
+    return sorted(index for _, index in selected)
+
+
 def _sigmoid(value: float) -> float:
     value = max(-80.0, min(80.0, value))
     return 1.0 / (1.0 + math.exp(-value))
