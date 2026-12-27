@@ -1,7 +1,7 @@
 from __future__ import annotations
 import unittest
 from neurocore_kimi_dsa_cpu import (
-    KimiDSAError, causal_dsa_topk, layer_norm, rms_norm, rope_vector,
+    KimiDSAError, causal_dsa_topk, dsa_topk_for_query, layer_norm, rms_norm, rope_vector,
     NON_KDA_LAYER_INDICES, ATTENTION_SHAPES, INDEX_TOPK,
 )
 
@@ -48,7 +48,16 @@ class KimiDSACPUTests(unittest.TestCase):
         with self.assertRaises(KimiDSAError):
             rms_norm([[1.0,2.0]],[1.0])
 
-    def test_pinned_layer_contract_is_24_layers(self):
+
+    def test_single_query_topk_respects_causal_cache_and_ties(self):
+        q=[[1.0,0.0],[0.0,1.0]]
+        keys=[[1.0,0.0],[0.0,1.0],[1.0,1.0]]
+        self.assertEqual(dsa_topk_for_query(q,keys,[1.0,1.0],topk=2),[0,2])
+
+    def test_single_query_topk_rejects_invalid_gate_shape(self):
+        with self.assertRaises(KimiDSAError):
+            dsa_topk_for_query([[1.0,0.0]],[[1.0,0.0]],[1.0,2.0],topk=1)
+\n    def test_pinned_layer_contract_is_24_layers(self):
         self.assertEqual(len(NON_KDA_LAYER_INDICES),24)
         self.assertEqual(ATTENTION_SHAPES["self_attn.q_a_proj.weight"],[1536,7168])
         self.assertEqual(ATTENTION_SHAPES["self_attn.indexer.wq_b.weight"],[4096,1536])
