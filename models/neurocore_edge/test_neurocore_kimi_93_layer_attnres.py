@@ -14,12 +14,12 @@ from neurocore_kimi_decoder_block_residual import (
 class Kimi93LayerPlanTests(unittest.TestCase):
     def test_exact_93_layer_coverage(self):
         self.assertEqual(BLOCK_LAYERS, tuple(range(93)))
-        self.assertEqual(DSA_LAYERS, tuple(range(3, 92, 4)))
-        self.assertEqual(len(KDA_LAYERS), 70)
+        self.assertEqual(DSA_LAYERS, tuple(range(3, 92, 4)) + (92,))
+        self.assertEqual(len(KDA_LAYERS), 69)
         self.assertTrue(set(KDA_LAYERS).isdisjoint(DSA_LAYERS))
         self.assertEqual(set(KDA_LAYERS) | set(DSA_LAYERS), set(range(93)))
 
-    def test_attention_family_at_each_four_layer_pattern_over_93_layers(self):
+    def test_attention_family_matches_map_and_final_layer_92(self):
         for layer in DSA_LAYERS:
             self.assertEqual(attention_family_for_layer(layer), "DSA_MLA")
         for layer in KDA_LAYERS:
