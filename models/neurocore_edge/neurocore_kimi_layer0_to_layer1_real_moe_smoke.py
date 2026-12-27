@@ -234,7 +234,7 @@ def main() -> int:
     )
 
     decoder = KimiDecoderBlockResidualRuntime(hidden_size=HIDDEN_SIZE, block_size=12, layer_count=93)
-    state = KimiDecoderResidualState.from_embeddings([synthetic_hidden(1, HIDDEN_SIZE)], HIDDEN_SIZE)
+    state = KimiDecoderResidualState.from_embeddings(synthetic_hidden(1, HIDDEN_SIZE), HIDDEN_SIZE)
     layer0_weights = load_layer_residual_weights(runtime, catalog, layer_index=LAYER0)
     layer1_weights = load_layer_residual_weights(runtime, catalog, layer_index=LAYER1)
     layer0_kda = KimiKDAProjectionRuntime.from_tensor_catalog(
