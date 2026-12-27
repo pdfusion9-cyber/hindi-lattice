@@ -118,7 +118,13 @@ class DecoderResidualStateTests(unittest.TestCase):
         runtime = KimiDecoderBlockResidualRuntime(hidden_size=2, block_size=12, layer_count=93)
         state = KimiDecoderResidualState.from_embeddings([[1.0, 1.0]], hidden_size=2)
         pending = None
+        expected_second_anchor = None
         for layer in range(13):
+            if layer == 12:
+                expected_second_anchor = [
+                    [a + b for a, b in zip(prefix_row, pending_row)]
+                    for prefix_row, pending_row in zip(state.prefix_sum, pending)
+                ]
             result = runtime.forward(
                 pending, layer_index=layer, state=state, weights=layer_weights(),
                 attention=lambda rows: [[0.1, 0.2]],
@@ -128,7 +134,7 @@ class DecoderResidualStateTests(unittest.TestCase):
         self.assertTrue(result["block_boundary"])
         self.assertEqual(state.next_layer_index, 13)
         self.assertEqual(len(state.block_residual), 2)
-        self.assertEqual(state.block_residual[1], [[0.1, 0.2]])
+        self.assertEqual(state.block_residual[1], expected_second_anchor)
 
     def test_layer_order_and_missing_pending_delta_are_rejected(self):
         runtime = KimiDecoderBlockResidualRuntime(hidden_size=2, block_size=12, layer_count=93)
