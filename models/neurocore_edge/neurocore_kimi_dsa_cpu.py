@@ -212,6 +212,26 @@ class KimiDSAProjectionKeys:
     index_k_norm_bias: str
 
 
+@dataclass
+class KimiDSAState:
+    """Per-layer incremental CPU cache for MLA K/V and DSA index keys."""
+
+    layer_index: int
+    positions: list[int]
+    index_keys: list[list[float]]
+    k_nope: list[list[list[float]]]
+    k_pe: list[list[float]]
+    values: list[list[list[float]]]
+
+    @classmethod
+    def empty(cls, layer_index: int) -> "KimiDSAState":
+        return cls(layer_index, [], [], [], [], [])
+
+    @property
+    def token_count(self) -> int:
+        return len(self.positions)
+
+
 class KimiDSAAttentionRuntime:
     """Single-layer CPU DSA/MLA attention over exact local pinned checkpoint tensors."""
 
@@ -291,6 +311,146 @@ class KimiDSAAttentionRuntime:
                 raise KimiDSAError(f"projected row {token} width does not match head geometry")
             out.append([list(row[h * width:(h + 1) * width]) for h in range(heads)])
         return out
+
+
+    def forward_chunk(
+        self,
+        hidden_states: Sequence[Sequence[float]],
+        state: KimiDSAState | None = None,
+        positions: Sequence[int] | None = None,
+    ) -> dict[str, Any]:
+        """Incrementally process new tokens and retain exact CPU K/V + index-key cache."""
+        if state is None:
+            state = KimiDSAState.empty(self.layer_index)
+        if not isinstance(state, KimiDSAState) or state.layer_index != self.layer_index:
+            raise KimiDSAError("streaming state belongs to a different DSA layer")
+        if not isinstance(hidden_states, Sequence) or isinstance(hidden_states, (str, bytes)) or not hidden_states:
+            raise KimiDSAError("hidden_states chunk must be a non-empty token sequence")
+        hidden = [_finite_vector(row, HIDDEN_SIZE, f"chunk hidden state {i}")
+                  for i, row in enumerate(hidden_states)]
+        chunk_len = len(hidden)
+        if positions is None:
+            first = state.positions[-1] + 1 if state.positions else 0
+            pos = list(range(first, first + chunk_len))
+        else:
+            pos = list(positions)
+        if len(pos) != chunk_len or any(type(p) is not int or p < 0 for p in pos):
+            raise KimiDSAError("chunk positions must contain non-negative integers")
+        if state.positions and pos[0] <= state.positions[-1]:
+            raise KimiDSAError("streaming positions must advance beyond cached positions")
+        if any(pos[i] >= pos[i + 1] for i in range(len(pos) - 1)):
+            raise KimiDSAError("positions within a chunk must be strictly increasing")
+
+        # Match the full attention forward: input RMSNorm precedes every projection.
+        input_norm_weight = self.tensor_runtime.native_vector(self.keys.input_norm)
+        hidden = rms_norm(hidden, input_norm_weight)
+        q_lora_raw = self.tensor_runtime.native_matmul(self.keys.q_a, hidden)
+        q_a_weight = self.tensor_runtime.native_vector(self.keys.q_a_norm)
+        q_lora = rms_norm(q_lora_raw, q_a_weight)
+        q_flat = self.tensor_runtime.native_matmul(self.keys.q_b, q_lora)
+        q_heads = self._reshape_heads(q_flat, NUM_HEADS, QK_NOPE_DIM + QK_ROPE_DIM)
+        q_nope = [[head[:QK_NOPE_DIM] for head in token] for token in q_heads]
+        q_pe = [[head[QK_NOPE_DIM:] for head in token] for token in q_heads]
+
+        kv_flat = self.tensor_runtime.native_matmul(self.keys.kv_a, hidden)
+        kv_a_weight = self.tensor_runtime.native_vector(self.keys.kv_a_norm)
+        kv_a_raw = [row[:KV_LORA_RANK] for row in kv_flat]
+        k_pe_new = [row[KV_LORA_RANK:] for row in kv_flat]
+        kv_latent = rms_norm(kv_a_raw, kv_a_weight)
+        kv_expanded = self.tensor_runtime.native_matmul(self.keys.kv_b, kv_latent)
+        kv_heads = self._reshape_heads(kv_expanded, NUM_HEADS, QK_NOPE_DIM + V_HEAD_DIM)
+        k_nope_new = [[head[:QK_NOPE_DIM] for head in token] for token in kv_heads]
+        values_new = [[head[QK_NOPE_DIM:] for head in token] for token in kv_heads]
+
+        # Both Kimi config flags are pinned: mla_use_nope=true and index_rope_dim=0.
+        # Therefore the trailing 64-D main-attention component is stored unrotated.
+        q_pe = [[list(head) for head in token] for token in q_pe]
+        k_pe_new = [list(row) for row in k_pe_new]
+
+        index_q_flat = self.tensor_runtime.native_matmul(self.keys.index_q, q_lora)
+        index_q_new = self._reshape_heads(index_q_flat, INDEX_HEADS, INDEX_HEAD_DIM)
+        index_k_raw = self.tensor_runtime.native_matmul(self.keys.index_k, hidden)
+        index_k_weight = self.tensor_runtime.native_vector(self.keys.index_k_norm_weight)
+        index_k_bias = self.tensor_runtime.native_vector(self.keys.index_k_norm_bias)
+        index_k_new = layer_norm(index_k_raw, index_k_weight, index_k_bias)
+        index_gates_new = self.tensor_runtime.native_matmul(self.keys.index_weights, hidden)
+        gate_flat = self.tensor_runtime.native_matmul(self.keys.gate, hidden)
+
+        # Copy cache containers so the caller's previous state remains immutable.
+        cache_positions = list(state.positions)
+        cache_index_keys = list(state.index_keys)
+        cache_k_nope = list(state.k_nope)
+        cache_k_pe = list(state.k_pe)
+        cache_values = list(state.values)
+        selected_per_token: list[list[int]] = []
+        attention_rows: list[list[float]] = []
+        scale = 1.0 / math.sqrt(QK_NOPE_DIM + QK_ROPE_DIM)
+
+        for token in range(chunk_len):
+            # Append this token's key before selection: causal attention includes self.
+            cache_positions.append(pos[token])
+            cache_index_keys.append(index_k_new[token])
+            cache_k_nope.append(k_nope_new[token])
+            cache_k_pe.append(k_pe_new[token])
+            cache_values.append(values_new[token])
+
+            selected = dsa_topk_for_query(
+                index_q_new[token],
+                cache_index_keys,
+                index_gates_new[token],
+                topk=self.index_topk,
+            )
+            selected_per_token.append(selected)
+            token_heads: list[list[float]] = []
+            for head in range(NUM_HEADS):
+                logits = []
+                for key_index in selected:
+                    dot_nope = _dot(q_nope[token][head], cache_k_nope[key_index][head])
+                    dot_pe = _dot(q_pe[token][head], cache_k_pe[key_index])
+                    logits.append((dot_nope + dot_pe) * scale)
+                probs = _softmax(logits)
+                token_heads.append([
+                    math.fsum(
+                        probs[j] * cache_values[key_index][head][dim]
+                        for j, key_index in enumerate(selected)
+                    )
+                    for dim in range(V_HEAD_DIM)
+                ])
+            attention_rows.append([value for head in token_heads for value in head])
+
+        gated = [
+            [
+                value * _sigmoid(gate_flat[token][index])
+                for index, value in enumerate(attention_rows[token])
+            ]
+            for token in range(chunk_len)
+        ]
+        output = self.tensor_runtime.native_matmul(self.keys.o_proj, gated)
+        flat_output = [value for row in output for value in row]
+        digest = hashlib.sha256(
+            json.dumps(flat_output, separators=(",", ":"), allow_nan=False).encode()
+        ).hexdigest()
+        next_state = KimiDSAState(
+            layer_index=self.layer_index,
+            positions=cache_positions,
+            index_keys=cache_index_keys,
+            k_nope=cache_k_nope,
+            k_pe=cache_k_pe,
+            values=cache_values,
+        )
+        return {
+            "status": "PASS_KIMI_DSA_STREAM_CHUNK",
+            "layer_index": self.layer_index,
+            "chunk_length": chunk_len,
+            "cache_tokens": next_state.token_count,
+            "selected_key_indices": selected_per_token,
+            "selected_key_counts": [len(row) for row in selected_per_token],
+            "output": output,
+            "output_elements": len(flat_output),
+            "output_sha256": digest,
+            "output": output,
+            "state": next_state,
+        }
 
     def forward(self, hidden_states: Sequence[Sequence[float]],
                 positions: Sequence[int] | None = None) -> dict[str, Any]:
