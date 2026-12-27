@@ -318,9 +318,11 @@ class KimiDSAAttentionRuntime:
         k_nope = [ [head[:QK_NOPE_DIM] for head in token] for token in kv_heads ]
         values = [ [head[QK_NOPE_DIM:] for head in token] for token in kv_heads ]
 
-        q_pe = [[rope_vector(head, pos[t], self.rope_theta) for head in token]
-                for t, token in enumerate(q_pe)]
-        k_pe = [rope_vector(row, pos[t], self.rope_theta) for t, row in enumerate(k_pe)]
+        # Pinned Kimi config sets mla_use_nope=true. The 64-d q_pe/k_pe
+        # components are therefore unrotated and enter attention as an additive
+        # score term (the official Kimi MLA reference leaves rotary_emb=None).
+        q_pe = [[list(head) for head in token] for token in q_pe]
+        k_pe = [list(row) for row in k_pe]
 
         # Indexer projections. The model's index_rope_dim is 0; the optional
         # shared Hadamard rotation is omitted because it is orthogonal and
@@ -382,6 +384,8 @@ class KimiDSAAttentionRuntime:
                 "all_projection_weights_from_pinned_map": True,
                 "input_assumed_post_input_layernorm": True,
                 "indexer_rope_dim": 0,
+                "mla_use_nope": True,
+                "main_attention_rotary_applied": False,
                 "indexer_unquantized_cpu_reference": True,
                 "decoder_residual_and_norm_path_included": False,
                 "mlp_or_moe_path_included": False,
