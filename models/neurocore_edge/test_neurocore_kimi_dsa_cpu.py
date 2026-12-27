@@ -72,13 +72,43 @@ class KimiDSACPUTests(unittest.TestCase):
                 * gate / (2.0**0.5) / (2.0**0.5)
                 for head,gate in zip(q,gates)
             ))
-        self.assertEqual(direct,[0.5,0.5,1.0])
+        for actual, expected in zip(direct, [0.5, 0.5, 1.0]):
+            self.assertAlmostEqual(actual, expected, places=14)
         self.assertEqual(
             dsa_topk_for_query(q,keys,gates,topk=2),
             [i for _,i in sorted(
                 ((score,i) for i,score in enumerate(direct)),
                 key=lambda row:(-row[0],row[1])
             )[:2]]
+        )
+
+    def test_long_context_topk_keeps_causal_2048_keys(self):
+        sequence = INDEX_TOPK + 1
+        queries = [[[1.0]] for _ in range(sequence)]
+        keys = [[float(index + 1)] for index in range(sequence)]
+        gates = [[1.0] for _ in range(sequence)]
+
+        selected = causal_dsa_topk(queries, keys, gates, topk=INDEX_TOPK)
+
+        self.assertEqual(selected[0], [0])
+        self.assertEqual(selected[INDEX_TOPK - 1], list(range(INDEX_TOPK)))
+        self.assertEqual(
+            selected[INDEX_TOPK],
+            list(range(1, INDEX_TOPK + 1)),
+        )
+
+    def test_incremental_topk_boundary_2048_to_2049(self):
+        keys = [[float(index + 1)] for index in range(INDEX_TOPK + 1)]
+        query = [[1.0]]
+        gates = [1.0]
+
+        self.assertEqual(
+            dsa_topk_for_query(query, keys[:INDEX_TOPK], gates, topk=INDEX_TOPK),
+            list(range(INDEX_TOPK)),
+        )
+        self.assertEqual(
+            dsa_topk_for_query(query, keys, gates, topk=INDEX_TOPK),
+            list(range(1, INDEX_TOPK + 1)),
         )
 
     def test_pinned_layer_contract_is_24_layers(self):
