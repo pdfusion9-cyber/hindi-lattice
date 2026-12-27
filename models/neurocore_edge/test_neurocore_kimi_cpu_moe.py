@@ -128,7 +128,10 @@ class MoETests(unittest.TestCase):
           "e2.up.weight_packed":(2,2,[[1,0],[0,1]]),
           "e2.down.weight_packed":(2,2,[[1,0],[0,1]]),
         }
-        vectors={"bias":[0.0,3.0,0.0]}
+        vectors={
+          "bias":[0.0,3.0,0.0],
+          "routed_norm":[1.0,1.0],
+        }
         rt=NativeFakeRuntime(matrices,vectors)
         experts=KimiCpuMoERuntime(
             rt,{0:keys("e0"),1:keys("e1"),2:keys("e2")},top_k=2
@@ -140,7 +143,7 @@ class MoETests(unittest.TestCase):
         )
         block=KimiLocalMoEBlock(
             rt,experts,
-            KimiLocalLayerKeys("router","bias","latent_down","latent_up"),
+            KimiLocalLayerKeys("router","bias","latent_down","latent_up","routed_norm"),
             layer_index=1,num_experts=3,top_k=2,hidden_size=2,
             routed_hidden_size=2,moe_intermediate_size=2,
         )
