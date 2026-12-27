@@ -1,4 +1,4 @@
-name: NeuroCore real Kimi 60-layer five-block AttnRes
+name: NeuroCore real Kimi 60-layer five-block AttnRes (corrected plan test)
 
 on:
   push:
