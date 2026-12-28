@@ -183,6 +183,14 @@ def main() -> int:
              "must contain exactly 7168 finite values. If omitted, synthetic test input is used.",
     )
     parser.add_argument(
+        "--input-embedding-sequence-json", type=Path, default=None,
+        help="ordered Kimi BF16 tokenizer embedding suffix with token_ids, rows and vectors",
+    )
+    parser.add_argument(
+        "--incremental-real-token-sequence", action="store_true",
+        help="execute the ordered embedding suffix through the real-weight 93-layer incremental driver",
+    )
+    parser.add_argument(
         "--output-vector-json", type=Path, default=None,
         help="Optional export of the complete final [1,7168] decoder hidden vector for LM-head projection.",
     )
@@ -323,6 +331,7 @@ def main() -> int:
     expert_stats_by_layer: dict[int, dict[str, int]] = {}
     attention_status: dict[int, str] = {}
     moe_reports: dict[int, dict[str, Any]] = {}
+    incremental_expert_payload_bytes: list[int] = []
     layer_results: dict[int, dict[str, Any]] = {}
 
     decoder = KimiDecoderBlockResidualRuntime(
@@ -330,7 +339,50 @@ def main() -> int:
     )
     input_vector_source = "synthetic"
     input_token_id = None
-    if args.input_vector_json is None:
+    incremental_token_ids: list[int] | None = None
+
+    if args.input_embedding_sequence_json is not None:
+        sequence_payload = json.loads(
+            args.input_embedding_sequence_json.read_text(encoding="utf-8")
+        )
+        if (sequence_payload.get("model_id") != MODEL_ID
+                or sequence_payload.get("revision") != REVISION
+                or sequence_payload.get("source_tensor") != "language_model.model.embed_tokens.weight"
+                or sequence_payload.get("source_dtype") != "BF16"
+                or sequence_payload.get("hidden_size") != HIDDEN_SIZE):
+            raise RuntimeError("input embedding sequence is not from the pinned Kimi BF16 embedding tensor")
+        incremental_token_ids = sequence_payload.get("token_ids")
+        sequence_vectors = sequence_payload.get("vectors")
+        sequence_rows = sequence_payload.get("rows")
+        if (not isinstance(incremental_token_ids, list)
+                or not isinstance(sequence_vectors, list)
+                or not isinstance(sequence_rows, list)
+                or len(incremental_token_ids) < 2
+                or len(incremental_token_ids) != len(sequence_vectors)
+                or len(incremental_token_ids) != len(sequence_rows)):
+            raise RuntimeError("real tokenizer embedding sequence token/vector/row counts mismatch")
+        initial_embeddings = []
+        for token_index, (token_id, vector, row) in enumerate(
+            zip(incremental_token_ids, sequence_vectors, sequence_rows)
+        ):
+            if (type(token_id) is not int or not 0 <= token_id < 163840
+                    or not isinstance(row, dict) or row.get("token_id") != token_id):
+                raise RuntimeError(f"embedding sequence token identity invalid at index {token_index}")
+            if (not isinstance(vector, list) or len(vector) != HIDDEN_SIZE
+                    or any(isinstance(value, bool) or not isinstance(value, (int, float))
+                           or not math.isfinite(float(value)) for value in vector)):
+                raise RuntimeError(f"embedding sequence vector invalid at index {token_index}")
+            digest = row.get("sha256")
+            if (not isinstance(digest, str) or len(digest) != 64
+                    or any(char not in "0123456789abcdef" for char in digest)):
+                raise RuntimeError(f"embedding row SHA-256 malformed at index {token_index}")
+            packed = (np.asarray(vector, dtype=np.float32).view(np.uint32) >> 16).astype("<u2").tobytes()
+            if hashlib.sha256(packed).hexdigest() != digest:
+                raise RuntimeError(f"embedding row SHA-256 mismatch at index {token_index}")
+            initial_embeddings.append([float(value) for value in vector])
+        input_vector_source = "pinned_kimi_bf16_tokenizer_embedding_sequence_json"
+        input_token_id = incremental_token_ids[-1]
+    elif args.input_vector_json is None:
         initial_embeddings = synthetic_hidden(1, HIDDEN_SIZE)
     else:
         raw_input = json.loads(args.input_vector_json.read_text(encoding="utf-8"))
@@ -353,6 +405,11 @@ def main() -> int:
             raise RuntimeError("input token_id must be a valid pinned Kimi vocabulary ID")
         initial_embeddings = [list(map(float, raw_vector))]
         input_vector_source = "pinned_kimi_embedding_vector_json"
+
+    if args.incremental_real_token_sequence and incremental_token_ids is None:
+        raise RuntimeError("--incremental-real-token-sequence requires --input-embedding-sequence-json")
+    if incremental_token_ids is not None and not args.incremental_real_token_sequence:
+        raise RuntimeError("embedding sequence JSON requires --incremental-real-token-sequence")
     state = KimiDecoderResidualState.from_embeddings(
         initial_embeddings, HIDDEN_SIZE
     )
@@ -390,41 +447,6 @@ def main() -> int:
             attention_status[layer_index] = result["status"]
             return output
         return run_attention
-
-    # Layer 0: load only its tensors, execute, verify, and evict.
-    runtime0, common_root0, common_names0, common_expected0 = load_common_layer(LAYER0)
-    residual_weights0 = load_layer_residual_weights(runtime0, catalog, layer_index=LAYER0)
-    l0_prefix = f"language_model.model.layers.{LAYER0}."
-
-    def dense_layer0(hidden_rows: list[list[float]]) -> list[list[float]]:
-        gate = runtime0.native_matmul(l0_prefix + "mlp.gate_proj.weight", hidden_rows)
-        up = runtime0.native_matmul(l0_prefix + "mlp.up_proj.weight", hidden_rows)
-        activated = situ_glu(gate, up, beta=SITU_BETA, linear_beta=SITU_LINEAR_BETA)
-        del gate, up
-        output = runtime0.native_matmul(l0_prefix + "mlp.down_proj.weight", activated)
-        del activated
-        return output
-
-    layer0_result = decoder.forward(
-        None, layer_index=LAYER0, state=state,
-        weights=residual_weights0,
-        attention=attention_for(LAYER0, runtime0),
-        mlp_or_moe=dense_layer0,
-    )
-    layer0_stats = runtime0.stats()
-    if layer0_stats["verified_payload_tensors"] != len(common_names0):
-        raise RuntimeError("layer 0 common tensor hash count mismatch")
-    if layer0_stats["payload_read_bytes"] < common_expected0:
-        raise RuntimeError("layer 0 common payload readback incomplete")
-    if layer0_stats["network_calls_by_runtime"] != 0:
-        raise RuntimeError("layer 0 inference runtime unexpectedly used network")
-    accumulate_stats(common_stats, layer0_stats)
-    layer_results[LAYER0] = {
-        "block_residual_anchor_count": layer0_result["block_residual_anchor_count"]
-    }
-    pending = layer0_result["pending_mlp_delta"]
-    shutil.rmtree(common_root0)
-    del runtime0, residual_weights0, layer0_result, layer0_stats
 
     def make_moe_backend(
         layer_index: int, layer_runtime: LocalSparseTensorPayloadRuntime
@@ -481,6 +503,7 @@ def main() -> int:
                     expert_names.append(name)
                     expert_payload += int(row["payload_bytes"])
                     expert_shards.add(row["shard"])
+            incremental_expert_payload_bytes.append(expert_payload)
             if expert_payload > args.max_expert_payload_bytes:
                 raise RuntimeError(
                     f"layer {layer_index}: selected expert payload {expert_payload} exceeds cap"
@@ -581,6 +604,251 @@ def main() -> int:
             })
             return [combined]
         return run_moe
+
+
+    if args.incremental_real_token_sequence:
+        from neurocore_kimi_incremental_decoder import KimiIncrementalDecoder
+        from neurocore_kimi_incremental_state import KimiIncrementalStateBank
+
+        if len(incremental_token_ids or []) > 2:
+            raise RuntimeError("initial real-weight incremental smoke is intentionally capped at two tokens")
+
+        active_layer: dict[str, Any] = {}
+
+        def release_active_layer() -> None:
+            entry = active_layer.pop("entry", None)
+            if entry is None:
+                return
+            runtime = entry["runtime"]
+            stats = runtime.stats()
+            if stats["verified_payload_tensors"] != len(entry["names"]):
+                raise RuntimeError(
+                    f"layer {entry['layer']}: common tensor SHA count mismatch"
+                )
+            if stats["payload_read_bytes"] < entry["expected_bytes"]:
+                raise RuntimeError(
+                    f"layer {entry['layer']}: common tensor payload readback incomplete"
+                )
+            if stats["network_calls_by_runtime"] != 0:
+                raise RuntimeError(
+                    f"layer {entry['layer']}: local execution unexpectedly made network calls"
+                )
+            if stats["decoded_weights_written_to_disk"] != 0:
+                raise RuntimeError(
+                    f"layer {entry['layer']}: decoded common weights were written to disk"
+                )
+            accumulate_stats(common_stats, stats)
+            shutil.rmtree(entry["cache_root"], ignore_errors=True)
+            del runtime
+
+        def real_layer_context_provider(layer_index: int) -> dict[str, Any]:
+            release_active_layer()
+            layer_runtime, layer_root, layer_names, layer_expected = load_common_layer(layer_index)
+            residual_weights = load_layer_residual_weights(
+                layer_runtime, catalog, layer_index=layer_index
+            )
+            if layer_index in DSA_LAYERS:
+                attention_runtime = KimiDSAAttentionRuntime.from_tensor_catalog(
+                    layer_runtime, catalog, layer_index=layer_index,
+                )
+            else:
+                attention_runtime = KimiKDAProjectionRuntime.from_tensor_catalog(
+                    layer_runtime, catalog, layer_index=layer_index,
+                    hidden_size=HIDDEN_SIZE, num_heads=NUM_HEADS,
+                    head_dim=HEAD_DIM, conv_kernel_size=CONV_KERNEL_SIZE,
+                )
+
+            if layer_index == 0:
+                layer_prefix = f"language_model.model.layers.{layer_index}."
+                def mlp_or_moe(hidden_rows: list[list[float]]) -> list[list[float]]:
+                    gate = layer_runtime.native_matmul(
+                        layer_prefix + "mlp.gate_proj.weight", hidden_rows
+                    )
+                    up = layer_runtime.native_matmul(
+                        layer_prefix + "mlp.up_proj.weight", hidden_rows
+                    )
+                    activated = situ_glu(
+                        gate, up, beta=SITU_BETA, linear_beta=SITU_LINEAR_BETA
+                    )
+                    del gate, up
+                    output = layer_runtime.native_matmul(
+                        layer_prefix + "mlp.down_proj.weight", activated
+                    )
+                    del activated
+                    return output
+            else:
+                mlp_or_moe = make_moe_backend(layer_index, layer_runtime)
+
+            active_layer["entry"] = {
+                "layer": layer_index,
+                "runtime": layer_runtime,
+                "cache_root": layer_root,
+                "names": layer_names,
+                "expected_bytes": layer_expected,
+            }
+            return {
+                "residual_weights": residual_weights,
+                "attention_runtime": attention_runtime,
+                "mlp_or_moe": mlp_or_moe,
+            }
+
+        final_runtime, final_root, final_names, final_expected = load_common_layer(
+            FINAL_LAYER_INDEX
+        )
+        final_weights = load_final_residual_weights(final_runtime, catalog)
+        final_stats = final_runtime.stats()
+        if final_stats["verified_payload_tensors"] != len(final_names):
+            raise RuntimeError("final output residual tensor hash count mismatch")
+        if final_stats["payload_read_bytes"] < final_expected:
+            raise RuntimeError("final output residual payload readback incomplete")
+        if final_stats["network_calls_by_runtime"] != 0:
+            raise RuntimeError("final output inference runtime unexpectedly used network")
+        if final_stats["decoded_weights_written_to_disk"] != 0:
+            raise RuntimeError("decoded final output weights were written to disk")
+        accumulate_stats(common_stats, final_stats)
+        shutil.rmtree(final_root, ignore_errors=True)
+        del final_runtime, final_stats
+
+        state_bank = KimiIncrementalStateBank()
+        incremental_decoder = KimiIncrementalDecoder(
+            real_layer_context_provider, final_weights,
+            hidden_size=HIDDEN_SIZE, layer_count=93, block_size=12,
+            state_bank=state_bank,
+        )
+        token_reports: list[dict[str, Any]] = []
+        decoder_vectors: list[list[float]] = []
+        for token_id, embedding_vector in zip(
+            incremental_token_ids or [], initial_embeddings
+        ):
+            result = incremental_decoder.step(token_id, embedding_vector)
+            if result.get("status") != "PASS_KIMI_INCREMENTAL_93_LAYER_TOKEN_STEP":
+                raise RuntimeError(f"token {token_id}: incremental 93-layer driver status is not PASS")
+            if result.get("executed_layer_indices") != list(BLOCK_LAYERS):
+                raise RuntimeError(f"token {token_id}: not all 93 pinned layers executed")
+            vector = result.get("decoder_vector")
+            if not isinstance(vector, list) or len(vector) != HIDDEN_SIZE:
+                raise RuntimeError(f"token {token_id}: final decoder vector shape mismatch")
+            decoder_vectors.append(vector)
+            token_reports.append({
+                "token_id": token_id,
+                "position": result["position"],
+                "executed_layer_count": result["executed_layer_count"],
+                "attnres_block_count": result["attnres_block_count"],
+                "attention_state_coverage": result["attention_state_coverage"],
+                "decoder_vector_sha256": hashlib.sha256(
+                    json.dumps(vector, separators=(",", ":"), allow_nan=False).encode("utf-8")
+                ).hexdigest(),
+            })
+        release_active_layer()
+
+        state_coverage = state_bank.coverage()
+        if (not state_coverage.get("complete_attention_state")
+                or state_coverage.get("committed_tokens") != len(incremental_token_ids or [])
+                or state_coverage.get("kda_layer_count") != 69
+                or state_coverage.get("dsa_layer_count") != 24):
+            raise RuntimeError("incremental decoder did not commit complete 69-KDA/24-DSA state")
+
+        total_selected_expert_bytes = sum(incremental_expert_payload_bytes)
+        total_expected_common = common_payload * len(incremental_token_ids or [])
+        if common_stats["verified_payload_tensors"] < len(expectations) * len(incremental_token_ids or []):
+            raise RuntimeError("incremental pass did not verify every common layer tensor for each token")
+        if common_stats["payload_read_bytes"] < total_expected_common:
+            raise RuntimeError("incremental pass did not read every common layer payload for each token")
+        if common_stats["network_calls_by_runtime"] != 0:
+            raise RuntimeError("incremental layer runtime used network during local forward")
+        if common_stats["decoded_weights_written_to_disk"] != 0:
+            raise RuntimeError("incremental runtime wrote decoded common weights to disk")
+
+        vector_payload = {
+            "status": "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS",
+            "model_id": MODEL_ID,
+            "revision": REVISION,
+            "token_ids": incremental_token_ids,
+            "sequence_length": len(decoder_vectors),
+            "dimensions": [len(decoder_vectors), HIDDEN_SIZE],
+            "vectors": decoder_vectors,
+            "state_coverage": state_coverage,
+            "full_prompt_context_processed": False,
+            "autoregressive_generation": False,
+        }
+        if args.output_vector_json is not None:
+            args.output_vector_json.parent.mkdir(parents=True, exist_ok=True)
+            args.output_vector_json.write_text(
+                json.dumps(vector_payload, indent=2, allow_nan=False) + "\n",
+                encoding="utf-8",
+            )
+
+        incremental_report = {
+            "status": "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_TOKEN_SEQUENCE",
+            "model_id": MODEL_ID,
+            "revision": REVISION,
+            "input_kind": input_vector_source,
+            "input_token_ids": incremental_token_ids,
+            "input_embedding_rows_verified_by_sha256": True,
+            "sequence_length": len(token_reports),
+            "token_reports": token_reports,
+            "executed_layer_indices_per_token": list(BLOCK_LAYERS),
+            "kda_layer_count": len(KDA_LAYERS),
+            "dsa_layer_count": len(DSA_LAYERS),
+            "attnres_block_count": 8,
+            "state_coverage": state_coverage,
+            "verified_common_tensor_count": common_stats["verified_payload_tensors"],
+            "expected_common_tensor_count_per_token": len(expectations),
+            "common_payload_bytes_per_token": common_payload,
+            "total_common_payload_bytes_read": common_stats["payload_read_bytes"],
+            "total_selected_expert_payload_bytes": total_selected_expert_bytes,
+            "selected_expert_tensor_route_calls": len(incremental_expert_payload_bytes),
+            "common_runtime_stats": common_stats,
+            "full_prompt_context_processed": False,
+            "input_is_ordered_tokenizer_suffix": True,
+            "teacher_forced_input_sequence": True,
+            "full_vocabulary_logits_executed": False,
+            "next_token_sampled": False,
+            "autoregressive_generation": False,
+            "training_or_weight_transfer_performed": False,
+        }
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(
+            json.dumps(incremental_report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        print(json.dumps(incremental_report, ensure_ascii=False, indent=2, allow_nan=False))
+        return 0
+
+    # Layer 0: load only its tensors, execute, verify, and evict.
+    runtime0, common_root0, common_names0, common_expected0 = load_common_layer(LAYER0)
+    residual_weights0 = load_layer_residual_weights(runtime0, catalog, layer_index=LAYER0)
+    l0_prefix = f"language_model.model.layers.{LAYER0}."
+
+    def dense_layer0(hidden_rows: list[list[float]]) -> list[list[float]]:
+        gate = runtime0.native_matmul(l0_prefix + "mlp.gate_proj.weight", hidden_rows)
+        up = runtime0.native_matmul(l0_prefix + "mlp.up_proj.weight", hidden_rows)
+        activated = situ_glu(gate, up, beta=SITU_BETA, linear_beta=SITU_LINEAR_BETA)
+        del gate, up
+        output = runtime0.native_matmul(l0_prefix + "mlp.down_proj.weight", activated)
+        del activated
+        return output
+
+    layer0_result = decoder.forward(
+        None, layer_index=LAYER0, state=state,
+        weights=residual_weights0,
+        attention=attention_for(LAYER0, runtime0),
+        mlp_or_moe=dense_layer0,
+    )
+    layer0_stats = runtime0.stats()
+    if layer0_stats["verified_payload_tensors"] != len(common_names0):
+        raise RuntimeError("layer 0 common tensor hash count mismatch")
+    if layer0_stats["payload_read_bytes"] < common_expected0:
+        raise RuntimeError("layer 0 common payload readback incomplete")
+    if layer0_stats["network_calls_by_runtime"] != 0:
+        raise RuntimeError("layer 0 inference runtime unexpectedly used network")
+    accumulate_stats(common_stats, layer0_stats)
+    layer_results[LAYER0] = {
+        "block_residual_anchor_count": layer0_result["block_residual_anchor_count"]
+    }
+    pending = layer0_result["pending_mlp_delta"]
+    shutil.rmtree(common_root0)
+    del runtime0, residual_weights0, layer0_result, layer0_stats
 
     # One layer's common payloads and selected experts reside on disk at a time.
     for layer_index in MOE_LAYERS:
