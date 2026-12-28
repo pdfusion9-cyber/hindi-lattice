@@ -110,6 +110,50 @@ def tiny_catalog(vocab: int = 4):
     return catalog, shard
 
 
+class DecoderVectorArtifactTests(unittest.TestCase):
+    def _write_json(self, payload):
+        import tempfile
+        from pathlib import Path
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = Path(temp.name) / "decoder-vector.json"
+        path.write_text(json.dumps(payload, allow_nan=False) + "\\n", encoding="utf-8")
+        return path
+
+    def test_accepts_incremental_two_token_93_layer_artifact(self):
+        from neurocore_kimi_lm_head_real_vector import read_decoder_vector
+        vectors = [[float(i) for i in range(HIDDEN_SIZE)], [float(i + 1) for i in range(HIDDEN_SIZE)]]
+        hashes = [
+            hashlib.sha256(json.dumps(v, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+            for v in vectors
+        ]
+        payload = {
+            "status": "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS",
+            "model_id": MODEL_ID, "revision": REVISION,
+            "sequence_length": 2, "dimensions": [2, HIDDEN_SIZE],
+            "token_ids": [56213, 30], "vectors": vectors,
+            "decoder_vector_sha256s": hashes,
+            "full_prompt_context_processed": False, "autoregressive_generation": False,
+        }
+        report, vector = read_decoder_vector(self._write_json(payload))
+        self.assertEqual(report["sequence_length"], 2)
+        self.assertEqual(vector, vectors[-1])
+
+    def test_rejects_incremental_vector_hash_mismatch(self):
+        from neurocore_kimi_lm_head_real_vector import read_decoder_vector
+        vectors = [[0.0] * HIDDEN_SIZE, [1.0] * HIDDEN_SIZE]
+        payload = {
+            "status": "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS",
+            "model_id": MODEL_ID, "revision": REVISION,
+            "sequence_length": 2, "dimensions": [2, HIDDEN_SIZE],
+            "token_ids": [56213, 30], "vectors": vectors,
+            "decoder_vector_sha256s": ["0" * 64, "0" * 64],
+            "full_prompt_context_processed": False, "autoregressive_generation": False,
+        }
+        with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+            read_decoder_vector(self._write_json(payload))
+
+
 class StreamedLMHeadTests(unittest.TestCase):
     def _run_small_vocab(self, *args, **kwargs):
         with mock.patch.object(lm, "VOCAB_SIZE", 4):
