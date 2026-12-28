@@ -177,6 +177,11 @@ def main() -> int:
     parser.add_argument("--max-common-payload-bytes", type=int, default=150_000_000_000)
     parser.add_argument("--max-expert-payload-bytes", type=int, default=500_000_000)
     parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
+    parser.add_argument(
+        "--input-vector-json", type=Path, default=None,
+        help="JSON with one real Kimi embedding vector (float list or {token_id,vector}); "
+             "must contain exactly 7168 finite values. If omitted, synthetic test input is used.",
+    )
     parser.add_argument("--output", type=Path, default=Path("kimi-93-layer-attnres-report.json"))
     args = parser.parse_args()
 
@@ -319,8 +324,33 @@ def main() -> int:
     decoder = KimiDecoderBlockResidualRuntime(
         hidden_size=HIDDEN_SIZE, block_size=12, layer_count=93
     )
+    input_vector_source = "synthetic"
+    input_token_id = None
+    if args.input_vector_json is None:
+        initial_embeddings = synthetic_hidden(1, HIDDEN_SIZE)
+    else:
+        raw_input = json.loads(args.input_vector_json.read_text(encoding="utf-8"))
+        if isinstance(raw_input, dict):
+            input_token_id = raw_input.get("token_id")
+            raw_vector = raw_input.get("vector")
+        else:
+            raw_vector = raw_input
+        if not isinstance(raw_vector, list) or len(raw_vector) != HIDDEN_SIZE:
+            raise RuntimeError(
+                f"real embedding input must be a JSON list of exactly {HIDDEN_SIZE} values"
+            )
+        if any(isinstance(value, bool) or not isinstance(value, (int, float))
+               or not math.isfinite(float(value)) for value in raw_vector):
+            raise RuntimeError("real embedding input vector must contain finite numbers only")
+        if input_token_id is not None and (
+            isinstance(input_token_id, bool) or not isinstance(input_token_id, int)
+            or not 0 <= input_token_id < 163840
+        ):
+            raise RuntimeError("input token_id must be a valid pinned Kimi vocabulary ID")
+        initial_embeddings = [list(map(float, raw_vector))]
+        input_vector_source = "pinned_kimi_embedding_vector_json"
     state = KimiDecoderResidualState.from_embeddings(
-        synthetic_hidden(1, HIDDEN_SIZE), HIDDEN_SIZE
+        initial_embeddings, HIDDEN_SIZE
     )
 
     def attention_for(layer_index: int, layer_runtime: LocalSparseTensorPayloadRuntime):
@@ -717,7 +747,12 @@ def main() -> int:
             json.dumps(flat, separators=(",", ":"), allow_nan=False).encode()
         ).hexdigest(),
         "output_preview": pending[0][:8],
-        "synthetic_embedding_input": True,
+        "synthetic_embedding_input": input_vector_source == "synthetic",
+        "input_vector_source": input_vector_source,
+        "input_token_id": input_token_id,
+        "real_tokenizer_embedding_vector_used_as_decoder_input": (
+            input_vector_source == "pinned_kimi_embedding_vector_json"
+        ),
         "real_checkpoint_attention_weights_executed_for_all_93_layers": True,
         "real_checkpoint_mlp_or_moe_weights_executed_for_all_93_layers": True,
         "real_checkpoint_dsa_pre_norm_contract_used": True,
