@@ -461,7 +461,10 @@ def fetch_real_embedding_rows(
     *,
     token: str | None = None,
     max_gap_rows: int = 0,
+    include_vectors: bool = False,
 ) -> dict[str, Any]:
+    if type(include_vectors) is not bool:
+        raise KimiK31ContractError("include_vectors must be a boolean")
     from huggingface_hub import hf_hub_url
 
     row_record = catalog["tensors"][EMBEDDING_TENSOR]
@@ -542,6 +545,7 @@ def fetch_real_embedding_rows(
         })
 
     rows = {}
+    vectors: dict[str, list[float]] = {}
     for token_id in ids:
         raw = records[token_id]
         vector = _decode_bf16_row(raw)
@@ -552,7 +556,9 @@ def fetch_real_embedding_rows(
             "l2_norm": float(np.linalg.norm(vector)),
             "finite": bool(np.isfinite(vector).all()),
         }
-    return {
+        if include_vectors:
+            vectors[str(token_id)] = vector.astype(np.float32, copy=False).tolist()
+    report = {
         "tensor": EMBEDDING_TENSOR,
         "source_shard": shard_name,
         "token_ids": ids,
@@ -563,6 +569,9 @@ def fetch_real_embedding_rows(
         "full_embedding_tensor_downloaded": False,
         "full_shard_downloaded": False,
     }
+    if include_vectors:
+        report["vectors"] = vectors
+    return report
 
 
 class KimiK31NeuroCoreTokenizer:
