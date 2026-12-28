@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
+import numpy as np
 
 from kimi_full_model_map_codec import decode_full_model_map
 from neurocore_kimi_kda_runtime import KimiKDAProjectionRuntime
@@ -86,8 +87,8 @@ def load_real_embedding_sequence(path: Path, sequence_length: int, width: int) -
     payload = json.loads(path.read_text(encoding="utf-8"))
     if payload.get("model_id") != MODEL_ID or payload.get("revision") != REVISION:
         raise RuntimeError("embedding sequence model/revision is not pinned Kimi K3.1 Pro")
-    if payload.get("source_dtype") != "BF16" or payload.get("hidden_size") != width:
-        raise RuntimeError("embedding sequence source dtype or hidden width mismatch")
+    if payload.get("source_dtype") != "BF16" or payload.get("source_tensor") != "language_model.model.embed_tokens.weight" or payload.get("hidden_size") != width:
+        raise RuntimeError("embedding sequence source tensor/dtype/hidden width mismatch")
     vectors = payload.get("vectors")
     ids = payload.get("token_ids")
     rows = payload.get("rows")
@@ -102,8 +103,14 @@ def load_real_embedding_sequence(path: Path, sequence_length: int, width: int) -
         if rows[token_index].get("token_id") != ids[token_index]:
             raise RuntimeError("real embedding sequence token identity/order mismatch")
         digest = rows[token_index].get("sha256")
-        if not isinstance(digest, str) or len(digest) != 64:
+        if (not isinstance(digest, str) or len(digest) != 64
+                or any(char not in "0123456789abcdef" for char in digest)):
             raise RuntimeError("real embedding row SHA-256 missing/malformed")
+        # BF16 -> float32 expansion is exact. Re-pack the high 16 bits and
+        # compare with the original raw embedding-row digest before inference.
+        packed = (np.asarray(vector, dtype=np.float32).view(np.uint32) >> 16).astype("<u2").tobytes()
+        if hashlib.sha256(packed).hexdigest() != digest:
+            raise RuntimeError(f"real embedding token {ids[token_index]} row SHA-256 mismatch")
     return [[float(value) for value in vector] for vector in vectors]
 
 
