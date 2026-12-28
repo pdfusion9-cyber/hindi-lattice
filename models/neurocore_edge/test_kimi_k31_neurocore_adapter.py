@@ -15,7 +15,7 @@ from kimi_k31_neurocore_adapter import (
     HIDDEN_SIZE, IMAGE_PLACEHOLDER_ID, LAYER_COUNT, LM_HEAD_TENSOR,
     MAX_CONTEXT, MODEL_ID, PAD_ID, REVISION, SHARED_EXPERTS,
     TOP_K, TOKENIZER_EOS_ID, VOCAB_SIZE, KimiK31ContractError,
-    _group_ids, export_real_decoder_input_embedding, fetch_real_embedding_rows,
+    _group_ids, export_real_decoder_input_embedding, export_real_decoder_input_embedding_sequence, fetch_real_embedding_rows,
     validate_kimi_config, validate_kimi_io_tensor_contract, validate_tokenizer_contract,
 )
 
@@ -319,6 +319,65 @@ class KimiK31AdapterTests(unittest.TestCase):
         self.assertEqual(payload["source_row_sha256"], "a" * 64)
         self.assertEqual(len(payload["vector"]), HIDDEN_SIZE)
         self.assertFalse(payload["full_prompt_context_processed"])
+
+    def test_export_real_decoder_input_embedding_sequence_preserves_order_and_hashes(self):
+        class FakeAdapter:
+            def encode_text(self, prompt):
+                return [41, 42, 43, 44]
+            def decode(self, token_ids, *, skip_special_tokens=False):
+                return f"tok{token_ids[0]}"
+
+        adapter = FakeAdapter()
+        embedding = {
+            "rows": {
+                "43": {"dimension": HIDDEN_SIZE, "row_bytes": HIDDEN_SIZE * 2, "sha256": "a" * 64},
+                "44": {"dimension": HIDDEN_SIZE, "row_bytes": HIDDEN_SIZE * 2, "sha256": "b" * 64},
+            },
+            "vectors": {"43": [0.125] * HIDDEN_SIZE, "44": [0.25] * HIDDEN_SIZE},
+        }
+        with patch("kimi_k31_neurocore_adapter.fetch_real_embedding_rows", return_value=embedding) as fetch:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                output = Path(temp_dir) / "sequence.json"
+                result = export_real_decoder_input_embedding_sequence(
+                    valid_catalog(), adapter, "Hindi prompt", output, max_tokens=2,
+                )
+                payload = json.loads(output.read_text(encoding="utf-8"))
+
+        fetch.assert_called_once()
+        self.assertEqual(fetch.call_args.args[2], [43, 44])
+        self.assertTrue(fetch.call_args.kwargs["include_vectors"])
+        self.assertEqual(result["token_ids"], [43, 44])
+        self.assertEqual(payload["token_ids"], [43, 44])
+        self.assertEqual(payload["token_texts"], ["tok43", "tok44"])
+        self.assertEqual(payload["rows"][0]["sha256"], "a" * 64)
+        self.assertEqual(payload["rows"][1]["sha256"], "b" * 64)
+        self.assertEqual(len(payload["vectors"]), 2)
+        self.assertEqual(len(payload["vectors"][0]), HIDDEN_SIZE)
+        self.assertEqual(len(payload["vectors"][1]), HIDDEN_SIZE)
+        self.assertFalse(payload["full_prompt_context_processed"])
+
+    def test_embedding_sequence_export_rejects_bad_length_and_digest(self):
+        class FakeAdapter:
+            def encode_text(self, prompt):
+                return [41, 42]
+            def decode(self, token_ids, *, skip_special_tokens=False):
+                return "tok"
+
+        adapter = FakeAdapter()
+        with self.assertRaises(KimiK31ContractError):
+            export_real_decoder_input_embedding_sequence(
+                valid_catalog(), adapter, "prompt", Path("ignored.json"), max_tokens=1,
+            )
+        bad = {
+            "rows": {"41": {"dimension": HIDDEN_SIZE, "row_bytes": HIDDEN_SIZE * 2, "sha256": "Z" * 64},
+                    "42": {"dimension": HIDDEN_SIZE, "row_bytes": HIDDEN_SIZE * 2, "sha256": "b" * 64}},
+            "vectors": {"41": [0.1] * HIDDEN_SIZE, "42": [0.2] * HIDDEN_SIZE},
+        }
+        with patch("kimi_k31_neurocore_adapter.fetch_real_embedding_rows", return_value=bad):
+            with self.assertRaises(KimiK31ContractError):
+                export_real_decoder_input_embedding_sequence(
+                    valid_catalog(), adapter, "prompt", Path("ignored.json"), max_tokens=2,
+                )
 
     def test_include_vectors_false_omits_materialized_vectors(self):
         token_id = 7
