@@ -13,6 +13,14 @@ on:
       - models/neurocore_edge/neurocore_kda_cpu.py
       - .github/workflows/neurocore_kimi_incremental_state.yml
   workflow_dispatch:
+    inputs:
+      test_scope:
+        description: 'Run checkpoint roundtrip and state-bank regression tests'
+        required: false
+        default: 'full'
+        type: choice
+        options:
+          - full
 
 permissions:
   contents: read
