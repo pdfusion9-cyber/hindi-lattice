@@ -100,20 +100,33 @@ def main() -> int:
     )
     if not logits_report.get("complete_vocabulary_logits"):
         raise RuntimeError("full 163840-token vocabulary projection did not complete")
+    input_token_ids = vector_report.get("token_ids")
+    if not isinstance(input_token_ids, list):
+        single_token_id = vector_report.get("input_token_id")
+        input_token_ids = [single_token_id] if single_token_id is not None else []
+    vector_hashes = vector_report.get("decoder_vector_sha256s")
+    selected_vector_sha256 = (
+        vector_hashes[-1]
+        if isinstance(vector_hashes, list) and vector_hashes
+        else vector_report.get("vector_sha256")
+    )
+    if not isinstance(selected_vector_sha256, str) or len(selected_vector_sha256) != 64:
+        raise RuntimeError("selected decoder output vector SHA-256 is missing")
     report = {
         "status": "PASS_REAL_KIMI_93_LAYER_DECODER_TO_LM_HEAD_FULL_VOCAB_LOGITS",
         "model_id": MODEL_ID,
         "revision": REVISION,
-        "decoder_vector_sha256": vector_report["vector_sha256"],
-        "decoder_input_token_id": vector_report["input_token_id"],
+        "decoder_vector_sha256": selected_vector_sha256,
+        "decoder_input_token_id": input_token_ids[-1] if input_token_ids else None,
         "decoder_sequence_length": vector_report["sequence_length"],
-        "decoder_input_token_ids": vector_report.get("token_ids", [vector_report.get("input_token_id")]),
+        "decoder_input_token_ids": input_token_ids,
         "decoder_projection_vector_index": -1,
         "decoder_dimensions": [HIDDEN_SIZE],
         "decoder_input_artifact_status": vector_report["status"],
         "lm_head_report": logits_report,
         "autoregressive_generation": False,
         "full_prompt_context": False,
+        "resume_without_decoder_reexecution": True,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
