@@ -219,10 +219,23 @@ class KimiK31AdapterTests(unittest.TestCase):
                 pass
 
         class FakeSession:
+            def __init__(self):
+                self.requested_range = None
+                self.requested_url = None
+                self.requested_timeout = None
+                self.stream_requested = False
+
             def get(self, url, *, headers, stream, timeout):
-                self.asserted_range = headers["Range"]
-                self.assertEqual(headers["Range"], f"bytes={start}-{end}")
-                self.assertTrue(stream)
+                self.requested_range = headers.get("Range")
+                self.requested_url = url
+                self.requested_timeout = timeout
+                self.stream_requested = stream
+                if self.requested_range != f"bytes={start}-{end}":
+                    raise AssertionError(
+                        f"requested Range {self.requested_range!r} != bytes={start}-{end}"
+                    )
+                if stream is not True:
+                    raise AssertionError("embedding probe must request streaming response")
                 return FakeResponse()
 
         fake_session = FakeSession()
@@ -253,6 +266,14 @@ class KimiK31AdapterTests(unittest.TestCase):
         self.assertEqual(len(vector), HIDDEN_SIZE)
         self.assertTrue(np.allclose(vector, np.full(HIDDEN_SIZE, 0.5)))
         self.assertEqual(report["rows"][str(token_id)]["dimension"], HIDDEN_SIZE)
+        self.assertEqual(report["rows"][str(token_id)]["row_bytes"], row_bytes)
+        self.assertEqual(report["payload_bytes_read"], row_bytes)
+        self.assertEqual(report["range_count"], 1)
+        self.assertEqual(fake_session.requested_url, "https://unit.test/shard")
+        self.assertEqual(fake_session.requested_range, f"bytes={start}-{end}")
+        self.assertTrue(fake_session.stream_requested)
+        self.assertEqual(fake_session.requested_timeout, (20, 180))
+        self.assertFalse(report["full_embedding_tensor_downloaded"])
         self.assertFalse(report["full_shard_downloaded"])
 
     def test_include_vectors_false_omits_materialized_vectors(self):
