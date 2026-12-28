@@ -12,6 +12,8 @@ on:
       - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
       - models/neurocore_edge/neurocore_kda_real_layer_smoke.py
       - models/neurocore_edge/neurocore_kimi_dsa_real_layer_smoke.py
+      - models/neurocore_edge/kimi_k31_neurocore_adapter.py
+      - models/neurocore_edge/test_kimi_k31_neurocore_adapter.py
       - models/neurocore_edge/test_neurocore_kimi_incremental_runtime.py
       - .github/workflows/neurocore_kimi_incremental_decoder.yml
   workflow_dispatch:
@@ -47,6 +49,10 @@ jobs:
       - name: Compile real checkpoint KDA and DSA streaming smoke runners
         working-directory: models/neurocore_edge
         run: python -m py_compile neurocore_kda_real_layer_smoke.py neurocore_kimi_dsa_real_layer_smoke.py
+
+      - name: Run tokenizer adapter embedding-sequence exporter tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_kimi_k31_neurocore_adapter.py
 
       - name: Import incremental decoder contract
         working-directory: models/neurocore_edge
