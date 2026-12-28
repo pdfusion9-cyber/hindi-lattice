@@ -71,7 +71,10 @@ def tiny_catalog(vocab: int = 4):
         }
     }
     header_json = json.dumps(header_obj, separators=(",", ":")).encode()
-    prefix = len(header_json).to_bytes(8, "little") + header_json
+    # Safetensors' 8-byte prefix stores the complete padded header length,
+    # not merely the unpadded JSON byte length.
+    header_length = data_start - 8
+    prefix = header_length.to_bytes(8, "little") + header_json
     if len(prefix) > data_start:
         raise AssertionError("test header exceeds reserved header area")
     # Safetensors permits JSON whitespace padding before the data section.
