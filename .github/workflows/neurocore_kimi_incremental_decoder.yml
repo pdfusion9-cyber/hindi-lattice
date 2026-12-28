@@ -35,6 +35,9 @@ jobs:
       - name: Compile incremental decoder and dependencies
         working-directory: models/neurocore_edge
         run: python -m py_compile neurocore_kimi_incremental_decoder.py neurocore_kimi_incremental_state.py neurocore_kimi_decoder_block_residual.py neurocore_kimi_kda_runtime.py neurocore_kimi_kda_cpu.py neurocore_kimi_dsa_cpu.py
+      - name: Run deterministic two-token decoder integration tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_incremental_decoder.py
       - name: Import incremental decoder contract
         working-directory: models/neurocore_edge
         run: |
