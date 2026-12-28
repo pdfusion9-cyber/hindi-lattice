@@ -197,7 +197,7 @@ def main() -> int:
     )
 
     hidden = synthetic_hidden(args.sequence_length)
-    result = attention.forward(hidden)
+    result = attention.forward(hidden, include_output=True)
     output_elements = int(result.get("output_elements", 0))
     expected_output_elements = args.sequence_length * HIDDEN_SIZE
     digest = result.get("output_sha256")
