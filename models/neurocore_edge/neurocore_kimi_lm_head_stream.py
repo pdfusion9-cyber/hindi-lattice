@@ -290,7 +290,15 @@ def stream_lm_head_topk(
             "full_lm_head_tensor_downloaded": False,
             "full_shard_downloaded": False,
             "decoded_matrix_written_to_disk": False,
-            "peak_matrix_buffer_bytes": min(chunk_rows, count) * row_bytes,
+            # BF16 source chunk is 2 bytes/value; the expanded uint32/float32
+            # matrix view occupies 4 bytes/value.
+            "peak_bf16_chunk_bytes": min(chunk_rows, count) * row_bytes,
+            "peak_matrix_buffer_bytes": min(chunk_rows, count) * HIDDEN_SIZE * 4,
+            # NumPy buffer estimate includes BF16 raw bytes, expanded matrix,
+            # and float32 logits; Python top-k list overhead is excluded.
+            "peak_numpy_chunk_working_bytes_estimate": (
+                min(chunk_rows, count) * (HIDDEN_SIZE * 6 + 4)
+            ),
         }
     finally:
         if own_session:
