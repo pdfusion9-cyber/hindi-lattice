@@ -107,17 +107,33 @@ class IncrementalStateBankTests(unittest.TestCase):
                 checkpoint = Path(tmp) / 'state'
                 saved = bank.save(checkpoint)
                 restored = KimiIncrementalStateBank.load(checkpoint)
-                resaved = restored.save(Path(tmp) / 'resaved')
-                self.assertEqual(saved['tensor_sha256'], resaved['tensor_sha256'])
+                self.assertEqual(saved['status'], 'PASS_KIMI_INCREMENTAL_STATE_CHECKPOINT')
                 self.assertEqual(restored.token_history, [42])
                 self.assertEqual(restored.coverage()['kda_layer_count'], 69)
                 self.assertEqual(restored.coverage()['dsa_layer_count'], 24)
                 self.assertTrue(restored.coverage()['complete_attention_state'])
+                # Compare semantic tensor contents, not serialized file hashes:
+                # Safetensors headers may be emitted with different byte order.
+                bank.begin_token(43)
                 restored.begin_token(43)
-                self.assertEqual(restored.kda_state(KDA_LAYER_INDICES[0]).q_conv[0][0], 1)
-                self.assertEqual(restored.dsa_state(DSA_LAYER_INDICES[0]).values[0][0][0], 7)
+                for layer in KDA_LAYER_INDICES:
+                    left = bank.kda_state(layer)
+                    right = restored.kda_state(layer)
+                    np.testing.assert_array_equal(left.recurrent.values, right.recurrent.values)
+                    np.testing.assert_array_equal(left.q_conv, right.q_conv)
+                    np.testing.assert_array_equal(left.k_conv, right.k_conv)
+                    np.testing.assert_array_equal(left.v_conv, right.v_conv)
+                for layer in DSA_LAYER_INDICES:
+                    left = bank.dsa_state(layer)
+                    right = restored.dsa_state(layer)
+                    self.assertEqual(left.positions, right.positions)
+                    np.testing.assert_array_equal(left.index_keys, right.index_keys)
+                    np.testing.assert_array_equal(left.k_nope, right.k_nope)
+                    np.testing.assert_array_equal(left.k_pe, right.k_pe)
+                    np.testing.assert_array_equal(left.values, right.values)
+                bank.abort_token()
                 restored.abort_token()
-                # A single byte change must invalidate the on-disk cache.
+                # The persisted file is integrity-protected independently.
                 tensor_path = checkpoint / 'attention_state.safetensors'
                 tensor_path.write_bytes(tensor_path.read_bytes() + b'\\x00')
                 with self.assertRaises(KimiIncrementalStateError):
