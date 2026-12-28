@@ -182,6 +182,10 @@ def main() -> int:
         help="JSON with one real Kimi embedding vector (float list or {token_id,vector}); "
              "must contain exactly 7168 finite values. If omitted, synthetic test input is used.",
     )
+    parser.add_argument(
+        "--output-vector-json", type=Path, default=None,
+        help="Optional export of the complete final [1,7168] decoder hidden vector for LM-head projection.",
+    )
     parser.add_argument("--output", type=Path, default=Path("kimi-93-layer-attnres-report.json"))
     args = parser.parse_args()
 
@@ -682,6 +686,32 @@ def main() -> int:
         raise RuntimeError("final decoder output must be [1,7168]")
     if any(not math.isfinite(value) for value in flat):
         raise RuntimeError("final decoder output contains non-finite values")
+    output_sha256 = hashlib.sha256(
+        json.dumps(flat, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+    if args.output_vector_json is not None:
+        if input_vector_source != "pinned_kimi_embedding_vector_json":
+            raise RuntimeError(
+                "refusing to export an LM-head input vector from synthetic decoder input"
+            )
+        vector_payload = {
+            "status": "PASS_REAL_KIMI_93_LAYER_DECODER_OUTPUT_VECTOR",
+            "model_id": MODEL_ID,
+            "revision": REVISION,
+            "sequence_length": len(pending),
+            "dimensions": [len(pending[0])],
+            "output_kind": "final_decoder_hidden_state_after_output_attnres_and_model_norm",
+            "input_vector_source": input_vector_source,
+            "input_token_id": input_token_id,
+            "vector_sha256": output_sha256,
+            "vector": flat,
+        }
+        args.output_vector_json.parent.mkdir(parents=True, exist_ok=True)
+        args.output_vector_json.write_text(
+            json.dumps(vector_payload, indent=2, allow_nan=False) + "\\n",
+            encoding="utf-8",
+        )
 
     report: dict[str, Any] = {
         "status": "PASS_REAL_KIMI_93_LAYER_EIGHT_BLOCK_ATTNRES_FINALIZED",
@@ -743,10 +773,10 @@ def main() -> int:
         "next_layer_index": state.next_layer_index,
         "output_kind": "final_decoder_hidden_state_after_output_attnres_and_model_norm",
         "output_dimensions": [len(pending), len(pending[0])],
-        "output_sha256": hashlib.sha256(
-            json.dumps(flat, separators=(",", ":"), allow_nan=False).encode()
-        ).hexdigest(),
+        "output_sha256": output_sha256,
         "output_preview": pending[0][:8],
+        "output_vector_exported": args.output_vector_json is not None,
+        "output_vector_sha256": output_sha256 if args.output_vector_json is not None else None,
         "synthetic_embedding_input": input_vector_source == "synthetic",
         "input_vector_source": input_vector_source,
         "input_token_id": input_token_id,
