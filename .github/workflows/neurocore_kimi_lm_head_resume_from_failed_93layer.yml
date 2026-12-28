@@ -64,7 +64,7 @@ jobs:
       - name: Download previously completed 93-layer run artifact (no decoder rerun)
         env:
           GH_TOKEN: ${{ github.token }}
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id || '52290721911' }}
         run: |
           set -euo pipefail
           mkdir -p resume-artifact
@@ -104,8 +104,8 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           VECTOR: ${{ github.workspace }}/${{ env.VECTOR }}
           MAP: ${{ github.workspace }}/${{ env.MAP }}
-          CHUNK_ROWS: ${{ inputs.chunk_rows }}
-          TOP_K: ${{ inputs.top_k }}
+          CHUNK_ROWS: ${{ inputs.chunk_rows || '1024' }}
+          TOP_K: ${{ inputs.top_k || '10' }}
         run: |
           set -euo pipefail
           python neurocore_kimi_lm_head_real_vector.py \
