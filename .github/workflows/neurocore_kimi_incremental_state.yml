@@ -1,0 +1,38 @@
+name: NeuroCore Kimi K3.1 transactional incremental attention state
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_incremental_state.py
+      - models/neurocore_edge/test_neurocore_kimi_incremental_state.py
+      - models/neurocore_edge/neurocore_kimi_kda_runtime.py
+      - models/neurocore_edge/neurocore_kimi_kda_cpu.py
+      - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
+      - .github/workflows/neurocore_kimi_incremental_state.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  state-bank-regression:
+    name: Validate atomic 93-layer KDA DSA token state progression
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pinned NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run transactional state-bank regression tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_incremental_state.py
+      - name: Compile incremental state implementation
+        working-directory: models/neurocore_edge
+        run: python -m py_compile neurocore_kimi_incremental_state.py
