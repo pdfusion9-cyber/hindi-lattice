@@ -1,0 +1,49 @@
+name: NeuroCore Kimi K3.1 incremental decoder driver validation
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_incremental_decoder.py
+      - models/neurocore_edge/neurocore_kimi_incremental_state.py
+      - models/neurocore_edge/neurocore_kimi_decoder_block_residual.py
+      - models/neurocore_edge/neurocore_kimi_kda_runtime.py
+      - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
+      - .github/workflows/neurocore_kimi_incremental_decoder.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  driver-contract:
+    name: Compile and import incremental 93-layer driver
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pinned NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install numeric and Safetensors dependencies
+        run: python -m pip install --disable-pip-version-check numpy safetensors
+      - name: Compile incremental decoder and dependencies
+        working-directory: models/neurocore_edge
+        run: python -m py_compile neurocore_kimi_incremental_decoder.py neurocore_kimi_incremental_state.py neurocore_kimi_decoder_block_residual.py neurocore_kimi_kda_runtime.py neurocore_kimi_kda_cpu.py neurocore_kimi_dsa_cpu.py
+      - name: Import incremental decoder contract
+        working-directory: models/neurocore_edge
+        run: |
+          python - <<'PY'
+          from neurocore_kimi_incremental_decoder import KimiIncrementalDecoder, KimiIncrementalDecoderError
+          from neurocore_kimi_incremental_state import KDA_LAYER_INDICES, DSA_LAYER_INDICES
+          assert len(KDA_LAYER_INDICES) == 69
+          assert len(DSA_LAYER_INDICES) == 24
+          assert set(KDA_LAYER_INDICES) | set(DSA_LAYER_INDICES) == set(range(93))
+          assert not (set(KDA_LAYER_INDICES) & set(DSA_LAYER_INDICES))
+          print('PASS: driver import and 93-layer attention family partition')
+          PY
