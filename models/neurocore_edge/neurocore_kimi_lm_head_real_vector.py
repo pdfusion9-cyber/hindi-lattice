@@ -6,10 +6,11 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any
 
-from kimi_k31_neurocore_adapter import decode_full_model_map
+from kimi_full_model_map_codec import decode_full_model_map
 from neurocore_kimi_lm_head_stream import (
     HIDDEN_SIZE, MODEL_ID, REVISION, stream_lm_head_topk,
 )
@@ -17,7 +18,12 @@ from neurocore_kimi_lm_head_stream import (
 
 def read_decoder_vector(path: Path) -> tuple[dict[str, Any], list[float]]:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        raw_text = path.read_text(encoding="utf-8")
+        # Backward compatibility for the first exported vector artifact, whose
+        # writer appended the two literal characters backslash+n.
+        if raw_text.endswith("\\\\n"):
+            raw_text = raw_text[:-2]
+        payload = json.loads(raw_text)
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"decoder vector JSON cannot be read: {exc}") from exc
     if not isinstance(payload, dict):
@@ -51,7 +57,7 @@ def main() -> int:
     parser.add_argument("--map", required=True, type=Path)
     parser.add_argument("--decoder-vector-json", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--token", default=None)
+    parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
     parser.add_argument("--chunk-rows", type=int, default=1024)
     parser.add_argument("--top-k", type=int, default=10)
     parser.add_argument("--retries", type=int, default=5)
