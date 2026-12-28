@@ -194,6 +194,10 @@ def main() -> int:
         "--output-vector-json", type=Path, default=None,
         help="Optional export of the complete final [1,7168] decoder hidden vector for LM-head projection.",
     )
+    parser.add_argument(
+        "--state-checkpoint-output", type=Path, default=None,
+        help="Optional Safetensors directory export of complete committed 69-KDA/24-DSA incremental state.",
+    )
     parser.add_argument("--output", type=Path, default=Path("kimi-93-layer-attnres-report.json"))
     args = parser.parse_args()
 
@@ -748,6 +752,15 @@ def main() -> int:
                 or state_coverage.get("dsa_layer_count") != 24):
             raise RuntimeError("incremental decoder did not commit complete 69-KDA/24-DSA state")
 
+        state_checkpoint_report = None
+        if args.state_checkpoint_output is not None:
+            state_checkpoint_report = state_bank.save(args.state_checkpoint_output)
+            if (state_checkpoint_report.get("status") != "PASS_KIMI_INCREMENTAL_STATE_CHECKPOINT"
+                    or state_checkpoint_report.get("committed_tokens") != len(incremental_token_ids or [])
+                    or state_checkpoint_report.get("kda_layers") != 69
+                    or state_checkpoint_report.get("dsa_layers") != 24):
+                raise RuntimeError("saved incremental state checkpoint did not verify complete layer coverage")
+
         total_selected_expert_bytes = sum(incremental_expert_payload_bytes)
         token_steps = len(incremental_token_ids or [])
         per_layer_common_payload = common_payload - final_expected
@@ -787,6 +800,7 @@ def main() -> int:
             "vectors": decoder_vectors,
             "decoder_vector_sha256s": decoder_vector_hashes,
             "state_coverage": state_coverage,
+            "state_checkpoint": state_checkpoint_report,
             "full_prompt_context_processed": False,
             "teacher_forced_input_sequence": True,
             "autoregressive_generation": False,
@@ -812,6 +826,7 @@ def main() -> int:
             "dsa_layer_count": len(DSA_LAYERS),
             "attnres_block_count": 8,
             "state_coverage": state_coverage,
+            "state_checkpoint": state_checkpoint_report,
             "verified_common_tensor_count": common_stats["verified_payload_tensors"],
             "expected_common_tensor_count_per_token": len(expectations) - len(final_names),
             "expected_common_tensor_count_total": expected_common_tensor_reads,
