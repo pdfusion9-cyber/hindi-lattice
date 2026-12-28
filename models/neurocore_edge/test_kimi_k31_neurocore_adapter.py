@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
 
 from kimi_k31_neurocore_adapter import (
     BOS_ID, EMBEDDING_TENSOR, EXPERT_COUNT, GENERATION_STOP_ID,
     HIDDEN_SIZE, IMAGE_PLACEHOLDER_ID, LAYER_COUNT, LM_HEAD_TENSOR,
     MAX_CONTEXT, MODEL_ID, PAD_ID, REVISION, SHARED_EXPERTS,
     TOP_K, TOKENIZER_EOS_ID, VOCAB_SIZE, KimiK31ContractError,
-    _group_ids, validate_kimi_config, validate_kimi_io_tensor_contract,
-    validate_tokenizer_contract,
+    _group_ids, fetch_real_embedding_rows, validate_kimi_config,
+    validate_kimi_io_tensor_contract, validate_tokenizer_contract,
 )
 
 
@@ -189,6 +193,108 @@ class KimiK31AdapterTests(unittest.TestCase):
         catalog["revision"] = "not-pinned"
         with self.assertRaises(KimiK31ContractError):
             validate_kimi_io_tensor_contract(catalog)
+
+    def test_include_vectors_returns_decoded_real_bf16_row(self):
+        token_id = 7
+        row_bytes = HIDDEN_SIZE * 2
+        payload_start = 8192
+        payload_end = payload_start + VOCAB_SIZE * row_bytes
+        shard_size = payload_end
+        start = payload_start + token_id * row_bytes
+        end = start + row_bytes - 1
+        expected_range = f"bytes {start}-{end}/{shard_size}"
+        raw = np.full(HIDDEN_SIZE, 0x3F00, dtype="<u2").tobytes()
+
+        class FakeResponse:
+            status_code = 206
+
+            def __init__(self):
+                self.headers = {"Content-Range": expected_range}
+
+            def iter_content(self, chunk_size):
+                self.requested_chunk_size = chunk_size
+                yield raw
+
+            def close(self):
+                pass
+
+        class FakeSession:
+            def get(self, url, *, headers, stream, timeout):
+                self.asserted_range = headers["Range"]
+                self.assertEqual(headers["Range"], f"bytes={start}-{end}")
+                self.assertTrue(stream)
+                return FakeResponse()
+
+        fake_session = FakeSession()
+        fake_hub = SimpleNamespace(hf_hub_url=lambda *args, **kwargs: "https://unit.test/shard")
+        catalog = {
+            "model_id": MODEL_ID,
+            "revision": REVISION,
+            "tensors": {
+                EMBEDDING_TENSOR: {
+                    "name": EMBEDDING_TENSOR,
+                    "shape": [VOCAB_SIZE, HIDDEN_SIZE],
+                    "dtype": "BF16",
+                    "shard": "io.safetensors",
+                    "payload_start": payload_start,
+                    "payload_end": payload_end,
+                }
+            },
+            "shards": {"io.safetensors": {"shard_size": shard_size}},
+        }
+        with patch.dict("sys.modules", {"huggingface_hub": fake_hub}), patch(
+            "requests.Session", return_value=fake_session
+        ):
+            report = fetch_real_embedding_rows(
+                catalog, {}, [token_id], include_vectors=True,
+            )
+
+        vector = report["vectors"][str(token_id)]
+        self.assertEqual(len(vector), HIDDEN_SIZE)
+        self.assertTrue(np.allclose(vector, np.full(HIDDEN_SIZE, 0.5)))
+        self.assertEqual(report["rows"][str(token_id)]["dimension"], HIDDEN_SIZE)
+        self.assertFalse(report["full_shard_downloaded"])
+
+    def test_include_vectors_false_omits_materialized_vectors(self):
+        token_id = 7
+        row_bytes = HIDDEN_SIZE * 2
+        payload_start = 8192
+        payload_end = payload_start + VOCAB_SIZE * row_bytes
+        shard_size = payload_end
+        start = payload_start + token_id * row_bytes
+        end = start + row_bytes - 1
+        expected_range = f"bytes {start}-{end}/{shard_size}"
+        raw = np.full(HIDDEN_SIZE, 0x3F00, dtype="<u2").tobytes()
+
+        class FakeResponse:
+            status_code = 206
+
+            def __init__(self):
+                self.headers = {"Content-Range": expected_range}
+
+            def iter_content(self, chunk_size):
+                yield raw
+
+            def close(self):
+                pass
+
+        fake_hub = SimpleNamespace(hf_hub_url=lambda *args, **kwargs: "https://unit.test/shard")
+        catalog = {
+            "model_id": MODEL_ID, "revision": REVISION,
+            "tensors": {EMBEDDING_TENSOR: {
+                "name": EMBEDDING_TENSOR, "shard": "io.safetensors",
+                "payload_start": payload_start, "payload_end": payload_end,
+            }},
+            "shards": {"io.safetensors": {"shard_size": shard_size}},
+        }
+        with patch.dict("sys.modules", {"huggingface_hub": fake_hub}), patch(
+            "requests.Session", return_value=SimpleNamespace(
+                get=lambda *args, **kwargs: FakeResponse()
+            )
+        ):
+            report = fetch_real_embedding_rows(catalog, {}, [token_id])
+        self.assertNotIn("vectors", report)
+        self.assertEqual(report["rows"][str(token_id)]["dimension"], HIDDEN_SIZE)
 
 
 if __name__ == "__main__":
