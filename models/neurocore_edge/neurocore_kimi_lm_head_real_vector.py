@@ -21,7 +21,7 @@ def read_decoder_vector(path: Path) -> tuple[dict[str, Any], list[float]]:
         raw_text = path.read_text(encoding="utf-8")
         # Backward compatibility for the first exported vector artifact, whose
         # writer appended the two literal characters backslash+n.
-        if raw_text.endswith("\\\\n"):
+        if raw_text.endswith("\\n"):
             raw_text = raw_text[:-2]
         payload = json.loads(raw_text)
     except (OSError, json.JSONDecodeError) as exc:
@@ -86,7 +86,7 @@ def main() -> int:
         "full_prompt_context": False,
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\\n", encoding="utf-8")
+    args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2, allow_nan=False))
     return 0
 
