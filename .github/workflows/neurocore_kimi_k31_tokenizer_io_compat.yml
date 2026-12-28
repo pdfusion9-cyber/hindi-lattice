@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -52,20 +52,20 @@ jobs:
         with:
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51983397290
-          github-token: \${{ secrets.GITHUB_TOKEN }}
-          name: kimi-complete-tensor-map
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: neurocore-kimi-2p8t-complete-tensor-map
           path: artifacts/kimi-ncmap
       - name: Decode full NCMAP inventory and verify pinned tokenizer plus real embedding rows
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_HUB_DISABLE_XET: "1"
           HF_HUB_ETAG_TIMEOUT: "60"
-          HF_HOME: \${{ runner.temp }}/hf-cache
+          HF_HOME: ${{ runner.temp }}/hf-cache
         run: |
           python models/neurocore_edge/kimi_k31_neurocore_adapter.py \
             --map artifacts/kimi-ncmap/kimi-full-global-atom-map.ncmap \
             --output artifacts/kimi-k31-compat/kimi-k31-neurocore-compat-report.json \
-            --cache-dir \${{ runner.temp }}/kimi-tokenizer-cache
+            --cache-dir ${{ runner.temp }}/kimi-tokenizer-cache
       - name: Upload Kimi tokenizer and embedding compatibility report
         uses: actions/upload-artifact@v4
         with:
