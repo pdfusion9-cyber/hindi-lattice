@@ -753,6 +753,9 @@ def main() -> int:
         per_layer_common_payload = common_payload - final_expected
         expected_common_payload_reads = per_layer_common_payload * token_steps + final_expected
         expected_common_tensor_reads = (len(expectations) - len(final_names)) * token_steps + len(final_names)
+        # Each step materializes and verifies common tensors for layers 0..92.
+        # Final norm is shared once; per-layer norms/residual projections are
+        # part of each layer's own payload and are included in common_payload.
         if common_stats["verified_payload_tensors"] < expected_common_tensor_reads:
             raise RuntimeError(
                 "incremental pass did not verify all per-layer tensors plus shared final tensors"
@@ -808,7 +811,8 @@ def main() -> int:
             "attnres_block_count": 8,
             "state_coverage": state_coverage,
             "verified_common_tensor_count": common_stats["verified_payload_tensors"],
-            "expected_common_tensor_count_per_token": len(expectations),
+            "expected_common_tensor_count_per_token": len(expectations) - len(final_names),
+            "expected_common_tensor_count_total": expected_common_tensor_reads,
             "common_payload_bytes_per_token": per_layer_common_payload,
             "shared_final_payload_bytes_read_once": final_expected,
             "expected_common_payload_bytes_read": expected_common_payload_reads,
