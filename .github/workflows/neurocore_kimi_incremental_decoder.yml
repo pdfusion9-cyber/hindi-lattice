@@ -10,6 +10,7 @@ on:
       - models/neurocore_edge/neurocore_kimi_decoder_block_residual.py
       - models/neurocore_edge/neurocore_kimi_kda_runtime.py
       - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
+      - models/neurocore_edge/test_neurocore_kimi_incremental_runtime.py
       - .github/workflows/neurocore_kimi_incremental_decoder.yml
   workflow_dispatch:
 
@@ -38,6 +39,9 @@ jobs:
       - name: Run deterministic two-token decoder integration tests
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_neurocore_kimi_incremental_decoder.py
+      - name: Run actual KDA and DSA runtime two-token integration test
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_incremental_runtime.py
       - name: Import incremental decoder contract
         working-directory: models/neurocore_edge
         run: |
