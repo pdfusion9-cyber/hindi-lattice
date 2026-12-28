@@ -1,0 +1,124 @@
+name: NeuroCore resume at failed Kimi LM-head stage (reuse 93-layer artifact)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Failed 93-layer run that uploaded verified decoder vectors
+        required: true
+        type: string
+        default: "52290721911"
+      chunk_rows:
+        description: BF16 vocabulary rows streamed per chunk
+        required: true
+        type: choice
+        options: ["512", "1024", "2048"]
+        default: "1024"
+      top_k:
+        description: Top vocabulary candidates to report
+        required: true
+        type: string
+        default: "10"
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - .github/workflows/neurocore_kimi_lm_head_resume_from_failed_93layer.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  resume-lm-head-only:
+    name: Resume from verified decoder output (skip 93-layer forward)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install bounded CPU range projection dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3"
+
+      - name: Download pinned Kimi full tensor-map metadata artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice \
+            -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
+          MAP=$(find artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
+          test -n "$MAP"
+          echo "MAP=$MAP" >> "$GITHUB_ENV"
+          echo "Verified map artifact path: $MAP"
+
+      - name: Download previously completed 93-layer run artifact (no decoder rerun)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p resume-artifact
+          gh run download "$SOURCE_RUN_ID" -R pdfusion9-cyber/hindi-lattice \
+            -n neurocore-kimi-real-93-layer-attnres-report -D resume-artifact
+          VECTOR=$(find resume-artifact -name 'kimi-k31-real-decoder-output-vector-sequence.json' -print -quit)
+          REPORT=$(find resume-artifact -name 'neurocore-kimi-real-93-layer-attnres-report.json' -print -quit)
+          test -n "$VECTOR"
+          test -n "$REPORT"
+          python - "$VECTOR" "$REPORT" <<'PY'
+          import json, hashlib, sys
+          vector_path, report_path = sys.argv[1:]
+          v=json.load(open(vector_path, encoding="utf-8"))
+          r=json.load(open(report_path, encoding="utf-8"))
+          assert v.get("status") == "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS", v.get("status")
+          assert v.get("model_id") == "moonshotai/Kimi-K3.1-Pro"
+          assert v.get("revision") == "c51ef0766d2cef8b78c972f97710245f9866c939"
+          assert v.get("sequence_length") == 2 and v.get("dimensions") == [2,7168]
+          assert v.get("token_ids") == [56213,30]
+          assert r.get("status") == "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_TOKEN_SEQUENCE"
+          assert r.get("state_coverage",{}).get("complete_attention_state") is True
+          assert r.get("state_coverage",{}).get("committed_tokens") == 2
+          for x,h in zip(v["vectors"],v["decoder_vector_sha256s"]):
+            got=hashlib.sha256(json.dumps(x,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+            assert got == h, "decoder output vector SHA-256 mismatch"
+          print("Verified saved 93-layer output vectors and complete KDA/DSA state report; decoder will NOT rerun.")
+          PY
+          echo "VECTOR=$VECTOR" >> "$GITHUB_ENV"
+
+      - name: Compile LM-head resume reader and streamed projection
+        working-directory: models/neurocore_edge
+        run: python -m py_compile neurocore_kimi_lm_head_real_vector.py neurocore_kimi_lm_head_stream.py
+
+      - name: Validate saved decoder vectors and stream complete pinned LM head
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          VECTOR: ${{ github.workspace }}/${{ env.VECTOR }}
+          MAP: ${{ github.workspace }}/${{ env.MAP }}
+          CHUNK_ROWS: ${{ inputs.chunk_rows }}
+          TOP_K: ${{ inputs.top_k }}
+        run: |
+          set -euo pipefail
+          python neurocore_kimi_lm_head_real_vector.py \
+            --map "$MAP" \
+            --decoder-vector-json "$VECTOR" \
+            --chunk-rows "$CHUNK_ROWS" \
+            --top-k "$TOP_K" \
+            --output ../../neurocore-kimi-lm-head-resume-report.json
+
+      - name: Upload LM-head-only resume report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-lm-head-resume-report
+          path: neurocore-kimi-lm-head-resume-report.json
+          if-no-files-found: warn
