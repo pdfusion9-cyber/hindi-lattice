@@ -80,6 +80,12 @@ class KimiTopKDecodeTests(unittest.TestCase):
         with self.assertRaises(KimiTopKDecodeError):
             validate_lm_head_report(report)
 
+    def test_rejects_wrong_lm_head_logits_digest_shape(self):
+        report = valid_report()
+        report["lm_head_report"]["logits_sha256"] = "not-a-sha256"
+        with self.assertRaises(KimiTopKDecodeError):
+            decode_topk_report(report, FakeTokenizer())
+
     def test_rejects_autoregressive_claim_from_single_token_report(self):
         report = valid_report()
         report["autoregressive_generation"] = True
