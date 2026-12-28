@@ -6,7 +6,9 @@ on:
       - feat/neurocore-dna-helix-map-v1-20261226
     paths:
       - models/neurocore_edge/neurocore_kimi_lm_head_stream.py
+      - models/neurocore_edge/neurocore_kimi_lm_head_real_vector.py
       - models/neurocore_edge/test_neurocore_kimi_lm_head_stream.py
+      - .github/workflows/neurocore_kimi_93_layer_attnres_real_smoke.yml
       - .github/workflows/neurocore_kimi_lm_head_stream.yml
   workflow_dispatch:
 
