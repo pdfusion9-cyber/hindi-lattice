@@ -777,6 +777,8 @@ def main() -> int:
         ]
         vector_payload = {
             "status": "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS",
+            "input_vector_source": input_vector_source,
+            "input_token_ids": incremental_token_ids,
             "model_id": MODEL_ID,
             "revision": REVISION,
             "token_ids": incremental_token_ids,
