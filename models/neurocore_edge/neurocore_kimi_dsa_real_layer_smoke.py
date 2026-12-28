@@ -201,6 +201,33 @@ def main() -> int:
     output_elements = int(result.get("output_elements", 0))
     expected_output_elements = args.sequence_length * HIDDEN_SIZE
     digest = result.get("output_sha256")
+
+    # Compare full-sequence attention against token-by-token streaming using
+    # the real checkpoint's DSA cache (positions, indexer keys, K/V payloads).
+    streamed_output: list[list[float]] = []
+    streamed_state = None
+    for token_index, token_row in enumerate(hidden):
+        step = attention.forward_chunk(
+            [token_row], state=streamed_state, positions=[token_index],
+        )
+        if step.get("status") != "PASS_KIMI_DSA_STREAM_CHUNK":
+            raise RuntimeError(f"DSA incremental token {token_index} did not PASS")
+        streamed_state = step.get("state")
+        step_output = step.get("output")
+        if not isinstance(step_output, list) or len(step_output) != 1:
+            raise RuntimeError(f"DSA incremental token {token_index} output is malformed")
+        streamed_output.append(step_output[0])
+    if streamed_state is None or streamed_state.positions != list(range(args.sequence_length)):
+        raise RuntimeError("DSA incremental cache positions do not cover the full sequence")
+    stream_max_abs_diff = max(
+        abs(float(a) - float(b))
+        for batch_row, stream_row in zip(result.get("output", []), streamed_output)
+        for a, b in zip(batch_row, stream_row)
+    )
+    if stream_max_abs_diff > 5e-4:
+        raise RuntimeError(
+            f"DSA batched vs incremental output drift {stream_max_abs_diff} exceeds 5e-4"
+        )
     stats = tensor_runtime.stats()
 
     if result.get("status") != "PASS_KIMI_MAPPED_DSA_MLA_CPU_ATTENTION":
@@ -227,6 +254,11 @@ def main() -> int:
         "layer": args.layer,
         "sequence_length": args.sequence_length,
         "input_kind": "deterministic_synthetic_hidden_not_tokenizer_embeddings",
+        "incremental_state_reuse": True,
+        "incremental_step_count": len(streamed_output),
+        "incremental_cache_positions": streamed_state.positions,
+        "batched_vs_incremental_max_abs_diff": stream_max_abs_diff,
+        "incremental_state_equivalent_within_5e_4": stream_max_abs_diff <= 5e-4,
         "attention_family": "GATED_DSA_MLA",
         "dsa_index_topk": 2048,
         "dsa_index_heads": 32,
