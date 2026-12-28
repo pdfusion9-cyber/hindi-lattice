@@ -807,12 +807,79 @@ class KimiK31NeuroCoreTokenizer:
         }
 
 
+def export_real_decoder_input_embedding(
+    catalog: Mapping[str, Any],
+    adapter: KimiK31NeuroCoreTokenizer,
+    prompt: str,
+    output_path: Path,
+    *,
+    token: str | None = None,
+) -> dict[str, Any]:
+    """Export one true lexical-token BF16 row as the 93-layer decoder seed.
+
+    This is deliberately a one-token decoder-forward smoke input, not a claim
+    that the complete prompt has already been processed by the model.
+    """
+    lexical_ids = adapter.encode_text(prompt)
+    if not lexical_ids:
+        raise KimiK31ContractError("decoder input prompt produced no lexical token IDs")
+    token_id = lexical_ids[-1]
+    embedding = fetch_real_embedding_rows(
+        catalog, {}, [token_id], token=token, max_gap_rows=0,
+        include_vectors=True,
+    )
+    row = embedding["rows"].get(str(token_id))
+    vector = embedding.get("vectors", {}).get(str(token_id))
+    if not isinstance(vector, list) or len(vector) != HIDDEN_SIZE:
+        raise KimiK31ContractError("real decoder input embedding vector is missing or malformed")
+    if any(not math.isfinite(float(value)) for value in vector):
+        raise KimiK31ContractError("real decoder input embedding contains non-finite values")
+    if not isinstance(row, Mapping) or row.get("dimension") != HIDDEN_SIZE:
+        raise KimiK31ContractError("real decoder input embedding row contract is invalid")
+
+    payload = {
+        "model_id": MODEL_ID,
+        "revision": REVISION,
+        "token_id": token_id,
+        "token_text": adapter.decode([token_id], skip_special_tokens=False),
+        "source_tensor": EMBEDDING_TENSOR,
+        "source_dtype": "BF16",
+        "source_row_sha256": row["sha256"],
+        "source_row_bytes": row["row_bytes"],
+        "hidden_size": HIDDEN_SIZE,
+        "vector": vector,
+        "prompt_token_count": len(lexical_ids),
+        "prompt_encoding": "Kimi native lexical BPE; last lexical token selected",
+        "full_prompt_context_processed": False,
+    }
+    output_path = Path(output_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output_path.with_suffix(output_path.suffix + ".part")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\\n",
+        encoding="utf-8",
+    )
+    temporary.replace(output_path)
+    return {
+        "token_id": token_id,
+        "token_text": payload["token_text"],
+        "prompt_token_count": len(lexical_ids),
+        "embedding_dimensions": HIDDEN_SIZE,
+        "embedding_row_sha256": row["sha256"],
+        "embedding_row_bytes": row["row_bytes"],
+        "vector_file": str(output_path),
+        "full_prompt_context_processed": False,
+    }
+
+
 def run_pinned_smoke(
     map_path: Path,
     output_path: Path,
     *,
     token: str | None = None,
     cache_dir: Path | None = None,
+    decoder_input_vector_output: Path | None = None,
+    decoder_input_language: str = "hindi",
 ) -> dict[str, Any]:
     from kimi_full_model_map_codec import decode_full_model_map
 
@@ -840,6 +907,16 @@ def run_pinned_smoke(
         catalog, tensor_contract, probe_ids, token=token,
         max_gap_rows=1,
     )
+    decoder_input_export = None
+    if decoder_input_vector_output is not None:
+        if decoder_input_language not in prompts:
+            raise KimiK31ContractError(
+                "decoder_input_language must be one of " + ", ".join(sorted(prompts))
+            )
+        decoder_input_export = export_real_decoder_input_embedding(
+            catalog, adapter, prompts[decoder_input_language],
+            decoder_input_vector_output, token=token,
+        )
     report = {
         "status": "PASS_KIMI_K31_NATIVE_TOKENIZER_XTML_AND_REAL_EMBEDDING_ROWS",
         "model": MODEL_ID,
@@ -857,6 +934,7 @@ def run_pinned_smoke(
         },
         "checkpoint_io_tensor_contract": tensor_contract,
         "real_embedding_rows": embedding_report,
+        "decoder_input_embedding_export": decoder_input_export,
         "generation_and_runtime_gates": {
             "generation_eos_token_id": GENERATION_STOP_ID,
             "tokenizer_eos_token_id": TOKENIZER_EOS_ID,
@@ -886,9 +964,18 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=Path("kimi-k31-neurocore-compat-report.json"))
     parser.add_argument("--cache-dir", type=Path, default=Path(".cache/kimi-k31"))
     parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
+    parser.add_argument(
+        "--decoder-input-vector-output", type=Path, default=None,
+        help="optionally export one real BF16 lexical-token embedding for the 93-layer runner",
+    )
+    parser.add_argument(
+        "--decoder-input-language", choices=("hindi", "english"), default="hindi",
+    )
     args = parser.parse_args()
     report = run_pinned_smoke(
         args.map, args.output, token=args.token, cache_dir=args.cache_dir,
+        decoder_input_vector_output=args.decoder_input_vector_output,
+        decoder_input_language=args.decoder_input_language,
     )
     print(json.dumps({
         "status": report["status"],
