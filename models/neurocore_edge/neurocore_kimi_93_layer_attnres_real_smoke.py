@@ -709,7 +709,7 @@ def main() -> int:
         }
         args.output_vector_json.parent.mkdir(parents=True, exist_ok=True)
         args.output_vector_json.write_text(
-            json.dumps(vector_payload, indent=2, allow_nan=False) + "\\n",
+            json.dumps(vector_payload, indent=2, allow_nan=False) + "\n",
             encoding="utf-8",
         )
 
