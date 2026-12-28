@@ -86,6 +86,18 @@ class KimiTopKDecodeTests(unittest.TestCase):
         with self.assertRaises(KimiTopKDecodeError):
             decode_topk_report(report, FakeTokenizer())
 
+    def test_rejects_wrong_decoder_vector_digest_shape(self):
+        report = valid_report()
+        report["decoder_vector_sha256"] = "not-a-sha256"
+        with self.assertRaises(KimiTopKDecodeError):
+            validate_lm_head_report(report)
+
+    def test_rejects_full_prompt_claim_for_single_token_decode(self):
+        report = valid_report()
+        report["full_prompt_context"] = True
+        with self.assertRaises(KimiTopKDecodeError):
+            validate_lm_head_report(report)
+
     def test_rejects_autoregressive_claim_from_single_token_report(self):
         report = valid_report()
         report["autoregressive_generation"] = True
