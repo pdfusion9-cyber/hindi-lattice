@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import unittest
-from types import SimpleNamespace
 
 from kimi_k31_neurocore_adapter import (
     BOS_ID, EMBEDDING_TENSOR, EXPERT_COUNT, GENERATION_STOP_ID,
@@ -93,7 +92,7 @@ def valid_catalog():
     }
 
 
-class FakeKimiTokenizer:
+class TikTokenTokenizer:
     def __init__(self):
         self.special_tokens = {
             "[BOS]": BOS_ID, "[EOS]": TOKENIZER_EOS_ID,
@@ -101,6 +100,10 @@ class FakeKimiTokenizer:
             "<|kimi_image_placeholder|>": IMAGE_PLACEHOLDER_ID,
             "<|open|>": 163587, "<|close|>": 163588, "<|sep|>": 163589,
         }
+        assigned = set(self.special_tokens.values())
+        for token_id in range(163584, VOCAB_SIZE):
+            if token_id not in assigned:
+                self.special_tokens[f"<|reserved_{token_id}|>"] = token_id
         self.bos_id = BOS_ID
         self.eos_id = TOKENIZER_EOS_ID
         self.vocab_size = VOCAB_SIZE
@@ -121,15 +124,15 @@ class KimiK31AdapterTests(unittest.TestCase):
 
     def test_tokenizer_and_generation_eos_are_not_same(self):
         config, _ = valid_config()
-        contract = validate_tokenizer_contract(FakeKimiTokenizer(), config)
+        contract = validate_tokenizer_contract(TikTokenTokenizer(), config)
         self.assertEqual(contract["tokenizer_eos_token_id"], 163585)
         self.assertEqual(contract["generation_eos_token_id"], 163586)
         self.assertNotEqual(TOKENIZER_EOS_ID, GENERATION_STOP_ID)
 
     def test_special_ids_match_checkpoint_contract(self):
         config, _ = valid_config()
-        validate_tokenizer_contract(FakeKimiTokenizer(), config)
-        tokenizer = FakeKimiTokenizer()
+        validate_tokenizer_contract(TikTokenTokenizer(), config)
+        tokenizer = TikTokenTokenizer()
         tokenizer.special_tokens["<|end_of_msg|>"] = TOKENIZER_EOS_ID
         with self.assertRaises(KimiK31ContractError):
             validate_tokenizer_contract(tokenizer, config)
