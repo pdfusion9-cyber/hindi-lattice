@@ -7,6 +7,8 @@ on:
     paths:
       - models/neurocore_edge/neurocore_kimi_dsa_real_layer_smoke.py
       - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
+      - models/neurocore_edge/kimi_k31_neurocore_adapter.py
+      - .github/workflows/neurocore_kimi_dsa_real_layer.yml
       - models/neurocore_edge/test_neurocore_kimi_dsa_real_layer.py
       - models/neurocore_edge/kimi_full_model_map_codec.py
       - models/neurocore_edge/neurocore_kimi_sparse_range_ingest.py
@@ -59,8 +61,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install CPU math and bounded range client
-        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3"
+      - name: Install CPU math, bounded range client and pinned tokenizer
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3" "huggingface_hub==0.30.2" "transformers==4.51.3" "tiktoken==0.9.0" "safetensors==0.5.3" "blobfile==3.0.0" "protobuf==5.29.3"
       - name: Download verified tensor-map metadata artifact only
         env:
           GH_TOKEN: ${{ github.token }}
@@ -68,12 +70,29 @@ jobs:
           gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice \
             -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
           find artifacts -maxdepth 3 -type f -print
-      - name: Fetch exact DSA ranges and run real checkpoint CPU attention
+      - name: Export two real Hindi tokenizer embedding vectors
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+        run: |
+          set -euo pipefail
+          MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' | head -1)
+          test -n "$MAP"
+          python kimi_k31_neurocore_adapter.py \
+            --map "$MAP" \
+            --output ../../artifacts/kimi-k31-sequence-export-report.json \
+            --cache-dir ${{ runner.temp }}/kimi-tokenizer-cache \
+            --decoder-input-sequence-vector-output ../../artifacts/kimi-k31-real-embedding-sequence.json \
+            --decoder-input-sequence-max-tokens 2 \
+            --decoder-input-language hindi
+      - name: Fetch exact DSA ranges and run real checkpoint CPU attention on tokenizer embeddings
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           LAYER_INDEX: ${{ inputs.layer || '3' }}
-          SEQUENCE_LENGTH: ${{ inputs.sequence_length || '2' }}
+          SEQUENCE_LENGTH: "2"
         run: |
           set -euo pipefail
           MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' | head -1)
@@ -82,6 +101,7 @@ jobs:
             --map "$MAP" \
             --layer "$LAYER_INDEX" \
             --sequence-length "$SEQUENCE_LENGTH" \
+            --input-embedding-sequence-json ../../artifacts/kimi-k31-real-embedding-sequence.json \
             --max-payload-bytes 800000000 \
             --cache ../../neurocore-kimi-dsa-cache \
             --output neurocore-kimi-dsa-cache/real-dsa-layer-report.json
