@@ -32,24 +32,53 @@ def read_decoder_vector(path: Path) -> tuple[dict[str, Any], list[float]]:
         raise RuntimeError("decoder vector is not marked as a verified real 93-layer output")
     if payload.get("model_id") != MODEL_ID or payload.get("revision") != REVISION:
         raise RuntimeError("decoder vector is not from the pinned Kimi checkpoint")
-    if payload.get("sequence_length") != 1 or payload.get("dimensions") != [HIDDEN_SIZE]:
-        raise RuntimeError("decoder vector must be a single [1,7168] output")
-    if payload.get("output_kind") != "final_decoder_hidden_state_after_output_attnres_and_model_norm":
-        raise RuntimeError("decoder vector is not the final normalized decoder output")
-    if payload.get("input_vector_source") != "pinned_kimi_embedding_vector_json":
-        raise RuntimeError("decoder vector input was not sourced from pinned tokenizer embedding")
-    vector = payload.get("vector")
-    if not isinstance(vector, list) or len(vector) != HIDDEN_SIZE:
-        raise RuntimeError("decoder vector must contain exactly 7168 values")
-    values = [float(value) for value in vector]
-    if any(not math.isfinite(value) for value in values):
-        raise RuntimeError("decoder vector contains NaN or infinity")
-    digest = hashlib.sha256(
-        json.dumps(values, separators=(",", ":"), allow_nan=False).encode()
-    ).hexdigest()
-    if payload.get("vector_sha256") != digest:
-        raise RuntimeError("decoder vector SHA-256 mismatch")
-    return payload, values
+    if payload.get("status") == "PASS_REAL_KIMI_93_LAYER_DECODER_OUTPUT_VECTOR":
+        if payload.get("sequence_length") != 1 or payload.get("dimensions") != [HIDDEN_SIZE]:
+            raise RuntimeError("decoder vector must be a single [1,7168] output")
+        if payload.get("output_kind") != "final_decoder_hidden_state_after_output_attnres_and_model_norm":
+            raise RuntimeError("decoder vector is not the final normalized decoder output")
+        if payload.get("input_vector_source") != "pinned_kimi_embedding_vector_json":
+            raise RuntimeError("decoder vector input was not sourced from pinned tokenizer embedding")
+        vector = payload.get("vector")
+        if not isinstance(vector, list) or len(vector) != HIDDEN_SIZE:
+            raise RuntimeError("decoder vector must contain exactly 7168 values")
+        values = [float(value) for value in vector]
+        if any(not math.isfinite(value) for value in values):
+            raise RuntimeError("decoder vector contains NaN or infinity")
+        digest = hashlib.sha256(
+            json.dumps(values, separators=(",", ":"), allow_nan=False).encode()
+        ).hexdigest()
+        if payload.get("vector_sha256") != digest:
+            raise RuntimeError("decoder vector SHA-256 mismatch")
+        return payload, values
+
+    if payload.get("status") != "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS":
+        raise RuntimeError("decoder vectors are not marked as verified incremental 93-layer output")
+    if payload.get("sequence_length") != 2 or payload.get("dimensions") != [2, HIDDEN_SIZE]:
+        raise RuntimeError("incremental decoder vector artifact must contain two [7168] vectors")
+    if payload.get("full_prompt_context_processed") is not False or payload.get("autoregressive_generation") is not False:
+        raise RuntimeError("incremental teacher-forced vector artifact claims unsupported context/generation")
+    token_ids = payload.get("token_ids")
+    vectors = payload.get("vectors")
+    hashes = payload.get("decoder_vector_sha256s")
+    if not isinstance(token_ids, list) or len(token_ids) != 2:
+        raise RuntimeError("incremental decoder artifact token IDs missing")
+    if not isinstance(vectors, list) or len(vectors) != 2:
+        raise RuntimeError("incremental decoder artifact vectors missing")
+    if not isinstance(hashes, list) or len(hashes) != 2:
+        raise RuntimeError("incremental decoder artifact vector hashes missing")
+    for index, vector in enumerate(vectors):
+        if not isinstance(vector, list) or len(vector) != HIDDEN_SIZE:
+            raise RuntimeError(f"incremental decoder vector {index} must contain 7168 values")
+        values = [float(value) for value in vector]
+        if any(not math.isfinite(value) for value in values):
+            raise RuntimeError(f"incremental decoder vector {index} contains NaN or infinity")
+        digest = hashlib.sha256(
+            json.dumps(values, separators=(",", ":"), allow_nan=False).encode()
+        ).hexdigest()
+        if hashes[index] != digest:
+            raise RuntimeError(f"incremental decoder vector {index} SHA-256 mismatch")
+    return payload, [float(value) for value in vectors[-1]]
 
 
 def main() -> int:
@@ -80,7 +109,10 @@ def main() -> int:
         "decoder_vector_sha256": vector_report["vector_sha256"],
         "decoder_input_token_id": vector_report["input_token_id"],
         "decoder_sequence_length": vector_report["sequence_length"],
-        "decoder_dimensions": vector_report["dimensions"],
+        "decoder_input_token_ids": vector_report.get("token_ids", [vector_report.get("input_token_id")]),
+        "decoder_projection_vector_index": -1,
+        "decoder_dimensions": [HIDDEN_SIZE],
+        "decoder_input_artifact_status": vector_report["status"],
         "lm_head_report": logits_report,
         "autoregressive_generation": False,
         "full_prompt_context": False,
