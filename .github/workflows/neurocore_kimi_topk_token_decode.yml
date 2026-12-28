@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      HF_HOME: ${{ runner.temp }}/hf-cache
+      HF_HOME: ${{ github.workspace }}/.cache/hf-cache
       HF_HUB_DISABLE_XET: "1"
       HF_HUB_ETAG_TIMEOUT: "60"
       TOKENIZERS_PARALLELISM: "false"
