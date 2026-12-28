@@ -70,7 +70,7 @@ class IncrementalStateBankTests(unittest.TestCase):
         # Use small cache geometry to exercise the real save/load path without
         # allocating full production Kimi recurrent matrices in CI.
         import neurocore_kimi_incremental_state as state_mod
-        from neurocore_kda_cpu import KDAState
+        from neurocore_kimi_kda_cpu import KDAState
         from neurocore_kimi_kda_runtime import KimiKDAState
         from neurocore_kimi_dsa_cpu import KimiDSAState
         old = (state_mod.KDA_HEADS, state_mod.KDA_HEAD_DIM, state_mod.KDA_PROJECTION_SIZE,
@@ -107,13 +107,21 @@ class IncrementalStateBankTests(unittest.TestCase):
                 checkpoint = Path(tmp) / 'state'
                 saved = bank.save(checkpoint)
                 restored = KimiIncrementalStateBank.load(checkpoint)
-                self.assertEqual(saved['tensor_sha256'], restored.save(Path(tmp) / 'resaved')['tensor_sha256'])
+                resaved = restored.save(Path(tmp) / 'resaved')
+                self.assertEqual(saved['tensor_sha256'], resaved['tensor_sha256'])
                 self.assertEqual(restored.token_history, [42])
                 self.assertEqual(restored.coverage()['kda_layer_count'], 69)
                 self.assertEqual(restored.coverage()['dsa_layer_count'], 24)
                 self.assertTrue(restored.coverage()['complete_attention_state'])
+                restored.begin_token(43)
                 self.assertEqual(restored.kda_state(KDA_LAYER_INDICES[0]).q_conv[0][0], 1)
                 self.assertEqual(restored.dsa_state(DSA_LAYER_INDICES[0]).values[0][0][0], 7)
+                restored.abort_token()
+                # A single byte change must invalidate the on-disk cache.
+                tensor_path = checkpoint / 'attention_state.safetensors'
+                tensor_path.write_bytes(tensor_path.read_bytes() + b'\\x00')
+                with self.assertRaises(KimiIncrementalStateError):
+                    KimiIncrementalStateBank.load(checkpoint)
         finally:
             (state_mod.KDA_HEADS, state_mod.KDA_HEAD_DIM, state_mod.KDA_PROJECTION_SIZE,
              state_mod.KDA_CONV_HISTORY, state_mod.DSA_INDEX_DIM, state_mod.DSA_NUM_HEADS,
