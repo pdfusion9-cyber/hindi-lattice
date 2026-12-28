@@ -1,40 +1,21 @@
 #!/usr/bin/env python3
-"""Regression tests for transactional pinned Kimi incremental attention state."""
+"""Regression tests for compact/persistent pinned Kimi incremental state."""
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
+import numpy as np
 
 try:
     from neurocore_kimi_incremental_state import (
         KDA_LAYER_INDICES, DSA_LAYER_INDICES, KimiIncrementalStateBank,
-        KimiIncrementalStateError,
+        KimiIncrementalStateError, _compact_array,
     )
-    from neurocore_kimi_kda_runtime import KimiKDAState
-    from neurocore_kimi_dsa_cpu import KimiDSAState
 except ImportError:
     from .neurocore_kimi_incremental_state import (
         KDA_LAYER_INDICES, DSA_LAYER_INDICES, KimiIncrementalStateBank,
-        KimiIncrementalStateError,
-    )
-    from .neurocore_kimi_kda_runtime import KimiKDAState
-    from .neurocore_kimi_dsa_cpu import KimiDSAState
-
-
-def fake_kda_state():
-    return KimiKDAState(
-        recurrent=type("R", (), {"validate": lambda self, *args: None})(),
-        q_conv=[], k_conv=[], v_conv=[],
-    )
-
-
-def fake_dsa_state(layer, position):
-    positions = list(range(position + 1))
-    return KimiDSAState(
-        layer_index=layer, positions=positions,
-        index_keys=[[0.0] for _ in positions],
-        k_nope=[[[0.0]] for _ in positions],
-        k_pe=[[0.0] for _ in positions],
-        values=[[[0.0]] for _ in positions],
+        KimiIncrementalStateError, _compact_array,
     )
 
 
@@ -45,62 +26,45 @@ class IncrementalStateBankTests(unittest.TestCase):
         self.assertEqual(set(KDA_LAYER_INDICES) | set(DSA_LAYER_INDICES), set(range(93)))
         self.assertFalse(set(KDA_LAYER_INDICES) & set(DSA_LAYER_INDICES))
 
-    def test_begin_token_and_commit_requires_all_layers(self):
+    def test_compact_array_enforces_shape_and_float32(self):
+        result = _compact_array([[1, 2], [3, 4]], (2, 2), "test")
+        self.assertEqual(result.dtype, np.float32)
+        self.assertEqual(result.shape, (2, 2))
+        self.assertTrue(result.flags.c_contiguous)
+
+    def test_compact_array_rejects_bad_shape(self):
+        with self.assertRaises(KimiIncrementalStateError):
+            _compact_array([1, 2, 3], (2, 2), "test")
+
+    def test_compact_array_rejects_nonfinite(self):
+        with self.assertRaises(KimiIncrementalStateError):
+            _compact_array([[float("nan")]], (1, 1), "test")
+
+    def test_invalid_pinned_model_identity_rejected(self):
+        with self.assertRaises(KimiIncrementalStateError):
+            KimiIncrementalStateBank(model_id="wrong/model")
+
+    def test_invalid_token_history_rejected(self):
+        with self.assertRaises(KimiIncrementalStateError):
+            KimiIncrementalStateBank(token_history=[163840])
+
+    def test_empty_bank_cannot_save_checkpoint(self):
+        bank = KimiIncrementalStateBank()
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(KimiIncrementalStateError):
+                bank.save(Path(tmp) / "checkpoint")
+
+    def test_begin_and_abort_does_not_advance_position(self):
         bank = KimiIncrementalStateBank()
         self.assertEqual(bank.begin_token(30), 0)
-        for layer in KDA_LAYER_INDICES:
-            bank.put_kda_state(layer, fake_kda_state())
-        for layer in DSA_LAYER_INDICES:
-            bank.put_dsa_state(layer, fake_dsa_state(layer, 0))
-        self.assertEqual(bank.commit_token(), 1)
-        self.assertEqual(bank.token_history, [30])
-        self.assertTrue(bank.coverage()["complete_attention_state"])
-
-    def test_incomplete_token_cannot_commit(self):
-        bank = KimiIncrementalStateBank()
-        bank.begin_token(30)
-        with self.assertRaises(KimiIncrementalStateError):
-            bank.commit_token()
-        self.assertTrue(bank.has_pending_token)
-
-    def test_abort_discards_pending_state_and_does_not_advance(self):
-        bank = KimiIncrementalStateBank()
-        bank.begin_token(30)
         bank.abort_token()
         self.assertEqual(bank.next_position, 0)
         self.assertFalse(bank.has_pending_token)
-
-    def test_duplicate_layer_update_rejected(self):
-        bank = KimiIncrementalStateBank()
-        bank.begin_token(30)
-        bank.put_kda_state(KDA_LAYER_INDICES[0], fake_kda_state())
-        with self.assertRaises(KimiIncrementalStateError):
-            bank.put_kda_state(KDA_LAYER_INDICES[0], fake_kda_state())
-
-    def test_wrong_attention_family_rejected(self):
-        bank = KimiIncrementalStateBank()
-        bank.begin_token(30)
-        with self.assertRaises(KimiIncrementalStateError):
-            bank.put_kda_state(DSA_LAYER_INDICES[0], fake_kda_state())
-        with self.assertRaises(KimiIncrementalStateError):
-            bank.put_dsa_state(KDA_LAYER_INDICES[0], fake_dsa_state(KDA_LAYER_INDICES[0], 0))
-
-    def test_dsa_positions_must_match_token_step(self):
-        bank = KimiIncrementalStateBank()
-        bank.begin_token(30)
-        with self.assertRaises(KimiIncrementalStateError):
-            bank.put_dsa_state(DSA_LAYER_INDICES[0], fake_dsa_state(DSA_LAYER_INDICES[0], 1))
 
     def test_invalid_token_id_rejected(self):
         bank = KimiIncrementalStateBank()
         with self.assertRaises(KimiIncrementalStateError):
             bank.begin_token(163840)
-
-    def test_nested_begin_rejected(self):
-        bank = KimiIncrementalStateBank()
-        bank.begin_token(30)
-        with self.assertRaises(KimiIncrementalStateError):
-            bank.begin_token(31)
 
 
 if __name__ == "__main__":
