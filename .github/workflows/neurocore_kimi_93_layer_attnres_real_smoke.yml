@@ -51,7 +51,7 @@ jobs:
       - name: Verify complete 93-layer KDA/DSA, MoE, eight AttnRes blocks and final output norm
         working-directory: models/neurocore_edge
         run: python -m unittest test_neurocore_kimi_93_layer_attnres.py -v
-      - name: Export actual Hindi lexical token embedding from pinned Kimi tokenizer
+      - name: Export two actual Hindi lexical token embeddings from pinned Kimi tokenizer
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -66,9 +66,10 @@ jobs:
             --map "$MAP" \
             --output ../../neurocore-kimi-k31-compat-report.json \
             --cache-dir ${{ runner.temp }}/kimi-tokenizer-cache \
-            --decoder-input-vector-output ../../kimi-k31-real-decoder-input.json \
+            --decoder-input-sequence-vector-output ../../kimi-k31-real-embedding-sequence.json \
+            --decoder-input-sequence-max-tokens 2 \
             --decoder-input-language hindi
-      - name: Execute complete 93-layer decoder with real Kimi embedding input
+      - name: Execute complete 93-layer incremental decoder on real Kimi embedding sequence
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -78,8 +79,9 @@ jobs:
           test -n "$MAP"
           python neurocore_kimi_93_layer_attnres_real_smoke.py \
             --map "$MAP" \
-            --input-vector-json ../../kimi-k31-real-decoder-input.json \
-            --output-vector-json ../../kimi-k31-real-decoder-output-vector.json \
+            --input-embedding-sequence-json ../../kimi-k31-real-embedding-sequence.json \
+            --incremental-real-token-sequence \
+            --output-vector-json ../../kimi-k31-real-decoder-output-vector-sequence.json \
             --max-common-payload-bytes 150000000000 \
             --max-expert-payload-bytes 500000000 \
             --cache ../../neurocore-kimi-93-layer-attnres-cache \
@@ -94,7 +96,7 @@ jobs:
           test -n "$MAP"
           python neurocore_kimi_lm_head_real_vector.py \
             --map "$MAP" \
-            --decoder-vector-json ../../kimi-k31-real-decoder-output-vector.json \
+            --decoder-vector-json ../../kimi-k31-real-decoder-output-vector-sequence.json \
             --chunk-rows 1024 \
             --top-k 10 \
             --output ../../neurocore-kimi-real-decoder-lm-head-report.json
@@ -108,5 +110,5 @@ jobs:
             neurocore-kimi-real-decoder-lm-head-report.json
             neurocore-kimi-k31-compat-report.json
             kimi-k31-real-decoder-input.json
-            kimi-k31-real-decoder-output-vector.json
+            kimi-k31-real-decoder-output-vector-sequence.json
           if-no-files-found: warn
