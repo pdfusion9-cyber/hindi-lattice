@@ -10,6 +10,7 @@ on:
       - models/neurocore_edge/neurocore_kimi_kda_runtime.py
       - models/neurocore_edge/neurocore_kimi_kda_cpu.py
       - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
+      - models/neurocore_edge/neurocore_kda_cpu.py
       - .github/workflows/neurocore_kimi_incremental_state.yml
   workflow_dispatch:
 
@@ -30,6 +31,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install numeric and Safetensors dependencies
+        run: python -m pip install --disable-pip-version-check numpy safetensors
       - name: Run transactional state-bank regression tests
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_neurocore_kimi_incremental_state.py
