@@ -749,16 +749,29 @@ def main() -> int:
             raise RuntimeError("incremental decoder did not commit complete 69-KDA/24-DSA state")
 
         total_selected_expert_bytes = sum(incremental_expert_payload_bytes)
-        total_expected_common = common_payload * len(incremental_token_ids or [])
-        if common_stats["verified_payload_tensors"] < len(expectations) * len(incremental_token_ids or []):
-            raise RuntimeError("incremental pass did not verify every common layer tensor for each token")
-        if common_stats["payload_read_bytes"] < total_expected_common:
-            raise RuntimeError("incremental pass did not read every common layer payload for each token")
+        token_steps = len(incremental_token_ids or [])
+        per_layer_common_payload = common_payload - final_expected
+        expected_common_payload_reads = per_layer_common_payload * token_steps + final_expected
+        expected_common_tensor_reads = (len(expectations) - len(final_names)) * token_steps + len(final_names)
+        if common_stats["verified_payload_tensors"] < expected_common_tensor_reads:
+            raise RuntimeError(
+                "incremental pass did not verify all per-layer tensors plus shared final tensors"
+            )
+        if common_stats["payload_read_bytes"] < expected_common_payload_reads:
+            raise RuntimeError(
+                "incremental pass did not read every per-token layer payload and shared final payload"
+            )
         if common_stats["network_calls_by_runtime"] != 0:
             raise RuntimeError("incremental layer runtime used network during local forward")
         if common_stats["decoded_weights_written_to_disk"] != 0:
             raise RuntimeError("incremental runtime wrote decoded common weights to disk")
 
+        decoder_vector_hashes = [
+            hashlib.sha256(
+                json.dumps(vector, separators=(",", ":"), allow_nan=False).encode("utf-8")
+            ).hexdigest()
+            for vector in decoder_vectors
+        ]
         vector_payload = {
             "status": "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS",
             "model_id": MODEL_ID,
@@ -767,8 +780,10 @@ def main() -> int:
             "sequence_length": len(decoder_vectors),
             "dimensions": [len(decoder_vectors), HIDDEN_SIZE],
             "vectors": decoder_vectors,
+            "decoder_vector_sha256s": decoder_vector_hashes,
             "state_coverage": state_coverage,
             "full_prompt_context_processed": False,
+            "teacher_forced_input_sequence": True,
             "autoregressive_generation": False,
         }
         if args.output_vector_json is not None:
@@ -794,7 +809,9 @@ def main() -> int:
             "state_coverage": state_coverage,
             "verified_common_tensor_count": common_stats["verified_payload_tensors"],
             "expected_common_tensor_count_per_token": len(expectations),
-            "common_payload_bytes_per_token": common_payload,
+            "common_payload_bytes_per_token": per_layer_common_payload,
+            "shared_final_payload_bytes_read_once": final_expected,
+            "expected_common_payload_bytes_read": expected_common_payload_reads,
             "total_common_payload_bytes_read": common_stats["payload_read_bytes"],
             "total_selected_expert_payload_bytes": total_selected_expert_bytes,
             "selected_expert_tensor_route_calls": len(incremental_expert_payload_bytes),
