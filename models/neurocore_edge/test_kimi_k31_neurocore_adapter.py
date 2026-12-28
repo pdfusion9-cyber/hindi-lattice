@@ -1,0 +1,193 @@
+"""Offline contract tests for the pinned Kimi K3.1 NeuroCore adapter."""
+from __future__ import annotations
+
+import unittest
+from types import SimpleNamespace
+
+from kimi_k31_neurocore_adapter import (
+    BOS_ID, EMBEDDING_TENSOR, EXPERT_COUNT, GENERATION_STOP_ID,
+    HIDDEN_SIZE, IMAGE_PLACEHOLDER_ID, LAYER_COUNT, LM_HEAD_TENSOR,
+    MAX_CONTEXT, MODEL_ID, PAD_ID, REVISION, SHARED_EXPERTS,
+    TOP_K, TOKENIZER_EOS_ID, VOCAB_SIZE, KimiK31ContractError,
+    _group_ids, validate_kimi_config, validate_kimi_io_tensor_contract,
+    validate_tokenizer_contract,
+)
+
+
+def valid_config():
+    dsa = list(range(4, 93, 4)) + [93]
+    kda = [i for i in range(1, 94) if i not in set(dsa)]
+    text = {
+        "vocab_size": VOCAB_SIZE, "hidden_size": HIDDEN_SIZE,
+        "num_hidden_layers": LAYER_COUNT, "num_attention_heads": 96,
+        "num_experts": EXPERT_COUNT, "num_experts_per_token": TOP_K,
+        "num_shared_experts": SHARED_EXPERTS,
+        "max_position_embeddings": MAX_CONTEXT, "attn_res_block_size": 12,
+        "intermediate_size": 33792, "moe_intermediate_size": 3072,
+        "routed_expert_hidden_size": 3584, "hidden_act": "situ",
+        "moe_router_activation_func": "sigmoid", "tie_word_embeddings": False,
+        "eos_token_id": GENERATION_STOP_ID, "bos_token_id": BOS_ID,
+        "pad_token_id": PAD_ID, "dsa_config": {"dsa_layers": dsa},
+        "linear_attn_config": {"full_attn_layers": dsa, "kda_layers": kda},
+        "quantization_config": {
+            "quant_method": "compressed-tensors", "format": "mxfp4-pack-quantized",
+            "config_groups": {"group_0": {
+                "format": "mxfp4-pack-quantized",
+                "weights": {"num_bits": 4, "group_size": 32, "scale_dtype": "torch.uint8"},
+            }},
+        },
+    }
+    vision = {
+        "vt_num_hidden_layers": 27, "vt_hidden_size": 1024,
+        "text_hidden_size": HIDDEN_SIZE, "mm_projector_type": "patchmergerv2",
+    }
+    config = {
+        "model_type": "kimi_k31",
+        "architectures": ["KimiK31ForConditionalGeneration"],
+        "text_config": text, "vision_config": vision,
+        "tie_word_embeddings": False, "bos_token_id": BOS_ID,
+        "eos_token_id": GENERATION_STOP_ID, "pad_token_id": PAD_ID,
+        "image_placeholder": "<|kimi_image_placeholder|>",
+        "media_placeholder_token_id": IMAGE_PLACEHOLDER_ID,
+    }
+    generation = {"eos_token_id": GENERATION_STOP_ID}
+    return config, generation
+
+
+def valid_catalog():
+    embedding_bytes = VOCAB_SIZE * HIDDEN_SIZE * 2
+    head_bytes = VOCAB_SIZE * HIDDEN_SIZE * 2
+    norm_bytes = HIDDEN_SIZE * 2
+    tensors = {
+        EMBEDDING_TENSOR: {
+            "name": EMBEDDING_TENSOR, "role": "embedding",
+            "shape": [VOCAB_SIZE, HIDDEN_SIZE], "dtype": "BF16",
+            "storage_kind": "native", "layer": None, "expert": None,
+            "payload_bytes": embedding_bytes, "payload_start": 100,
+            "payload_end": 100 + embedding_bytes, "shard": "io.safetensors",
+        },
+        LM_HEAD_TENSOR: {
+            "name": LM_HEAD_TENSOR, "role": "output_head",
+            "shape": [VOCAB_SIZE, HIDDEN_SIZE], "dtype": "BF16",
+            "storage_kind": "native", "layer": None, "expert": None,
+            "payload_bytes": head_bytes, "payload_start": 100 + embedding_bytes,
+            "payload_end": 100 + embedding_bytes + head_bytes,
+            "shard": "io.safetensors",
+        },
+        "language_model.model.norm.weight": {
+            "name": "language_model.model.norm.weight", "role": "normalization",
+            "shape": [HIDDEN_SIZE], "dtype": "BF16", "storage_kind": "native",
+            "layer": None, "expert": None, "payload_bytes": norm_bytes,
+            "payload_start": 100 + embedding_bytes + head_bytes,
+            "payload_end": 100 + embedding_bytes + head_bytes + norm_bytes,
+            "shard": "io.safetensors",
+        },
+    }
+    return {
+        "model_id": MODEL_ID, "revision": REVISION,
+        "architecture": {"vocab_size": VOCAB_SIZE, "hidden_size": HIDDEN_SIZE},
+        "tensors": tensors,
+        "shards": {"io.safetensors": {
+            "data_start": 100, "shard_size": 100 + embedding_bytes + head_bytes + norm_bytes,
+        }},
+    }
+
+
+class FakeKimiTokenizer:
+    def __init__(self):
+        self.special_tokens = {
+            "[BOS]": BOS_ID, "[EOS]": TOKENIZER_EOS_ID,
+            "<|end_of_msg|>": GENERATION_STOP_ID, "[PAD]": PAD_ID,
+            "<|kimi_image_placeholder|>": IMAGE_PLACEHOLDER_ID,
+            "<|open|>": 163587, "<|close|>": 163588, "<|sep|>": 163589,
+        }
+        self.bos_id = BOS_ID
+        self.eos_id = TOKENIZER_EOS_ID
+        self.vocab_size = VOCAB_SIZE
+
+    def __len__(self):
+        return VOCAB_SIZE
+
+
+class KimiK31AdapterTests(unittest.TestCase):
+    def test_pinned_config_dimensions_and_layer_families(self):
+        config, generation = valid_config()
+        profile = validate_kimi_config(config, generation)
+        self.assertEqual(profile["vocab_size"], 163840)
+        self.assertEqual(profile["decoder_layers"], 93)
+        self.assertEqual(profile["kda_layers"], 69)
+        self.assertEqual(profile["dsa_layers"], 24)
+        self.assertFalse(profile["embedding_rows_tied_to_lm_head"])
+
+    def test_tokenizer_and_generation_eos_are_not_same(self):
+        config, _ = valid_config()
+        contract = validate_tokenizer_contract(FakeKimiTokenizer(), config)
+        self.assertEqual(contract["tokenizer_eos_token_id"], 163585)
+        self.assertEqual(contract["generation_eos_token_id"], 163586)
+        self.assertNotEqual(TOKENIZER_EOS_ID, GENERATION_STOP_ID)
+
+    def test_special_ids_match_checkpoint_contract(self):
+        config, _ = valid_config()
+        validate_tokenizer_contract(FakeKimiTokenizer(), config)
+        tokenizer = FakeKimiTokenizer()
+        tokenizer.special_tokens["<|end_of_msg|>"] = TOKENIZER_EOS_ID
+        with self.assertRaises(KimiK31ContractError):
+            validate_tokenizer_contract(tokenizer, config)
+
+    def test_kimi_io_tensors_are_distinct_and_correct_shape(self):
+        result = validate_kimi_io_tensor_contract(valid_catalog())
+        self.assertEqual(result["embedding"]["shape"], [VOCAB_SIZE, HIDDEN_SIZE])
+        self.assertEqual(result["lm_head"]["shape"], [VOCAB_SIZE, HIDDEN_SIZE])
+        self.assertEqual(result["final_norm"]["shape"], [HIDDEN_SIZE])
+        self.assertFalse(result["weights_are_tied"])
+
+    def test_missing_lm_head_fails_closed(self):
+        catalog = valid_catalog()
+        del catalog["tensors"][LM_HEAD_TENSOR]
+        with self.assertRaises(KimiK31ContractError):
+            validate_kimi_io_tensor_contract(catalog)
+
+    def test_overlapping_embedding_and_lm_head_ranges_fail(self):
+        catalog = valid_catalog()
+        catalog["tensors"][LM_HEAD_TENSOR]["payload_start"] = 100
+        catalog["tensors"][LM_HEAD_TENSOR]["payload_end"] = 100 + VOCAB_SIZE * HIDDEN_SIZE * 2
+        with self.assertRaises(KimiK31ContractError):
+            validate_kimi_io_tensor_contract(catalog)
+
+    def test_full_shard_out_of_bounds_fails(self):
+        catalog = valid_catalog()
+        catalog["shards"]["io.safetensors"]["shard_size"] = 1024
+        with self.assertRaises(KimiK31ContractError):
+            validate_kimi_io_tensor_contract(catalog)
+
+    def test_sparse_row_groups_do_not_remap_token_ids(self):
+        self.assertEqual(_group_ids([3, 4, 4, 9, 11]), [(3, 4), (9, 9), (11, 11)])
+        self.assertEqual(_group_ids([3, 5, 9], max_gap_rows=1), [(3, 5), (9, 9)])
+
+    def test_token_ids_outside_vocabulary_fail(self):
+        with self.assertRaises(KimiK31ContractError):
+            _group_ids([VOCAB_SIZE])
+        with self.assertRaises(KimiK31ContractError):
+            _group_ids([-1])
+
+    def test_tied_embedding_flag_is_rejected(self):
+        config, generation = valid_config()
+        config["text_config"]["tie_word_embeddings"] = True
+        with self.assertRaises(KimiK31ContractError):
+            validate_kimi_config(config, generation)
+
+    def test_wrong_generation_stop_id_is_rejected(self):
+        config, generation = valid_config()
+        generation["eos_token_id"] = TOKENIZER_EOS_ID
+        with self.assertRaises(KimiK31ContractError):
+            validate_kimi_config(config, generation)
+
+    def test_wrong_model_revision_catalog_is_rejected(self):
+        catalog = valid_catalog()
+        catalog["revision"] = "not-pinned"
+        with self.assertRaises(KimiK31ContractError):
+            validate_kimi_io_tensor_contract(catalog)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
