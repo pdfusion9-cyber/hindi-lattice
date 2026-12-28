@@ -1,0 +1,40 @@
+name: NeuroCore Kimi K3.1 streamed LM-head projection
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_lm_head_stream.py
+      - models/neurocore_edge/test_neurocore_kimi_lm_head_stream.py
+      - .github/workflows/neurocore_kimi_lm_head_stream.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  streamed-lm-head-tests:
+    name: Validate BF16 range streaming and logits top-k
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout pinned NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned CPU test dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3"
+      - name: Compile streamed LM-head implementation and tests
+        working-directory: models/neurocore_edge
+        run: python -m py_compile neurocore_kimi_lm_head_stream.py test_neurocore_kimi_lm_head_stream.py
+      - name: Run streamed LM-head regression tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_neurocore_kimi_lm_head_stream.py
