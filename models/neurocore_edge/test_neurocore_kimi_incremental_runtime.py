@@ -78,7 +78,7 @@ class ActualAttentionRuntimeDriverTests(unittest.TestCase):
             'DSA_HEAD_DIM': 2, 'DSA_ROPE_DIM': 2,
         }
         dsa_overrides = {
-            'HIDDEN_SIZE': HIDDEN, 'Q_LORA_RANK': 2, 'KV_LORA_RANK': 2,
+            'HIDDEN_SIZE': HIDDEN, 'NUM_HEADS': 2, 'Q_LORA_RANK': 2, 'KV_LORA_RANK': 2,
             'QK_NOPE_DIM': 2, 'QK_ROPE_DIM': 2, 'V_HEAD_DIM': 2,
             'INDEX_HEADS': 2, 'INDEX_HEAD_DIM': 2, 'INDEX_TOPK': 4,
         }
