@@ -66,6 +66,69 @@ class IncrementalStateBankTests(unittest.TestCase):
         with self.assertRaises(KimiIncrementalStateError):
             bank.begin_token(163840)
 
+    def test_checkpoint_roundtrip_restores_all_layer_state_and_token_positions(self):
+        # Use small cache geometry to exercise the real save/load path without
+        # allocating full production Kimi recurrent matrices in CI.
+        import neurocore_kimi_incremental_state as state_mod
+        from neurocore_kda_cpu import KDAState
+        from neurocore_kimi_kda_runtime import KimiKDAState
+        from neurocore_kimi_dsa_cpu import KimiDSAState
+        old = (state_mod.KDA_HEADS, state_mod.KDA_HEAD_DIM, state_mod.KDA_PROJECTION_SIZE,
+               state_mod.KDA_CONV_HISTORY, state_mod.DSA_INDEX_DIM, state_mod.DSA_NUM_HEADS,
+               state_mod.DSA_HEAD_DIM, state_mod.DSA_ROPE_DIM)
+        state_mod.KDA_HEADS = 2
+        state_mod.KDA_HEAD_DIM = 3
+        state_mod.KDA_PROJECTION_SIZE = 6
+        state_mod.KDA_CONV_HISTORY = 2
+        state_mod.DSA_INDEX_DIM = 4
+        state_mod.DSA_NUM_HEADS = 2
+        state_mod.DSA_HEAD_DIM = 3
+        state_mod.DSA_ROPE_DIM = 2
+        try:
+            bank = KimiIncrementalStateBank()
+            bank.begin_token(42)
+            for layer in KDA_LAYER_INDICES:
+                bank.put_kda_state(layer, KimiKDAState(
+                    recurrent=KDAState(values=np.full((2, 3, 3), layer + 0.25, dtype=np.float32).tolist()),
+                    q_conv=np.full((6, 2), layer + 1, dtype=np.float32).tolist(),
+                    k_conv=np.full((6, 2), layer + 2, dtype=np.float32).tolist(),
+                    v_conv=np.full((6, 2), layer + 3, dtype=np.float32).tolist(),
+                ))
+            for layer in DSA_LAYER_INDICES:
+                bank.put_dsa_state(layer, KimiDSAState(
+                    layer_index=layer, positions=[0],
+                    index_keys=np.full((1, 4), layer + 4, dtype=np.float32).tolist(),
+                    k_nope=np.full((1, 2, 3), layer + 5, dtype=np.float32).tolist(),
+                    k_pe=np.full((1, 2), layer + 6, dtype=np.float32).tolist(),
+                    values=np.full((1, 2, 3), layer + 7, dtype=np.float32).tolist(),
+                ))
+            bank.commit_token()
+            with tempfile.TemporaryDirectory() as tmp:
+                checkpoint = Path(tmp) / 'state'
+                saved = bank.save(checkpoint)
+                restored = KimiIncrementalStateBank.load(checkpoint)
+                self.assertEqual(saved['tensor_sha256'], restored.save(Path(tmp) / 'resaved')['tensor_sha256'])
+                self.assertEqual(restored.token_history, [42])
+                self.assertEqual(restored.coverage()['kda_layer_count'], 69)
+                self.assertEqual(restored.coverage()['dsa_layer_count'], 24)
+                self.assertTrue(restored.coverage()['complete_attention_state'])
+                self.assertEqual(restored.kda_state(KDA_LAYER_INDICES[0]).q_conv[0][0], 1)
+                self.assertEqual(restored.dsa_state(DSA_LAYER_INDICES[0]).values[0][0][0], 7)
+        finally:
+            (state_mod.KDA_HEADS, state_mod.KDA_HEAD_DIM, state_mod.KDA_PROJECTION_SIZE,
+             state_mod.KDA_CONV_HISTORY, state_mod.DSA_INDEX_DIM, state_mod.DSA_NUM_HEADS,
+             state_mod.DSA_HEAD_DIM, state_mod.DSA_ROPE_DIM) = old
+
+    def test_checkpoint_rejects_modified_safetensors(self):
+        import neurocore_kimi_incremental_state as state_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            checkpoint = Path(tmp) / 'state'
+            manifest = checkpoint / 'manifest.json'
+            manifest.parent.mkdir()
+            manifest.write_text('{\"model_id\":\"wrong\"}', encoding='utf-8')
+            with self.assertRaises(KimiIncrementalStateError):
+                KimiIncrementalStateBank.load(checkpoint)
+
 
 if __name__ == "__main__":
     unittest.main()
