@@ -173,7 +173,7 @@ class StreamedLMHeadTests(unittest.TestCase):
         self.assertEqual(report["peak_matrix_buffer_bytes"], 2 * HIDDEN_SIZE * 4)
         self.assertEqual(
             report["peak_numpy_chunk_working_bytes_estimate"],
-            2 * (HIDDEN_SIZE * 6 + 4),
+            2 * (HIDDEN_SIZE * 10 + 4),
         )
         self.assertEqual(len(session.ranges), 3)  # Header plus two row chunks.
 
