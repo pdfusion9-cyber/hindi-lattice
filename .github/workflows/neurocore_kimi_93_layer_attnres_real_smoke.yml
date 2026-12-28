@@ -96,7 +96,8 @@ jobs:
             --max-common-payload-bytes 150000000000 \
             --max-expert-payload-bytes 500000000 \
             --cache ../../neurocore-kimi-93-layer-attnres-cache \
-            --output ../../neurocore-kimi-real-93-layer-attnres-report.json
+            --output ../../neurocore-kimi-real-93-layer-attnres-report.json \
+            --state-checkpoint-output ../../neurocore-kimi-real-93-layer-state-checkpoint
       - name: Stream complete pinned Kimi LM head from final real decoder vector
         working-directory: models/neurocore_edge
         env:
@@ -119,6 +120,7 @@ jobs:
           path: |
             neurocore-kimi-real-93-layer-attnres-report.json
             neurocore-kimi-real-decoder-lm-head-report.json
+            neurocore-kimi-real-93-layer-state-checkpoint/**
             neurocore-kimi-k31-compat-report.json
             kimi-k31-real-decoder-input.json
             kimi-k31-real-decoder-output-vector-sequence.json
