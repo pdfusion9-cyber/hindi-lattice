@@ -82,6 +82,30 @@ def synthetic_hidden(sequence_length: int, width: int) -> list[list[float]]:
         for token in range(sequence_length)
     ]
 
+def load_real_embedding_sequence(path: Path, sequence_length: int, width: int) -> list[list[float]]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if payload.get("model_id") != MODEL_ID or payload.get("revision") != REVISION:
+        raise RuntimeError("embedding sequence model/revision is not pinned Kimi K3.1 Pro")
+    if payload.get("source_dtype") != "BF16" or payload.get("hidden_size") != width:
+        raise RuntimeError("embedding sequence source dtype or hidden width mismatch")
+    vectors = payload.get("vectors")
+    ids = payload.get("token_ids")
+    rows = payload.get("rows")
+    if (not isinstance(vectors, list) or len(vectors) != sequence_length
+            or not isinstance(ids, list) or len(ids) != sequence_length
+            or not isinstance(rows, list) or len(rows) != sequence_length):
+        raise RuntimeError("embedding sequence length/token/hash metadata mismatch")
+    for token_index, vector in enumerate(vectors):
+        if (not isinstance(vector, list) or len(vector) != width
+                or any(not math.isfinite(float(value)) for value in vector)):
+            raise RuntimeError(f"real embedding token {token_index} vector invalid")
+        if rows[token_index].get("token_id") != ids[token_index]:
+            raise RuntimeError("real embedding sequence token identity/order mismatch")
+        digest = rows[token_index].get("sha256")
+        if not isinstance(digest, str) or len(digest) != 64:
+            raise RuntimeError("real embedding row SHA-256 missing/malformed")
+    return [[float(value) for value in vector] for vector in vectors]
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -89,6 +113,7 @@ def main() -> int:
     parser.add_argument("--cache", default="neurocore-kimi-kda-cache", type=Path)
     parser.add_argument("--layer", default=1, type=int)
     parser.add_argument("--sequence-length", default=2, type=int)
+    parser.add_argument("--input-embedding-sequence-json", type=Path, default=None)
     parser.add_argument("--max-payload-bytes", default=1_200_000_000, type=int)
     parser.add_argument("--token", default=os.environ.get("HF_TOKEN"))
     parser.add_argument("--output", default="kimi-kda-real-layer-report.json", type=Path)
@@ -151,7 +176,11 @@ def main() -> int:
         conv_kernel_size=CONV_KERNEL_SIZE,
     )
 
-    hidden = synthetic_hidden(args.sequence_length, HIDDEN_SIZE)
+    hidden = (
+        load_real_embedding_sequence(args.input_embedding_sequence_json, args.sequence_length, HIDDEN_SIZE)
+        if args.input_embedding_sequence_json is not None
+        else synthetic_hidden(args.sequence_length, HIDDEN_SIZE)
+    )
     result = kda.forward(hidden)
     output = result.get("output")
     if (not isinstance(output, list) or len(output) != args.sequence_length
@@ -202,7 +231,9 @@ def main() -> int:
         "revision": REVISION,
         "layer": args.layer,
         "sequence_length": args.sequence_length,
-        "input_kind": "deterministic_synthetic_hidden_not_tokenizer_embeddings",
+        "input_kind": ("verified_pinned_kimi_bf16_tokenizer_embedding_sequence" if args.input_embedding_sequence_json else "deterministic_synthetic_hidden_not_tokenizer_embeddings"),
+        "input_token_ids": (json.loads(args.input_embedding_sequence_json.read_text(encoding="utf-8")).get("token_ids") if args.input_embedding_sequence_json else None),
+        "real_tokenizer_embedding_input": args.input_embedding_sequence_json is not None,
         "incremental_state_reuse": True,
         "incremental_step_count": len(streamed_output),
         "batched_vs_incremental_max_abs_diff": stream_max_abs_diff,
