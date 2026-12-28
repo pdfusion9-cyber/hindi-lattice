@@ -7,6 +7,10 @@ on:
     paths:
       - models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py
       - models/neurocore_edge/kimi_k31_neurocore_adapter.py
+      - models/neurocore_edge/neurocore_kimi_lm_head_real_vector.py
+      - models/neurocore_edge/neurocore_kimi_lm_head_stream.py
+      - models/neurocore_edge/neurocore_kimi_incremental_decoder.py
+      - models/neurocore_edge/neurocore_kimi_incremental_state.py
       - models/neurocore_edge/neurocore_kimi_36_layer_attnres_real_smoke.py
       - models/neurocore_edge/neurocore_kimi_24_layer_attnres_real_smoke.py
       - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
