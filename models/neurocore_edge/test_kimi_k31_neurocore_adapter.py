@@ -1,7 +1,10 @@
 """Offline contract tests for the pinned Kimi K3.1 NeuroCore adapter."""
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -12,8 +15,8 @@ from kimi_k31_neurocore_adapter import (
     HIDDEN_SIZE, IMAGE_PLACEHOLDER_ID, LAYER_COUNT, LM_HEAD_TENSOR,
     MAX_CONTEXT, MODEL_ID, PAD_ID, REVISION, SHARED_EXPERTS,
     TOP_K, TOKENIZER_EOS_ID, VOCAB_SIZE, KimiK31ContractError,
-    _group_ids, fetch_real_embedding_rows, validate_kimi_config,
-    validate_kimi_io_tensor_contract, validate_tokenizer_contract,
+    _group_ids, export_real_decoder_input_embedding, fetch_real_embedding_rows,
+    validate_kimi_config, validate_kimi_io_tensor_contract, validate_tokenizer_contract,
 )
 
 
@@ -275,6 +278,47 @@ class KimiK31AdapterTests(unittest.TestCase):
         self.assertEqual(fake_session.requested_timeout, (20, 180))
         self.assertFalse(report["full_embedding_tensor_downloaded"])
         self.assertFalse(report["full_shard_downloaded"])
+
+    def test_export_real_decoder_input_embedding_writes_verified_vector(self):
+        class FakeAdapter:
+            def encode_text(self, prompt):
+                self.prompt = prompt
+                return [100, 101, 102]
+
+            def decode(self, token_ids, *, skip_special_tokens=False):
+                return "ि"
+
+        adapter = FakeAdapter()
+        embedding = {
+            "rows": {"102": {
+                "dimension": HIDDEN_SIZE,
+                "row_bytes": HIDDEN_SIZE * 2,
+                "sha256": "a" * 64,
+            }},
+            "vectors": {"102": [0.25] * HIDDEN_SIZE},
+        }
+        with patch(
+            "kimi_k31_neurocore_adapter.fetch_real_embedding_rows",
+            return_value=embedding,
+        ) as fetch:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                output = Path(temp_dir) / "real-input.json"
+                result = export_real_decoder_input_embedding(
+                    valid_catalog(), adapter,
+                    "नमस्ते। भारत की राजधानी क्या है?",
+                    output,
+                )
+                payload = json.loads(output.read_text(encoding="utf-8"))
+
+        fetch.assert_called_once()
+        self.assertEqual(fetch.call_args.args[2], [102])
+        self.assertTrue(fetch.call_args.kwargs["include_vectors"])
+        self.assertEqual(result["token_id"], 102)
+        self.assertEqual(result["embedding_dimensions"], HIDDEN_SIZE)
+        self.assertEqual(payload["source_dtype"], "BF16")
+        self.assertEqual(payload["source_row_sha256"], "a" * 64)
+        self.assertEqual(len(payload["vector"]), HIDDEN_SIZE)
+        self.assertFalse(payload["full_prompt_context_processed"])
 
     def test_include_vectors_false_omits_materialized_vectors(self):
         token_id = 7
