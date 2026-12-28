@@ -49,6 +49,7 @@ BLOCK_LAYERS = tuple(range(93))
 DSA_LAYERS = tuple(range(3, 92, 4)) + (92,)
 KDA_LAYERS = tuple(layer for layer in BLOCK_LAYERS if layer not in DSA_LAYERS)
 MOE_LAYERS = tuple(range(1, 93))
+FINAL_LAYER_INDEX: int | None = None  # model-level output tensors use a null layer locator
 
 
 def attention_family_for_layer(layer_index: int) -> str:
