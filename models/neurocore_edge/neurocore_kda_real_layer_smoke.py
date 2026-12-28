@@ -159,6 +159,32 @@ def main() -> int:
             or any(not math.isfinite(float(value)) for row in output for value in row)):
         raise RuntimeError("real Kimi KDA CPU forward returned invalid output geometry/values")
 
+    # Re-run the same sequence one token at a time while carrying KDA state.
+    # This verifies recurrent-matrix and causal-convolution state handoff on
+    # actual pinned checkpoint tensors, independently of decoder/MoE logic.
+    streamed_output: list[list[float]] = []
+    streamed_state = None
+    for token_index, token_row in enumerate(hidden):
+        step = kda.forward([token_row], state=streamed_state)
+        if step.get("status") != "PASS_KIMI_KDA_MAPPED_CPU_FORWARD":
+            raise RuntimeError(f"KDA incremental token {token_index} did not PASS")
+        streamed_state = step.get("state")
+        step_output = step.get("output")
+        if not isinstance(step_output, list) or len(step_output) != 1:
+            raise RuntimeError(f"KDA incremental token {token_index} output is malformed")
+        streamed_output.append(step_output[0])
+    if streamed_state is None or len(streamed_output) != len(output):
+        raise RuntimeError("KDA incremental state/output coverage is incomplete")
+    stream_max_abs_diff = max(
+        abs(float(a) - float(b))
+        for batch_row, stream_row in zip(output, streamed_output)
+        for a, b in zip(batch_row, stream_row)
+    )
+    if stream_max_abs_diff > 5e-4:
+        raise RuntimeError(
+            f"KDA batched vs incremental output drift {stream_max_abs_diff} exceeds 5e-4"
+        )
+
     recurrent = result["state"].recurrent.values
     if len(recurrent) != NUM_HEADS or any(
         len(matrix) != HEAD_DIM or any(len(row) != HEAD_DIM for row in matrix)
@@ -177,6 +203,10 @@ def main() -> int:
         "layer": args.layer,
         "sequence_length": args.sequence_length,
         "input_kind": "deterministic_synthetic_hidden_not_tokenizer_embeddings",
+        "incremental_state_reuse": True,
+        "incremental_step_count": len(streamed_output),
+        "batched_vs_incremental_max_abs_diff": stream_max_abs_diff,
+        "incremental_state_equivalent_within_5e_4": stream_max_abs_diff <= 5e-4,
         "output_elements": sum(len(row) for row in output),
         "output_sha256": output_sha,
         "required_tensor_count": len(tensor_names),
