@@ -97,7 +97,6 @@ class TikTokenTokenizer:
         self.special_tokens = {
             "[BOS]": BOS_ID, "[EOS]": TOKENIZER_EOS_ID,
             "<|end_of_msg|>": GENERATION_STOP_ID, "[PAD]": PAD_ID,
-            "<|kimi_image_placeholder|>": IMAGE_PLACEHOLDER_ID,
             "<|open|>": 163587, "<|close|>": 163588, "<|sep|>": 163589,
         }
         assigned = set(self.special_tokens.values())
