@@ -54,7 +54,6 @@ SPECIAL_ID_EXPECTATIONS = {
     "[EOS]": TOKENIZER_EOS_ID,
     "<|end_of_msg|>": GENERATION_STOP_ID,
     "[PAD]": PAD_ID,
-    IMAGE_PLACEHOLDER: IMAGE_PLACEHOLDER_ID,
     "<|open|>": 163587,
     "<|close|>": 163588,
     "<|sep|>": 163589,
@@ -332,7 +331,11 @@ def validate_tokenizer_contract(tokenizer: Any, config: Mapping[str, Any]) -> di
             raise KimiK31ContractError(
                 f"special token {token!r} ID mismatch: {special.get(token)!r} != {expected}"
             )
-    if int(config.get("media_placeholder_token_id", -1)) != IMAGE_PLACEHOLDER_ID:
+    media_placeholder_id = _as_id(
+        config.get("media_placeholder_token_id", -1),
+        "config media_placeholder_token_id",
+    )
+    if media_placeholder_id != IMAGE_PLACEHOLDER_ID:
         raise KimiK31ContractError("config image/media placeholder ID mismatch")
 
     return {
@@ -344,7 +347,12 @@ def validate_tokenizer_contract(tokenizer: Any, config: Mapping[str, Any]) -> di
         "tokenizer_eos_token_id": TOKENIZER_EOS_ID,
         "generation_eos_token_id": GENERATION_STOP_ID,
         "pad_token_id": PAD_ID,
-        "image_placeholder_token_id": IMAGE_PLACEHOLDER_ID,
+        # The image placeholder is processor metadata, not required to be a
+        # named entry in the tokenizer's 256 reserved-token dictionary.
+        "image_placeholder_token_id": media_placeholder_id,
+        "image_placeholder_name_in_special_token_map": (
+            IMAGE_PLACEHOLDER in special
+        ),
         "special_token_ids_sha256": _sha256_bytes(
             json.dumps(sorted((str(k), int(v)) for k, v in special.items()),
                        ensure_ascii=False, separators=(",", ":")).encode("utf-8")
