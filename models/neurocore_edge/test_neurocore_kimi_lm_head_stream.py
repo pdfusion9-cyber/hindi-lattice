@@ -143,6 +143,16 @@ class StreamedLMHeadTests(unittest.TestCase):
                 session=session, vocab_end=4,
             )
 
+    def test_invalid_chunk_geometry_is_rejected_before_io(self):
+        catalog, shard = tiny_catalog()
+        session = FakeSession(shard)
+        with self.assertRaises(KimiLMHeadError):
+            self._run_small_vocab(
+                catalog, [0.0] * HIDDEN_SIZE,
+                session=session, chunk_rows=0, vocab_end=4,
+            )
+        self.assertEqual(session.ranges, [])
+
     def test_invalid_hidden_vector_is_rejected_before_io(self):
         catalog, shard = tiny_catalog()
         session = FakeSession(shard)
