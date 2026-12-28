@@ -56,6 +56,12 @@ jobs:
       - name: Verify complete 93-layer KDA/DSA, MoE, eight AttnRes blocks and final output norm
         working-directory: models/neurocore_edge
         run: python -m unittest test_neurocore_kimi_93_layer_attnres.py -v
+      - name: Run offline LM-head decoder-vector artifact regression tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_neurocore_kimi_lm_head_stream.py
+
       - name: Export two actual Hindi lexical token embeddings from pinned Kimi tokenizer
         working-directory: models/neurocore_edge
         env:
