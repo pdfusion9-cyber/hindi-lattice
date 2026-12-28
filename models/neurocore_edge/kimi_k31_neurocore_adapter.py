@@ -857,7 +857,7 @@ def export_real_decoder_input_embedding(
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temporary = output_path.with_suffix(output_path.suffix + ".part")
     temporary.write_text(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\\n",
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
         encoding="utf-8",
     )
     temporary.replace(output_path)
