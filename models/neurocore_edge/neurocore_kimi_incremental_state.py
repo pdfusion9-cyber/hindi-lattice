@@ -147,13 +147,34 @@ class KimiIncrementalStateBank:
         pending = self._require_pending()
         if type(layer_index) is not int or layer_index not in KDA_LAYER_INDICES:
             raise KimiIncrementalStateError("requested layer is not a pinned KDA layer")
-        return pending.kda_states.get(layer_index)
+        state = pending.kda_states.get(layer_index)
+        if state is None:
+            return None
+        # Keep compact float32 arrays internally; hydrate only the active layer
+        # because the KDA kernel consumes Python sequence inputs.
+        return KimiKDAState(
+            recurrent=KDAState(values=state.recurrent.values.tolist()),
+            q_conv=state.q_conv.tolist(),
+            k_conv=state.k_conv.tolist(),
+            v_conv=state.v_conv.tolist(),
+        )
 
     def dsa_state(self, layer_index: int) -> KimiDSAState | None:
         pending = self._require_pending()
         if type(layer_index) is not int or layer_index not in DSA_LAYER_INDICES:
             raise KimiIncrementalStateError("requested layer is not a pinned DSA/MLA layer")
-        return pending.dsa_states.get(layer_index)
+        state = pending.dsa_states.get(layer_index)
+        if state is None:
+            return None
+        # DSA forward_chunk also consumes Python sequences, not ndarray rows.
+        return KimiDSAState(
+            layer_index=state.layer_index,
+            positions=list(state.positions),
+            index_keys=state.index_keys.tolist(),
+            k_nope=state.k_nope.tolist(),
+            k_pe=state.k_pe.tolist(),
+            values=state.values.tolist(),
+        )
 
     def put_kda_state(self, layer_index: int, state: KimiKDAState) -> None:
         pending = self._require_pending()
