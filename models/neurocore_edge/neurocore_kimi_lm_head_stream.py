@@ -245,7 +245,9 @@ def stream_lm_head_topk(
             if len(raw) != expected:
                 raise KimiLMHeadError("LM-head chunk byte count mismatch")
             words = np.frombuffer(raw, dtype="<u2").astype(np.uint32)
-            matrix = (words << 16).view(np.float32).reshape(last - first, HIDDEN_SIZE)
+            # Expand BF16 in-place to avoid a second uint32-sized temporary.
+            words <<= 16
+            matrix = words.view(np.float32).reshape(last - first, HIDDEN_SIZE)
             if not np.isfinite(matrix).all():
                 raise KimiLMHeadError(f"LM-head rows {first}:{last} contain non-finite BF16 values")
             logits = matrix @ vector
@@ -294,10 +296,11 @@ def stream_lm_head_topk(
             # matrix view occupies 4 bytes/value.
             "peak_bf16_chunk_bytes": min(chunk_rows, count) * row_bytes,
             "peak_matrix_buffer_bytes": min(chunk_rows, count) * HIDDEN_SIZE * 4,
-            # NumPy buffer estimate includes BF16 raw bytes, expanded matrix,
-            # and float32 logits; Python top-k list overhead is excluded.
+            # Raw BF16 bytes (2B/value) + in-place expanded float32 matrix
+            # (4B/value) + float32 logits (4B/row). Python top-k list overhead
+            # and the fixed hidden-vector buffer are excluded.
             "peak_numpy_chunk_working_bytes_estimate": (
-                min(chunk_rows, count) * (HIDDEN_SIZE * 6 + 4)
+                min(chunk_rows, count) * (HIDDEN_SIZE * 10 + 4)
             ),
         }
     finally:
