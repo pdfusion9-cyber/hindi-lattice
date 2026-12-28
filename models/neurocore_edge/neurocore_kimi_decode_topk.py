@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import os
+import re
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -29,6 +30,12 @@ def validate_lm_head_report(report: Mapping[str, Any]) -> list[dict[str, Any]]:
         raise KimiTopKDecodeError("input report is not from the pinned Kimi K3.1 revision")
     if report.get("decoder_sequence_length") != 1 or report.get("decoder_dimensions") != [7168]:
         raise KimiTopKDecodeError("expected one real [1,7168] decoder output")
+    if report.get("full_prompt_context") is not False:
+        raise KimiTopKDecodeError("single-token decode report must not claim full prompt context")
+    for field, label in (("decoder_vector_sha256", "decoder vector"),):
+        digest = report.get(field)
+        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise KimiTopKDecodeError(f"{label} SHA-256 must be 64 lowercase hexadecimal characters")
     head = report.get("lm_head_report")
     if not isinstance(head, Mapping):
         raise KimiTopKDecodeError("LM-head subreport is missing")
@@ -40,6 +47,9 @@ def validate_lm_head_report(report: Mapping[str, Any]) -> list[dict[str, Any]]:
         raise KimiTopKDecodeError("report does not cover the complete Kimi vocabulary")
     if head.get("complete_vocabulary_logits") is not True:
         raise KimiTopKDecodeError("full-vocabulary logits flag is false")
+    logits_digest = head.get("logits_sha256")
+    if not isinstance(logits_digest, str) or re.fullmatch(r"[0-9a-f]{64}", logits_digest) is None:
+        raise KimiTopKDecodeError("LM-head logits SHA-256 must be 64 lowercase hexadecimal characters")
     if report.get("autoregressive_generation") is not False:
         raise KimiTopKDecodeError("source report unexpectedly claims autoregressive generation")
     topk = head.get("top_k")
