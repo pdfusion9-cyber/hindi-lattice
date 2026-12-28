@@ -8,8 +8,11 @@ of band and never consumes or remaps Kimi vocabulary IDs.
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
+import shutil
+import sys
 import time
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -65,6 +68,69 @@ class KimiK31ContractError(ValueError):
 
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def _load_pinned_tiktoken_class(tokenizer_dir: Path) -> Any:
+    """Load the pinned tokenizer source without Transformers' repo-name module path.
+
+    The upstream repository ID contains a dot (Kimi-K3.1-Pro). Some
+    Transformers dynamic-module versions interpret that dot as a Python
+    package separator and fail to resolve the sibling encoding_k3.py.
+    Import the two hash-pinned files as local modules, then invoke the
+    explicit tokenizer class on the local snapshot directory.
+    """
+    tokenizer_dir = Path(tokenizer_dir).resolve()
+    encoding_path = tokenizer_dir / "encoding_k3.py"
+    tokenizer_path = tokenizer_dir / "tokenization_kimi.py"
+    if not encoding_path.is_file() or not tokenizer_path.is_file():
+        raise KimiK31ContractError(
+            "pinned tokenizer source is incomplete: encoding_k3.py and "
+            "tokenization_kimi.py must both exist"
+        )
+
+    encoding_spec = importlib.util.spec_from_file_location(
+        "encoding_k3", encoding_path
+    )
+    if encoding_spec is None or encoding_spec.loader is None:
+        raise KimiK31ContractError("cannot create import spec for pinned encoding_k3.py")
+    encoding_module = importlib.util.module_from_spec(encoding_spec)
+
+    tokenizer_module_name = (
+        "neurocore_kimi_tokenization_kimi_"
+        + hashlib.sha256(str(tokenizer_dir).encode("utf-8")).hexdigest()[:12]
+    )
+    tokenizer_spec = importlib.util.spec_from_file_location(
+        tokenizer_module_name, tokenizer_path
+    )
+    if tokenizer_spec is None or tokenizer_spec.loader is None:
+        raise KimiK31ContractError("cannot create import spec for pinned tokenization_kimi.py")
+
+    sentinel = object()
+    previous_encoding = sys.modules.get("encoding_k3", sentinel)
+    sys.modules["encoding_k3"] = encoding_module
+    tokenizer_module = importlib.util.module_from_spec(tokenizer_spec)
+    sys.modules[tokenizer_module_name] = tokenizer_module
+    try:
+        # Execute encoding_k3 while it is registered so dataclass/type metadata
+        # can resolve its module; tokenization_kimi's relative import then falls
+        # back to the exact pinned encoding_k3 module above.
+        encoding_spec.loader.exec_module(encoding_module)
+        tokenizer_spec.loader.exec_module(tokenizer_module)
+    except Exception:
+        sys.modules.pop(tokenizer_module_name, None)
+        raise
+    finally:
+        if previous_encoding is sentinel:
+            sys.modules.pop("encoding_k3", None)
+        else:
+            sys.modules["encoding_k3"] = previous_encoding
+
+    tokenizer_class = getattr(tokenizer_module, "TikTokenTokenizer", None)
+    if tokenizer_class is None:
+        raise KimiK31ContractError(
+            "pinned tokenization_kimi.py does not define TikTokenTokenizer"
+        )
+    return tokenizer_class
 
 
 def sha256_file(path: Path) -> str:
@@ -523,7 +589,6 @@ class KimiK31NeuroCoreTokenizer:
         cache_dir: str | Path | None = None,
     ) -> "KimiK31NeuroCoreTokenizer":
         from huggingface_hub import hf_hub_download
-        from transformers import AutoTokenizer
 
         cache = Path(cache_dir or os.environ.get("HF_HOME", ".cache/huggingface")).expanduser()
         cache.mkdir(parents=True, exist_ok=True)
@@ -541,13 +606,21 @@ class KimiK31NeuroCoreTokenizer:
         generation_config = json.loads(
             paths["generation_config.json"].read_text(encoding="utf-8")
         )
-        tokenizer = AutoTokenizer.from_pretrained(
-            MODEL_ID,
-            revision=REVISION,
-            trust_remote_code=True,
-            use_fast=False,
-            token=token,
-            cache_dir=str(cache),
+
+        # Materialize every pinned tokenizer asset into one local directory.
+        # Calling AutoTokenizer with the HF repo ID routes through Transformers'
+        # dynamic module namespace; the dot in "Kimi-K3.1-Pro" breaks the
+        # sibling import on some pinned Transformers releases. Loading the
+        # explicit upstream class from local files avoids that path entirely.
+        tokenizer_dir = cache / "neurocore-kimi-k31-tokenizer" / REVISION
+        tokenizer_dir.mkdir(parents=True, exist_ok=True)
+        for filename in TOKENIZER_FILES:
+            shutil.copyfile(paths[filename], tokenizer_dir / filename)
+
+        tokenizer_class = _load_pinned_tiktoken_class(tokenizer_dir)
+        tokenizer = tokenizer_class.from_pretrained(
+            str(tokenizer_dir),
+            local_files_only=True,
         )
         return cls(
             tokenizer, config, generation_config,
