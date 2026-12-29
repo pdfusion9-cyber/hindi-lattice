@@ -224,3 +224,7 @@ jobs:
             -f prior_run_id="$GITHUB_RUN_ID" \
             -f start_layer="$NEXT"
           echo "PASS: dispatched next one-layer job at layer $NEXT"
+          gh run list --workflow neurocore_kimi_real_layer_chunk.yml \
+            --branch feat/neurocore-dna-helix-map-v1-20261226 \
+            --event workflow_dispatch --limit 1 --json databaseId,status,createdAt \
+            --jq '.[0] | "NEXT_RUN_ID=" + (.databaseId|tostring) + " STATUS=" + .status + " CREATED=" + .createdAt'
