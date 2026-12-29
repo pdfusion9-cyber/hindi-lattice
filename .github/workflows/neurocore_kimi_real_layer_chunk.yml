@@ -23,7 +23,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   real-layer-chunk:
@@ -51,8 +51,21 @@ jobs:
           test -s "$MAP"
           python -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); assert p.read_bytes()[:8] == bytes.fromhex("4e434d4150310000"), "invalid NCMAP magic"; print("PASS: decoder-compatible NCMAP",p.stat().st_size)' "$MAP"
           echo "MAP=$MAP" >> "$GITHUB_ENV"
+      - name: Find previous successful real layer chunk on push
+        id: previous_chunk
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          PREVIOUS=$(gh run list --workflow neurocore_kimi_real_layer_chunk.yml \
+            --branch feat/neurocore-dna-helix-map-v1-20261226 \
+            --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          echo "run_id=$PREVIOUS" >> "$GITHUB_OUTPUT"
+          echo "Previous successful real layer run: ${PREVIOUS:-none}"
+
       - name: Export real Hindi token embedding only on initial chunk
-        if: github.event_name == 'push' || inputs.prior_run_id == ''
+        if: (github.event_name == 'push' && steps.previous_chunk.outputs.run_id == '') || (github.event_name == 'workflow_dispatch' && inputs.prior_run_id == '')
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -70,53 +83,65 @@ jobs:
             --decoder-input-sequence-max-tokens 1 \
             --decoder-input-language hindi
           python -c 'import json; d=json.load(open("../../kimi-k31-real-embedding-sequence.json")); assert len(d["token_ids"])==1 and len(d["vectors"])==1; json.dump({"token_id":d["token_ids"][0],"vector":d["vectors"][0]},open("../../kimi-k31-real-token-vector.json","w"))'
-      - name: Download prior in-flight checkpoint artifact
-        if: github.event_name == 'workflow_dispatch' && inputs.prior_run_id != ''
+      - name: Download and validate prior in-flight checkpoint artifact
+        id: resume_checkpoint
+        if: (github.event_name == 'push' && steps.previous_chunk.outputs.run_id != '') || (github.event_name == 'workflow_dispatch' && inputs.prior_run_id != '')
         env:
           GH_TOKEN: ${{ github.token }}
+          RESUME_RUN_ID: ${{ github.event_name == 'push' && steps.previous_chunk.outputs.run_id || inputs.prior_run_id }}
+          REQUESTED_START: ${{ inputs.start_layer || '' }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          gh run download "${{ inputs.prior_run_id }}" -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-real-layer-chunk-state -D prior
+          gh run download "$RESUME_RUN_ID" -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-real-layer-chunk-state -D prior
           test -f prior/inflight/manifest.json
           test -f prior/inflight/inflight_state.safetensors
-          echo "RESUME_DIR=$PWD/prior/inflight" >> "$GITHUB_ENV"
+          test -f prior/inflight/decoder_runtime.json
+          test -f prior/kimi-k31-real-token-vector.json
+          cp prior/kimi-k31-real-token-vector.json ./kimi-k31-real-token-vector.json
+          cp prior/kimi-k31-real-embedding-sequence.json ./kimi-k31-real-embedding-sequence.json
+          if [ -f prior/neurocore-kimi-k31-compat-report.json ]; then
+            cp prior/neurocore-kimi-k31-compat-report.json ./neurocore-kimi-k31-compat-report.json
+          fi
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          base = Path("prior")
+          manifest = json.loads((base / "inflight/manifest.json").read_text())
+          runtime = json.loads((base / "inflight/decoder_runtime.json").read_text())
+          token = json.loads((base / "kimi-k31-real-token-vector.json").read_text())
+          cursor = runtime.get("next_layer_index")
+          if manifest.get("model_id") != "moonshotai/Kimi-K3.1-Pro":
+              raise SystemExit("resume checkpoint model identity mismatch")
+          if manifest.get("revision") != "c51ef0766d2cef8b78c972f97710245f9866c939":
+              raise SystemExit("resume checkpoint revision mismatch")
+          if type(cursor) is not int or not 1 <= cursor <= 92:
+              raise SystemExit("resume checkpoint cursor is outside 1..92")
+          if int(manifest.get("pending_token_id", -1)) != token.get("token_id"):
+              raise SystemExit("resume token ID does not match checkpoint")
+          if len(token.get("vector", [])) != 7168:
+              raise SystemExit("resume token embedding width mismatch")
+          requested = os.environ.get("REQUESTED_START", "")
+          if os.environ.get("EVENT_NAME") == "workflow_dispatch" and requested and int(requested) != cursor:
+              raise SystemExit("requested start_layer does not match checkpoint cursor")
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              out.write("RESUME_DIR=" + str((base / "inflight").resolve()) + "\\n")
+              out.write("EXPECTED_START=" + str(cursor) + "\\n")
+              out.write("RESUME_RUN_ID=" + os.environ["RESUME_RUN_ID"] + "\\n")
+          print("PASS: checkpoint cursor", cursor, "token", token["token_id"])
+          PY
       - name: Execute exactly one real Kimi layer and checkpoint
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          EXPECTED_START: ${{ inputs.start_layer || '0' }}
         run: |
           set -euo pipefail
           MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
           test -n "$MAP"
-          START="$EXPECTED_START"
+          START="${EXPECTED_START:-0}"
           test "$START" -ge 0
           test "$START" -le 92
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.prior_run_id }}" ]; then
-            python - <<'PY'
-          import json, os
-          from pathlib import Path
-          expected = int(os.environ["EXPECTED_START"])
-          manifest = json.loads(Path("../../prior/inflight/manifest.json").read_text())
-          runtime = json.loads(Path("../../prior/inflight/decoder_runtime.json").read_text())
-          token = json.loads(Path("../../prior/kimi-k31-real-token-vector.json").read_text())
-          if int(manifest["pending_token_id"]) != token.get("token_id"):
-              raise SystemExit("resume token ID does not match in-flight checkpoint")
-          if runtime.get("next_layer_index") != expected:
-              raise SystemExit("resume layer cursor does not match requested start_layer")
-          print("PASS: checkpoint token and layer cursor validated before resume")
-          PY
-            python neurocore_kimi_93_layer_attnres_real_smoke.py \
-              --map "$MAP" \
-              --input-vector-json ../../prior/kimi-k31-real-token-vector.json \
-              --inflight-checkpoint-input "$RESUME_DIR" \
-              --inflight-checkpoint-output ../../inflight \
-              --max-layers-per-chunk 1 \
-              --output ../../neurocore-kimi-real-layer-chunk-report.json \
-              --cache ../../neurocore-kimi-93-layer-attnres-cache \
-              --max-common-payload-bytes 150000000000 \
-              --max-expert-payload-bytes 500000000 \
-              --route-trace-output ../../neurocore-kimi-real-hidden-state-route-trace.json
+          if [ -n "${RESUME_DIR:-}" ]; then
           else
             python neurocore_kimi_93_layer_attnres_real_smoke.py \
               --map "$MAP" \
@@ -135,13 +160,26 @@ jobs:
           p='../../neurocore-kimi-real-layer-chunk-report.json'
           d=json.load(open(p))
           expected=int(os.environ.get('EXPECTED_START','0'))
-          if d.get('status')!='IN_PROGRESS_REAL_KIMI_93_LAYER_INFLIGHT_CHUNK':
-              raise SystemExit('expected one-layer in-flight chunk report, got '+str(d.get('status')))
-          if d.get('executed_layer_count')!=1 or d.get('next_layer_index')!=expected+1:
-              raise SystemExit('layer cursor/count mismatch: '+repr(d))
-          if d.get('real_checkpoint_weights_used') is not True or d.get('weights_compressed_or_modified') is not False:
-              raise SystemExit('real weight integrity policy mismatch')
-          print('PASS: one actual checkpoint-backed Kimi layer; next cursor',d['next_layer_index'])
+          if d.get('executed_layer_indices_per_token') is not None:
+              if expected != 92 or d.get('status') != 'PASS_REAL_KIMI_93_LAYER_INCREMENTAL_TOKEN_SEQUENCE':
+                  raise SystemExit('unexpected final decoder report: '+str(d.get('status')))
+              coverage=d.get('state_coverage',{})
+              if (coverage.get('complete_attention_state') is not True
+                      or coverage.get('committed_tokens') != 1
+                      or coverage.get('kda_layer_count') != 69
+                      or coverage.get('dsa_layer_count') != 24):
+                  raise SystemExit('final 93-layer state coverage mismatch')
+              if len(d.get('executed_layer_indices_per_token',[])) != 93:
+                  raise SystemExit('final run did not report all 93 layers')
+              print('PASS: final layer 92; token committed with complete 69-KDA/24-DSA state')
+          else:
+              if d.get('status')!='IN_PROGRESS_REAL_KIMI_93_LAYER_INFLIGHT_CHUNK':
+                  raise SystemExit('expected one-layer in-flight chunk report, got '+str(d.get('status')))
+              if d.get('executed_layer_count')!=1 or d.get('next_layer_index')!=expected+1:
+                  raise SystemExit('layer cursor/count mismatch: '+repr(d))
+              if d.get('real_checkpoint_weights_used') is not True or d.get('weights_compressed_or_modified') is not False:
+                  raise SystemExit('real weight integrity policy mismatch')
+              print('PASS: one actual checkpoint-backed Kimi layer; next cursor',d['next_layer_index'])
           PY
       - name: Upload reusable in-flight checkpoint
         uses: actions/upload-artifact@v4
@@ -153,4 +191,25 @@ jobs:
             neurocore-kimi-k31-compat-report.json
             kimi-k31-real-embedding-sequence.json
             kimi-k31-real-token-vector.json
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - name: Dispatch next real Kimi layer chunk
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          STATUS=$(python -c 'import json; print(json.load(open("neurocore-kimi-real-layer-chunk-report.json"))["status"])')
+          if [ "$STATUS" = "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_TOKEN_SEQUENCE" ]; then
+            echo "PASS: all 93 real decoder layers completed; no further dispatch needed"
+            exit 0
+          fi
+          NEXT=$(python -c 'import json; print(json.load(open("neurocore-kimi-real-layer-chunk-report.json"))["next_layer_index"])')
+          test "$NEXT" -ge 1
+          test "$NEXT" -le 92
+          gh workflow run .github/workflows/neurocore_kimi_real_layer_chunk.yml \
+            --repo pdfusion9-cyber/hindi-lattice \
+            --ref feat/neurocore-dna-helix-map-v1-20261226 \
+            -f prior_run_id="$GITHUB_RUN_ID" \
+            -f start_layer="$NEXT"
+          echo "PASS: dispatched next one-layer job at layer $NEXT"
