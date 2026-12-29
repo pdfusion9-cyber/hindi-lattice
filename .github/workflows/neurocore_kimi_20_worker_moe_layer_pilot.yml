@@ -16,6 +16,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: neurocore-kimi-20-worker-moe-layer-pilot
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       plan_sha: ${{ steps.plan.outputs.plan_sha }}
@@ -33,25 +34,23 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install numpy requests
-      - name: Download compact verified tensor map
+      - name: Download verified source locator inventory
         uses: actions/download-artifact@v4
         with:
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51983397290
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          name: neurocore-kimi-2p8t-complete-tensor-map
+          name: neurocore-kimi-2p8t-source-locator-inventory
           path: source-map
-      - name: Extract compact map archive
+      - name: Verify pinned full tensor map
         run: |
-          unzip -q source-map/kimi-full-global-atom-map.zip -d source-map/compact
-          test -s source-map/compact/kimi-full-global-atom-map.ncmap
-          PYTHONPATH=models/neurocore_edge python - <<'PY'
-from pathlib import Path
-from kimi_full_model_map_codec import decode_full_model_map
-p=Path("source-map/compact/kimi-full-global-atom-map.ncmap")
-m=decode_full_model_map(p)
-Path("source-map/compact/kimi-full-global-atom-map.json").write_text(__import__("json").dumps(m),encoding="utf-8")
-print("NCMAP verified:",m["model_id"],m["revision"],len(m["tensors"]),len(m["shards"]))
+          MAP="$(find source-map -name 'kimi-full-global-atom-map.json' -print -quit)"
+          test -s "$MAP"
+          python - "$MAP" <<'PY'
+import json,sys
+m=json.load(open(sys.argv[1],encoding="utf-8"))
+assert m.get("model_id") and m.get("revision") and len(m.get("tensors",{})) > 0
+print("Verified full map:",m["model_id"],m["revision"],len(m["tensors"]))
 PY
       - name: Optional real hidden vector input
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.input_vector_artifact != '' }}
@@ -60,11 +59,13 @@ PY
           name: ${{ inputs.input_vector_artifact }}
           path: optional-input
         continue-on-error: true
-      - name: Prepare real router and selected expert plan
+      - id: plan
+        name: Prepare real router and selected expert plan
         run: |
+          MAP="$(find source-map -name 'kimi-full-global-atom-map.json' -print -quit)"
           VECTOR_ARG=""
-          if [ -f optional-input/hidden-vector.json ]; then VECTOR_ARG="--input-vector optional-input/hidden-vector.json"; fi
-          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py prepare --map source-map/compact/kimi-full-global-atom-map.json --work moe-prepare-cache --output moe-plan $VECTOR_ARG
+          if [ -s optional-input/hidden-vector.json ]; then VECTOR_ARG="--input-vector optional-input/hidden-vector.json"; fi
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py prepare --map "$MAP" --work moe-prepare-cache --output moe-plan $VECTOR_ARG
           python -c "import json,os; p=json.load(open('moe-plan/plan.json')); open(os.environ['GITHUB_OUTPUT'],'a').write('plan_sha='+p['plan_sha256']+'\\n')"
       - uses: actions/upload-artifact@v4
         with:
@@ -75,7 +76,7 @@ PY
 
   workers:
     needs: prepare
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -92,31 +93,22 @@ PY
         with:
           name: neurocore-kimi-moe-plan
           path: plan
-      - name: Download compact verified tensor map
+      - name: Download verified source locator inventory
         uses: actions/download-artifact@v4
         with:
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51983397290
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          name: neurocore-kimi-2p8t-complete-tensor-map
+          name: neurocore-kimi-2p8t-source-locator-inventory
           path: source-map
-      - name: Extract compact map archive
-        run: |
-          unzip -q source-map/kimi-full-global-atom-map.zip -d source-map/compact
-          PYTHONPATH=models/neurocore_edge python - <<'PY'
-from pathlib import Path
-from kimi_full_model_map_codec import decode_full_model_map
-p=Path("source-map/compact/kimi-full-global-atom-map.ncmap")
-m=decode_full_model_map(p)
-Path("source-map/compact/kimi-full-global-atom-map.json").write_text(__import__("json").dumps(m),encoding="utf-8")
-print("verified map:",len(m["tensors"]))
-PY
       - name: Execute expert/shared/audit worker
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           WORKER_INDEX: ${{ matrix.worker_index }}
         run: |
-          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py worker --map source-map/kimi-ncmap/kimi-full-global-atom-map.json --plan plan/plan.json --worker-index "$WORKER_INDEX" --work worker-cache --output worker-output.json
+          MAP="$(find source-map -name 'kimi-full-global-atom-map.json' -print -quit)"
+          test -s "$MAP"
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py worker --map "$MAP" --plan plan/plan.json --worker-index "$WORKER_INDEX" --work worker-cache --output worker-output.json
       - uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-moe-worker-${{ matrix.worker_index }}
@@ -124,9 +116,9 @@ PY
           if-no-files-found: error
           retention-days: 7
 
-  reduce:
-    needs: [prepare, workers]
-    runs-on: ubuntu-latest
+  sequential-baseline:
+    needs: prepare
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -138,13 +130,7 @@ PY
         with:
           name: neurocore-kimi-moe-plan
           path: plan
-      - name: Download worker outputs
-        uses: actions/download-artifact@v4
-        with:
-          pattern: neurocore-kimi-moe-worker-*
-          path: worker-artifacts
-          merge-multiple: false
-      - name: Download existing verified full tensor-map artifact
+      - name: Download verified source locator inventory
         uses: actions/download-artifact@v4
         with:
           repository: pdfusion9-cyber/hindi-lattice
@@ -152,38 +138,58 @@ PY
           github-token: ${{ secrets.GITHUB_TOKEN }}
           name: neurocore-kimi-2p8t-source-locator-inventory
           path: source-map
-      - name: Decode and verify NCMAP archive
-        run: |
-          PYTHONPATH=models/neurocore_edge python - <<'PY'
-from pathlib import Path
-from kimi_full_model_map_codec import decode_full_model_map
-import json
-p=Path("source-map/kimi-ncmap/kimi-full-global-atom-map.ncmap")
-m=decode_full_model_map(p)
-Path("source-map/kimi-ncmap/kimi-full-global-atom-map.json").write_text(json.dumps(m),encoding="utf-8")
-print("NCMAP verified:",m["model_id"],m["revision"],len(m["tensors"]),len(m["shards"]))
-PY
-      - name: Run sequential real-weight baseline and upload output
+      - name: Run sequential real-weight baseline
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python models/neurocore_edge/neurocore_kimi_moe_sequential_baseline.py --map source-map/kimi-ncmap/kimi-full-global-atom-map.json --plan plan/plan.json --work sequential-cache --output baseline-output.json
+          MAP="$(find source-map -name 'kimi-full-global-atom-map.json' -print -quit)"
+          test -s "$MAP"
+          python models/neurocore_edge/neurocore_kimi_moe_sequential_baseline.py --map "$MAP" --plan plan/plan.json --work sequential-cache --output baseline-output.json
       - uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-moe-sequential-baseline
           path: baseline-output.json
           if-no-files-found: error
           retention-days: 14
-      - name: Download sequential real-weight baseline
-        uses: actions/download-artifact@v4
+
+  reduce:
+    needs: [prepare, workers, sequential-baseline]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy requests
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-moe-plan
+          path: plan
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-moe-worker-*
+          path: worker-artifacts
+          merge-multiple: false
+      - uses: actions/download-artifact@v4
         with:
           name: neurocore-kimi-moe-sequential-baseline
           path: baseline
-      - name: Verify 20 outputs and reduce weighted MoE results
+      - name: Download verified source locator inventory
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51983397290
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: neurocore-kimi-2p8t-source-locator-inventory
+          path: source-map
+      - name: Verify and reduce 20 weighted MoE worker results
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py reduce --map source-map/compact/kimi-full-global-atom-map.json --plan plan/plan.json --workers worker-artifacts --baseline baseline/baseline-output.json --work reducer-cache --output moe-reduce/report.json
+          MAP="$(find source-map -name 'kimi-full-global-atom-map.json' -print -quit)"
+          test -s "$MAP"
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py reduce --map "$MAP" --plan plan/plan.json --workers worker-artifacts --baseline baseline/baseline-output.json --work reducer-cache --output moe-reduce/report.json
       - uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-20-worker-moe-layer-report
