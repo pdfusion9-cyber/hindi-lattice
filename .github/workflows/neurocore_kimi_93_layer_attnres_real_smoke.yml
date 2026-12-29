@@ -1,26 +1,6 @@
 name: NeuroCore real Kimi complete 93-layer eight-block AttnRes plus final norm
 
 on:
-  push:
-    branches:
-      - feat/neurocore-dna-helix-map-v1-20261226
-    paths:
-      - models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py
-      - models/neurocore_edge/kimi_k31_neurocore_adapter.py
-      - models/neurocore_edge/neurocore_kimi_lm_head_real_vector.py
-      - models/neurocore_edge/neurocore_kimi_lm_head_stream.py
-      - .github/workflows/neurocore_kimi_93_layer_attnres_real_smoke.yml
-      - models/neurocore_edge/neurocore_kimi_incremental_decoder.py
-      - models/neurocore_edge/neurocore_kimi_incremental_state.py
-      - models/neurocore_edge/neurocore_kimi_36_layer_attnres_real_smoke.py
-      - models/neurocore_edge/neurocore_kimi_24_layer_attnres_real_smoke.py
-      - models/neurocore_edge/neurocore_kimi_dsa_cpu.py
-      - models/neurocore_edge/neurocore_kimi_kda_runtime.py
-      - models/neurocore_edge/neurocore_kimi_decoder_block_residual.py
-      - models/neurocore_edge/neurocore_kimi_local_weight_runtime.py
-      - models/neurocore_edge/neurocore_kimi_sparse_range_ingest.py
-      - models/neurocore_edge/test_neurocore_kimi_93_layer_attnres.py
-      - .github/workflows/neurocore_kimi_93_layer_attnres_real_smoke.yml
   workflow_dispatch:
 
 permissions:
@@ -30,7 +10,7 @@ permissions:
 jobs:
   real-93-layer-attnres:
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 10
     steps:
       - name: Checkout pinned NeuroCore branch
         uses: actions/checkout@v4
@@ -98,7 +78,6 @@ jobs:
             --cache ../../neurocore-kimi-93-layer-attnres-cache \
             --output ../../neurocore-kimi-real-93-layer-attnres-report.json \
             --state-checkpoint-output ../../neurocore-kimi-real-93-layer-state-checkpoint
-            --state-checkpoint-input ../../neurocore-kimi-real-93-layer-state-checkpoint
       - name: Stream complete pinned Kimi LM head from final real decoder vector
         working-directory: models/neurocore_edge
         env:
