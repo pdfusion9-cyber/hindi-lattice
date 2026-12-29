@@ -20,7 +20,9 @@ from kimi_full_model_map_codec import decode_full_model_map
 from neurocore_kda_real_layer_smoke import (
     HIDDEN_SIZE, MODEL_ID, REVISION, fetch_verified_header, synthetic_hidden,
 )
-from neurocore_kimi_local_weight_runtime import (\n    CATALOG_SCHEMA, INDEX_SHA256, LocalSparseTensorPayloadRuntime,\n)
+from neurocore_kimi_local_weight_runtime import (
+    CATALOG_SCHEMA, INDEX_SHA256, LocalSparseTensorPayloadRuntime,
+)
 from neurocore_kimi_sparse_range_ingest import SparseTensorRangeIngestor
 from neurocore_kimi_layer0_to_layer1_real_moe_smoke import (
     EXPERT_TENSORS, MOE_EXPERT_COUNT, MOE_LATENT_SIZE, MOE_INTERMEDIATE_SIZE,
