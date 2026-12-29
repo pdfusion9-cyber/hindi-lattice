@@ -134,7 +134,15 @@ PY
           path: source-map
       - name: Decode and verify NCMAP archive
         run: |
-          python models/neurocore_edge/kimi_full_model_map_codec.py --decode source-map/kimi-ncmap/kimi-full-global-atom-map.ncmap --output source-map/kimi-ncmap/kimi-full-global-atom-map.json
+          PYTHONPATH=models/neurocore_edge python - <<'PY'
+from pathlib import Path
+from kimi_full_model_map_codec import decode_full_model_map
+import json
+p=Path("source-map/kimi-ncmap/kimi-full-global-atom-map.ncmap")
+m=decode_full_model_map(p)
+Path("source-map/kimi-ncmap/kimi-full-global-atom-map.json").write_text(json.dumps(m),encoding="utf-8")
+print("NCMAP verified:",m["model_id"],m["revision"],len(m["tensors"]),len(m["shards"]))
+PY
       - name: Fetch pinned tensor map
         run: |
           mkdir -p source-map
