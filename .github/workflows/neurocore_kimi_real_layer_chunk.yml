@@ -46,9 +46,23 @@ jobs:
         run: |
           set -euo pipefail
           gh run download 52478118063 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-full-internal-parameter-atlas -D artifacts
-          MAP=$(find "$PWD/artifacts" -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
-          test -n "$MAP"
-          echo "MAP=$MAP" >> "$GITHUB_ENV"
+          ATLAS=$(find "$PWD/artifacts" -name 'neurocore-kimi-full-internal-parameter-map.jsonl.gz' | head -1)
+          SUMMARY=$(find "$PWD/artifacts" -name 'neurocore-kimi-full-internal-parameter-map-summary.json' | head -1)
+          test -n "$ATLAS"
+          test -n "$SUMMARY"
+          python - "$ATLAS" "$SUMMARY" <<'PY'
+          import gzip, json, pathlib, sys
+          atlas, summary = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          s=json.loads(summary.read_text())
+          if s.get("tensor_record_count") != 497340:
+              raise SystemExit("atlas summary tensor count mismatch")
+          first=json.loads(gzip.open(atlas,"rt",encoding="utf-8").readline())
+          if not first.get("tensor_name") or not first.get("shard"):
+              raise SystemExit("atlas JSONL schema validation failed")
+          print("PASS: downloaded full internal parameter atlas JSONL metadata",atlas.stat().st_size)
+          PY
+          echo "ATLAS=$ATLAS" >> "$GITHUB_ENV"
+          echo "SUMMARY=$SUMMARY" >> "$GITHUB_ENV"
       - name: Export real Hindi token embedding only on initial chunk
         if: github.event_name == 'push' || inputs.prior_run_id == ''
         working-directory: models/neurocore_edge
