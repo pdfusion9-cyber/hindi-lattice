@@ -324,6 +324,28 @@ def cmd_reduce(args: argparse.Namespace) -> int:
     final_vector = [a + b for a, b in zip(routed_hidden, shared)]
     if len(final_vector) != HIDDEN_SIZE or any(not math.isfinite(x) for x in final_vector):
         raise RuntimeError("reduced MoE output is not finite [7168]")
+    baseline_report = None
+    baseline_max_abs_diff = None
+    if args.baseline is not None:
+        baseline_report = json.loads(args.baseline.read_text(encoding="utf-8"))
+        if (baseline_report.get("status") != "PASS_SEQUENTIAL_REAL_KIMI_MOE_LAYER_BASELINE"
+                or baseline_report.get("plan_sha256") != plan["plan_sha256"]
+                or baseline_report.get("model_id") != MODEL_ID
+                or baseline_report.get("revision") != REVISION):
+            raise ValueError("sequential baseline identity/plan/source mismatch")
+        baseline_vector = baseline_report.get("output")
+        if (not isinstance(baseline_vector, list) or len(baseline_vector) != HIDDEN_SIZE
+                or any(not isinstance(x, (int, float)) or not math.isfinite(float(x))
+                       for x in baseline_vector)):
+            raise ValueError("sequential baseline output is not a finite [7168] vector")
+        baseline_max_abs_diff = max(
+            abs(float(a) - float(b)) for a, b in zip(final_vector, baseline_vector)
+        )
+        if baseline_max_abs_diff > args.baseline_tolerance:
+            raise RuntimeError(
+                f"20-worker output differs from sequential real-weight baseline: "
+                f"{baseline_max_abs_diff} > {args.baseline_tolerance}"
+            )
     report = {
         "status": "PASS_REAL_KIMI_20_WORKER_MOE_LAYER",
         "model_id": MODEL_ID, "revision": REVISION, "layer_index": LAYER,
@@ -341,6 +363,13 @@ def cmd_reduce(args: argparse.Namespace) -> int:
         "sequential_expert_order_parity": sequential_mix_max_abs_diff <= 1e-9,
         "reduction_tolerance": 1e-9,
         "reduction_parity": reduction_max_abs_diff <= 1e-9,
+        "sequential_baseline_status": baseline_report.get("status") if baseline_report else "NOT_SUPPLIED",
+        "sequential_baseline_output_max_abs_diff": baseline_max_abs_diff,
+        "sequential_baseline_tolerance": args.baseline_tolerance,
+        "sequential_baseline_parity": (
+            baseline_max_abs_diff is not None
+            and baseline_max_abs_diff <= args.baseline_tolerance
+        ),
         "routed_up_tensor": ROUTED_UP,
         "routed_up_verified_tensor_count": runtime.stats()["verified_payload_tensors"],
         "shared_output_sha256": outputs[16]["output_sha256"],
@@ -390,6 +419,8 @@ def main() -> int:
         else:
             p.add_argument("--plan", required=True, type=Path)
             p.add_argument("--workers", required=True, type=Path)
+            p.add_argument("--baseline", type=Path)
+            p.add_argument("--baseline-tolerance", type=float, default=1e-5)
             p.add_argument("--output", type=Path, default=Path("moe-reduce/report.json"))
             p.set_defaults(func=cmd_reduce)
     args = parser.parse_args()
