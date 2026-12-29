@@ -539,8 +539,14 @@ def main() -> int:
         raise RuntimeError(
             "--route-trace-output requires a verified pinned Kimi tokenizer-backed token embedding"
         )
-    if args.max_layers_per_chunk is not None and args.state_checkpoint_input is None and not inflight_resume:
-        raise RuntimeError("--max-layers-per-chunk requires a committed or in-flight state checkpoint")
+    if args.max_layers_per_chunk is not None and not (
+        args.state_checkpoint_input is not None
+        or inflight_resume
+        or (args.incremental_real_token_sequence and args.input_embedding_sequence_json is not None)
+    ):
+        raise RuntimeError(
+            "--max-layers-per-chunk requires a committed/in-flight checkpoint or a tokenizer-backed new token"
+        )
     if args.inflight_checkpoint_output is not None and args.max_layers_per_chunk is None:
         raise RuntimeError("--inflight-checkpoint-output requires --max-layers-per-chunk")
     state = KimiDecoderResidualState.from_embeddings(
@@ -907,8 +913,11 @@ def main() -> int:
                 pending_delta = resume_mlp_delta
                 start_layer = state.next_layer_index
             else:
-                if resume_manifest is None:
-                    raise RuntimeError("first bounded chunk requires a committed state checkpoint")
+                if resume_manifest is not None:
+                    state_bank = KimiIncrementalStateBank.load(args.state_checkpoint_input)
+                    incremental_decoder.state_bank = state_bank
+                elif not args.incremental_real_token_sequence:
+                    raise RuntimeError("a fresh bounded chunk requires a verified tokenizer embedding sequence")
                 state_bank.begin_token(token_id)
                 state = KimiDecoderResidualState.from_embeddings(
                     [embedding_vector], HIDDEN_SIZE,
@@ -1069,11 +1078,26 @@ def main() -> int:
         total_selected_expert_bytes = sum(incremental_expert_payload_bytes)
         token_steps = len(incremental_token_ids or [])
         per_layer_common_payload = common_payload - final_expected
-        expected_common_payload_reads = per_layer_common_payload * token_steps + final_expected
-        expected_common_tensor_reads = (len(expectations) - len(final_names)) * token_steps + len(final_names)
-        # Each step materializes and verifies common tensors for layers 0..92.
-        # Final norm is shared once; per-layer norms/residual projections are
-        # part of each layer's own payload and are included in common_payload.
+        if chunk_execution:
+            if chunk_result is None:
+                raise RuntimeError("bounded chunk did not produce a result")
+            expected_chunk_names = [
+                name for name, (declared_layer, _) in expectations.items()
+                if declared_layer in set(chunk_executed_layers)
+            ]
+            expected_common_payload_reads = sum(
+                int(catalog["tensors"][name]["payload_bytes"])
+                for name in expected_chunk_names
+            ) + final_expected
+            expected_common_tensor_reads = len(expected_chunk_names) + len(final_names)
+        else:
+            expected_common_payload_reads = per_layer_common_payload * token_steps + final_expected
+            expected_common_tensor_reads = (
+                (len(expectations) - len(final_names)) * token_steps + len(final_names)
+            )
+        # In chunk mode, prior layer payloads were verified in previous jobs and
+        # are represented by the integrity-checked in-flight checkpoint. Verify
+        # only this invocation's layer range plus the shared final tensors.
         if common_stats["verified_payload_tensors"] < expected_common_tensor_reads:
             raise RuntimeError(
                 "incremental pass did not verify all per-layer tensors plus shared final tensors"
