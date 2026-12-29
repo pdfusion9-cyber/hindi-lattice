@@ -198,6 +198,10 @@ def main() -> int:
         "--state-checkpoint-output", type=Path, default=None,
         help="Optional Safetensors directory export of complete committed 69-KDA/24-DSA incremental state.",
     )
+    parser.add_argument(
+        "--state-checkpoint-input", type=Path, default=None,
+        help="Restore verified real KDA/DSA recurrent and KV state; requires a single next-token vector input.",
+    )
     parser.add_argument("--output", type=Path, default=Path("kimi-93-layer-attnres-report.json"))
     args = parser.parse_args()
 
@@ -344,6 +348,46 @@ def main() -> int:
     input_vector_source = "synthetic"
     input_token_id = None
     incremental_token_ids: list[int] | None = None
+
+    if args.state_checkpoint_input is not None:
+        if args.input_embedding_sequence_json is not None or args.incremental_real_token_sequence:
+            raise RuntimeError("checkpoint resume accepts exactly one next-token vector, not an input sequence")
+        checkpoint_dir = args.state_checkpoint_input
+        manifest_path = checkpoint_dir / "manifest.json"
+        tensor_path = checkpoint_dir / "attention_state.safetensors"
+        if not manifest_path.is_file() or not tensor_path.is_file():
+            raise RuntimeError("checkpoint resume requires manifest.json and attention_state.safetensors")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if (manifest.get("model_id") != MODEL_ID or manifest.get("revision") != REVISION
+                or manifest.get("dtype") != "float32"
+                or manifest.get("tensor_file") != "attention_state.safetensors"
+                or manifest.get("committed_tokens") != "2"
+                or len(manifest.get("kda_layers", [])) != 69
+                or len(manifest.get("dsa_layers", [])) != 24):
+            raise RuntimeError("checkpoint manifest does not match pinned 2-token 69-KDA/24-DSA state")
+        actual_hash = hashlib.sha256(tensor_path.read_bytes()).hexdigest()
+        if actual_hash != manifest.get("tensor_sha256"):
+            raise RuntimeError("checkpoint Safetensors SHA-256 mismatch")
+        if args.input_vector_json is None:
+            raise RuntimeError("checkpoint resume requires --input-vector-json for exactly one new token")
+        raw_input = json.loads(args.input_vector_json.read_text(encoding="utf-8"))
+        if not isinstance(raw_input, dict) or not isinstance(raw_input.get("vector"), list):
+            raise RuntimeError("checkpoint resume vector JSON must be {token_id, vector}")
+        input_token_id = raw_input.get("token_id")
+        raw_vector = raw_input["vector"]
+        if type(input_token_id) is not int or not 0 <= input_token_id < 163840:
+            raise RuntimeError("checkpoint resume token ID is invalid")
+        if len(raw_vector) != HIDDEN_SIZE or any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(float(value)) for value in raw_vector
+        ):
+            raise RuntimeError("checkpoint resume vector must be exactly 7168 finite values")
+        initial_embeddings = [list(map(float, raw_vector))]
+        input_vector_source = "pinned_kimi_greedy_next_token_embedding_json"
+        incremental_token_ids = [input_token_id]
+        resume_manifest = manifest
+    else:
+        resume_manifest = None
 
     if args.input_embedding_sequence_json is not None:
         sequence_payload = json.loads(
@@ -714,6 +758,10 @@ def main() -> int:
         del final_runtime, final_stats
 
         state_bank = KimiIncrementalStateBank()
+        if resume_manifest is not None:
+            state_bank.load(args.state_checkpoint_input)
+            if state_bank.coverage().get("committed_tokens") != 2:
+                raise RuntimeError("restored KDA/DSA checkpoint did not recover two committed tokens")
         incremental_decoder = KimiIncrementalDecoder(
             real_layer_context_provider, final_weights,
             hidden_size=HIDDEN_SIZE, layer_count=93, block_size=12,
