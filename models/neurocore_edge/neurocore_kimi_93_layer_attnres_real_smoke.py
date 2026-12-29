@@ -205,7 +205,19 @@ def main() -> int:
     )
     parser.add_argument(
         "--state-checkpoint-input", type=Path, default=None,
-        help="Restore verified real KDA/DSA recurrent and KV state; requires a single next-token vector input.",
+        help="Restore verified committed real KDA/DSA state before beginning one new token.",
+    )
+    parser.add_argument(
+        "--inflight-checkpoint-input", type=Path, default=None,
+        help="Restore an uncommitted token-step checkpoint, including exact AttnRes cursor and pending MLP delta.",
+    )
+    parser.add_argument(
+        "--inflight-checkpoint-output", type=Path, default=None,
+        help="Write the current uncommitted token-step checkpoint after a bounded layer chunk.",
+    )
+    parser.add_argument(
+        "--max-layers-per-chunk", type=int, default=None,
+        help="Execute at most this many consecutive layers; requires a committed or in-flight checkpoint.",
     )
     parser.add_argument(
         "--route-trace-output", type=Path, default=None,
@@ -361,7 +373,52 @@ def main() -> int:
     input_token_id = None
     incremental_token_ids: list[int] | None = None
 
-    if args.state_checkpoint_input is not None:
+    if args.max_layers_per_chunk is not None and (
+        type(args.max_layers_per_chunk) is not int
+        or not 1 <= args.max_layers_per_chunk <= len(BLOCK_LAYERS)
+    ):
+        raise RuntimeError("--max-layers-per-chunk must be in 1..93")
+    if args.inflight_checkpoint_input is not None and args.state_checkpoint_input is not None:
+        raise RuntimeError("choose either committed-state or in-flight checkpoint input, not both")
+    inflight_resume = False
+    inflight_state_bank = None
+    inflight_manifest = None
+    if args.inflight_checkpoint_input is not None:
+        if (args.input_embedding_sequence_json is not None or args.incremental_real_token_sequence
+                or args.input_vector_json is None):
+            raise RuntimeError("in-flight resume requires exactly one --input-vector-json and no input sequence")
+        if args.max_layers_per_chunk is None:
+            raise RuntimeError("in-flight resume requires --max-layers-per-chunk")
+        raw_input = json.loads(args.input_vector_json.read_text(encoding="utf-8"))
+        if not isinstance(raw_input, dict) or not isinstance(raw_input.get("vector"), list):
+            raise RuntimeError("in-flight resume vector JSON must be {token_id, vector}")
+        input_token_id = raw_input.get("token_id")
+        raw_vector = raw_input["vector"]
+        if type(input_token_id) is not int or not 0 <= input_token_id < 163840:
+            raise RuntimeError("in-flight resume token ID is invalid")
+        if len(raw_vector) != HIDDEN_SIZE or any(
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(float(value)) for value in raw_vector
+        ):
+            raise RuntimeError("in-flight resume vector must be exactly 7168 finite values")
+        from neurocore_kimi_inflight_checkpoint import load_inflight_checkpoint
+        inflight_manifest_path = args.inflight_checkpoint_input / "manifest.json"
+        if not inflight_manifest_path.is_file():
+            raise RuntimeError("in-flight checkpoint manifest is missing")
+        inflight_manifest = json.loads(inflight_manifest_path.read_text(encoding="utf-8"))
+        inflight_state_bank = load_inflight_checkpoint(args.inflight_checkpoint_input)
+        pending_token = getattr(inflight_state_bank, "_pending", None)
+        residual_state = getattr(inflight_state_bank, "_decoder_residual_state", None)
+        if (pending_token is None or pending_token.token_id != input_token_id
+                or residual_state is None
+                or not 0 < residual_state.next_layer_index < len(BLOCK_LAYERS)):
+            raise RuntimeError("in-flight checkpoint token or layer cursor does not match resume input")
+        initial_embeddings = [list(map(float, raw_vector))]
+        input_vector_source = "pinned_kimi_greedy_next_token_embedding_json"
+        incremental_token_ids = [input_token_id]
+        inflight_resume = True
+        resume_manifest = None
+    elif args.state_checkpoint_input is not None:
         if args.input_embedding_sequence_json is not None or args.incremental_real_token_sequence:
             raise RuntimeError("checkpoint resume accepts exactly one next-token vector, not an input sequence")
         checkpoint_dir = args.state_checkpoint_input
@@ -471,13 +528,23 @@ def main() -> int:
     if incremental_token_ids is not None and not args.incremental_real_token_sequence:
         raise RuntimeError("embedding sequence JSON requires --incremental-real-token-sequence")
     if args.route_trace_output is not None and (
-        not args.incremental_real_token_sequence
-        or input_vector_source != REAL_EMBEDDING_SEQUENCE_SOURCE
-        or not incremental_token_ids
+        not incremental_token_ids
+        or not (
+            (args.incremental_real_token_sequence
+             and input_vector_source == REAL_EMBEDDING_SEQUENCE_SOURCE)
+            or ((resume_manifest is not None or inflight_resume)
+                and input_vector_source == "pinned_kimi_greedy_next_token_embedding_json")
+        )
     ):
         raise RuntimeError(
-            "--route-trace-output requires a verified pinned Kimi tokenizer BF16 embedding sequence"
+            "--route-trace-output requires a verified pinned Kimi tokenizer-backed token embedding"
         )
+    if args.max_layers_per_chunk is not None and not (
+        resume_manifest is not None or inflight_resume
+    ):
+        raise RuntimeError("--max-layers-per-chunk requires a committed or in-flight state checkpoint")
+    if args.inflight_checkpoint_output is not None and args.max_layers_per_chunk is None:
+        raise RuntimeError("--inflight-checkpoint-output requires --max-layers-per-chunk")
     state = KimiDecoderResidualState.from_embeddings(
         initial_embeddings, HIDDEN_SIZE
     )
