@@ -141,7 +141,7 @@ jobs:
           START="${EXPECTED_START:-0}"
           test "$START" -ge 0
           test "$START" -le 92
-          if [ -n "\${RESUME_DIR:-}" ]; then
+          if [ -n "${RESUME_DIR:-}" ]; then
             python neurocore_kimi_93_layer_attnres_real_smoke.py \
               --map "$MAP" \
               --input-vector-json ../../kimi-k31-real-token-vector.json \
