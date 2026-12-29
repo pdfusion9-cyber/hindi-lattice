@@ -70,6 +70,23 @@ jobs:
           fi
           test -n "$MAP"
           echo "MAP=$MAP" >> "$GITHUB_ENV"
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("neurocore-kimi-real-93-layer-state-checkpoint")
+          manifest = json.loads((root / "manifest.json").read_text())
+          payload = root / "attention_state.safetensors"
+          digest = hashlib.sha256(payload.read_bytes()).hexdigest()
+          if digest != manifest.get("tensor_sha256"):
+              raise SystemExit("saved state tensor SHA-256 mismatch before resume")
+          if manifest.get("model_id") != "moonshotai/Kimi-K3.1-Pro":
+              raise SystemExit("state checkpoint model ID mismatch")
+          if manifest.get("committed_tokens") != "2":
+              raise SystemExit("state checkpoint must contain exactly two committed tokens")
+          if len(manifest.get("kda_layers", [])) != 69 or len(manifest.get("dsa_layers", [])) != 24:
+              raise SystemExit("state checkpoint does not cover 69 KDA and 24 DSA layers")
+          print("PASS: saved 69 KDA + 24 DSA state manifest and tensor hash verified")
+          PY
           STATE=$(find saved-state -path '*/attention_state.safetensors' -print -quit)
           MANIFEST=$(find saved-state -path '*/manifest.json' -print -quit)
           test -n "$STATE" && test -n "$MANIFEST"
