@@ -1,0 +1,95 @@
+name: NeuroCore complete internal parameter atlas (20 workers)
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - .github/workflows/neurocore_kimi_full_internal_parameter_atlas.yml
+      - models/neurocore_edge/neurocore_kimi_parameter_atlas.py
+      - tests/test_neurocore_kimi_parameter_atlas.py
+      - docs/NEUROCORE_PARAMETER_ATLAS.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-kimi-full-internal-parameter-atlas
+  cancel-in-progress: false
+
+jobs:
+  parameter-map-workers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker_index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install fast JSON codec
+        run: python -m pip install --disable-pip-version-check "orjson==3.10.18"
+      - name: Download this worker's previously verified shard inventory
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51983397290
+          github-token: ${{ github.token }}
+          name: kimi-2p8t-tensor-map-worker-${{ matrix.worker_index }}
+          path: source-worker
+      - name: Build operation-aware tensor atlas shard
+        run: |
+          python -m py_compile models/neurocore_edge/neurocore_kimi_parameter_atlas.py
+          python models/neurocore_edge/neurocore_kimi_parameter_atlas.py worker \
+            --input-dir source-worker \
+            --output-dir parameter-map \
+            --worker-id ${{ matrix.worker_index }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-internal-parameter-map-worker-${{ matrix.worker_index }}
+          path: parameter-map/
+          if-no-files-found: error
+          retention-days: 14
+
+  merge-complete-atlas:
+    needs: parameter-map-workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install fast JSON codec
+        run: python -m pip install --disable-pip-version-check "orjson==3.10.18"
+      - name: Test parameter atlas taxonomy and worker contract
+        env:
+          PYTHONPATH: models/neurocore_edge
+        run: python -m unittest -v tests.test_neurocore_kimi_parameter_atlas
+      - name: Download all 20 parameter-map shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-internal-parameter-map-worker-*
+          path: worker-parts
+          merge-multiple: false
+      - name: Merge and verify all 497340 tensor records
+        run: |
+          python models/neurocore_edge/neurocore_kimi_parameter_atlas.py merge \
+            --workers-dir worker-parts \
+            --output-dir complete-atlas
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-internal-parameter-atlas
+          path: complete-atlas/
+          if-no-files-found: error
+          retention-days: 90
