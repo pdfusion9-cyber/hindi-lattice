@@ -41,6 +41,13 @@ jobs:
       - name: Test real hidden-state route-trace contract
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_neurocore_kimi_hidden_state_route_trace.py
+      - name: Test real Kimi in-flight checkpoint and bounded decoder chunk integration
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          python -m py_compile neurocore_kimi_93_layer_attnres_real_smoke.py neurocore_kimi_inflight_checkpoint.py neurocore_kimi_incremental_decoder.py
+          python -m unittest -v test_neurocore_kimi_inflight_checkpoint.py test_neurocore_kimi_incremental_decoder.py
       - name: Check available runner storage
         run: df -h .
       - name: Download verified tensor-map metadata artifact only
