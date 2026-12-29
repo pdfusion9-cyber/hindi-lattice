@@ -62,12 +62,22 @@ def load_samples(root,plan):
         fname=f"neurocore-kimi-family-samples-worker-{wid}.zip"
         files=([root/fname] if (root/fname).is_file() else [])+list(root.glob(f"*/{fname}"))
         if len(files)!=1:raise FileNotFoundError(f"worker {wid}: expected exactly one archive; got {len(files)}")
-        with zipfile.ZipFile(files[0]) as outer:
-            names=outer.namelist()
-            if len(names)!=1:raise ValueError(f"worker {wid}: unexpected outer ZIP inventory")
-            inner=outer.read(names[0])
-        with zipfile.ZipFile(io.BytesIO(inner)) as archive:
-            m=json.loads(archive.read("manifest.json"));raw=archive.read("decoded_samples.f32")
+        # actions/download-artifact extracts each worker artifact to its own directory.
+        # Support both a nested ZIP and the direct extracted manifest/data files.
+        if files[0].is_dir():
+            manifest_files=list(files[0].rglob("manifest.json"))
+            data_files=list(files[0].rglob("decoded_samples.f32"))
+            if len(manifest_files)!=1 or len(data_files)!=1:
+                raise ValueError(f"worker {wid}: expected one extracted manifest and decoded blob")
+            m=json.loads(manifest_files[0].read_text())
+            raw=data_files[0].read_bytes()
+        else:
+            with zipfile.ZipFile(files[0]) as outer:
+                names=[name for name in outer.namelist() if not name.endswith("/")]
+                if len(names)!=1:raise ValueError(f"worker {wid}: unexpected outer ZIP inventory")
+                inner=outer.read(names[0])
+            with zipfile.ZipFile(io.BytesIO(inner)) as archive:
+                m=json.loads(archive.read("manifest.json"));raw=archive.read("decoded_samples.f32")
         if m.get("worker_id")!=wid or m.get("worker_count")!=20 or m.get("status")!="PASS_REAL_WEIGHT_FAMILY_SAMPLES_DECODED":raise ValueError(f"worker {wid}: manifest identity/status")
         if m.get("plan_sha256")!=plan["plan_sha256"] or m.get("index_sha256")!=plan["index_sha256"]:raise ValueError(f"worker {wid}: plan/index hash mismatch")
         if len(raw)!=m["decoded_fp32_bytes"]:raise ValueError(f"worker {wid}: decoded byte total mismatch")
