@@ -46,12 +46,7 @@ jobs:
         run: |
           MAP="$(find source-map -name 'kimi-full-global-atom-map.json' -print -quit)"
           test -s "$MAP"
-          python - "$MAP" <<'PY'
-import json,sys
-m=json.load(open(sys.argv[1],encoding="utf-8"))
-assert m.get("model_id") and m.get("revision") and len(m.get("tensors",{})) > 0
-print("Verified full map:",m["model_id"],m["revision"],len(m["tensors"]))
-PY
+          python -c 'import json,sys; m=json.load(open(sys.argv[1],encoding="utf-8")); assert m.get("model_id") and m.get("revision") and len(m.get("tensors",{})) > 0; print("Verified full map:",m["model_id"],m["revision"],len(m["tensors"]))' "$MAP"
       - name: Optional real hidden vector input
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.input_vector_artifact != '' }}
         uses: actions/download-artifact@v4
@@ -66,7 +61,7 @@ PY
           VECTOR_ARG=""
           if [ -s optional-input/hidden-vector.json ]; then VECTOR_ARG="--input-vector optional-input/hidden-vector.json"; fi
           python models/neurocore_edge/neurocore_kimi_moe_parallel20.py prepare --map "$MAP" --work moe-prepare-cache --output moe-plan $VECTOR_ARG
-          python -c "import json,os; p=json.load(open('moe-plan/plan.json')); open(os.environ['GITHUB_OUTPUT'],'a').write('plan_sha='+p['plan_sha256']+'\\n')"
+          echo "plan_sha=$(python -c 'import json; print(json.load(open("moe-plan/plan.json"))["plan_sha256"])')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-moe-plan
