@@ -1,4 +1,4 @@
-name: NeuroCore 93-Layer Prompt-Conditioned Bounded Materialization
+name: NeuroCore 92-MoE-Layer Prompt-Conditioned Bounded Materialization
 
 on:
   push:
@@ -29,6 +29,7 @@ jobs:
           python-version: "3.12"
       - name: Run bounded routing unit tests
         run: |
+          PYTHONPATH=models/neurocore_edge python -m unittest discover -s tests -p "test_neurocore_prompt_conditioned_weight_router.py" -v
           PYTHONPATH=models/neurocore_edge python -m unittest discover -s tests -p "test_neurocore_prompt_conditioned_materialization.py" -v
 
   real-checkpoint-boundary-probe:
@@ -52,7 +53,7 @@ jobs:
           name: neurocore-kimi-full-internal-parameter-atlas
           path: atlas
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Run 93-layer route and boundary materialization probe
+      - name: Run 92-MoE-layer route and boundary materialization probe
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_HUB_DISABLE_XET: "1"
@@ -64,10 +65,10 @@ jobs:
           from neurocore_prompt_conditioned_materialization import run
 
           gate = {}
-          for layer in range(93):
+          for layer in range(1, 93):
               row = [-1000.0] * 896
-              row[(layer + 10) % 896] = 0.95
-              row[(layer + 200) % 896] = 0.85
+              row[17] = 0.95
+              row[1] = 0.85
               gate[layer] = row
 
           report = run(
@@ -79,12 +80,12 @@ jobs:
               top_k=2,
               token=__import__("os").environ.get("HF_TOKEN"),
               gate_logits_origin="deterministic_workflow_fixture",
-              materialize_layer_ids=[0, 46, 92],
+              materialize_layer_ids=[1, 46, 92],
           )
           scope = report["materialization_scope"]
-          assert report["prompt_conditioned_route"]["layer_count_routed"] == 93
-          assert scope["route_trace_layer_ids"] == list(range(93))
-          assert scope["materialized_layer_ids"] == [0, 46, 92]
+          assert report["prompt_conditioned_route"]["layer_count_routed"] == 92
+          assert scope["route_trace_layer_ids"] == list(range(1, 93))
+          assert scope["materialized_layer_ids"] == [1, 46, 92]
           assert scope["materialized_projection_count_expected"] == 18
           assert report["projection_materializations"] == 18
           assert report["complete_checkpoint_downloaded"] is False
