@@ -1,6 +1,6 @@
 import unittest
 
-from neurocore_multilayer_request_runtime import (
+from neurocore_multi_layer_request_runtime import (
     normalize_layer_requests,
     parse_layer_experts,
     select_multi_layer_projection_records,
