@@ -78,7 +78,7 @@ def main() -> int:
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     tmp = args.output.with_suffix(args.output.suffix + ".part")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\\n", encoding="utf-8")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + chr(10), encoding="utf-8")
     tmp.replace(args.output)
     print(json.dumps({
         "status": "PASS_REAL_KIMI_NEXT_TOKEN_EMBEDDING_EXPORTED",
