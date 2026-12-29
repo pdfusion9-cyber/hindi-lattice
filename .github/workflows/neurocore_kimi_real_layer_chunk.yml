@@ -71,6 +71,7 @@ jobs:
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          EXPECTED_START: ${{ inputs.start_layer }}
         run: |
           set -euo pipefail
           MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
@@ -116,9 +117,6 @@ jobs:
               raise SystemExit('real weight integrity policy mismatch')
           print('PASS: one actual checkpoint-backed Kimi layer; next cursor',d['next_layer_index'])
           PY
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          EXPECTED_START: ${{ inputs.start_layer }}
       - name: Upload reusable in-flight checkpoint
         uses: actions/upload-artifact@v4
         with:
