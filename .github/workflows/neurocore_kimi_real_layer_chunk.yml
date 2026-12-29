@@ -50,7 +50,7 @@ jobs:
           test -n "$MAP"
           echo "MAP=$MAP" >> "$GITHUB_ENV"
       - name: Export real Hindi token embedding only on initial chunk
-        if: inputs.prior_run_id == ''
+        if: github.event_name == 'push' || inputs.prior_run_id == ''
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -69,7 +69,7 @@ jobs:
             --decoder-input-language hindi
           python -c 'import json; d=json.load(open("../../kimi-k31-real-embedding-sequence.json")); assert len(d["token_ids"])==1 and len(d["vectors"])==1; json.dump({"token_id":d["token_ids"][0],"vector":d["vectors"][0]},open("../../kimi-k31-real-token-vector.json","w"))'
       - name: Download prior in-flight checkpoint artifact
-        if: inputs.prior_run_id != ''
+        if: github.event_name == 'workflow_dispatch' && inputs.prior_run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -87,10 +87,23 @@ jobs:
           set -euo pipefail
           MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
           test -n "$MAP"
-          START="${{ inputs.start_layer }}"
+          START="$EXPECTED_START"
           test "$START" -ge 0
           test "$START" -le 92
-          if [ -n "${{ inputs.prior_run_id }}" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.prior_run_id }}" ]; then
+            python - <<'PY'
+          import json, os
+          from pathlib import Path
+          expected = int(os.environ["EXPECTED_START"])
+          manifest = json.loads(Path("../../prior/inflight/manifest.json").read_text())
+          runtime = json.loads(Path("../../prior/inflight/decoder_runtime.json").read_text())
+          token = json.loads(Path("../../prior/kimi-k31-real-token-vector.json").read_text())
+          if int(manifest["pending_token_id"]) != token.get("token_id"):
+              raise SystemExit("resume token ID does not match in-flight checkpoint")
+          if runtime.get("next_layer_index") != expected:
+              raise SystemExit("resume layer cursor does not match requested start_layer")
+          print("PASS: checkpoint token and layer cursor validated before resume")
+          PY
             python neurocore_kimi_93_layer_attnres_real_smoke.py \
               --map "$MAP" \
               --input-vector-json ../../prior/kimi-k31-real-token-vector.json \
