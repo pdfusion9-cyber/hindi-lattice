@@ -27,6 +27,7 @@ MODEL_ID = "moonshotai/Kimi-K3.1-Pro"
 REVISION = "c51ef0766d2cef8b78c972f97710245f9866c939"
 INDEX_SHA256 = "6500b553254ae3955e19bbf93d8cf3eee17101df4430493b33ce44d8ea1e2925"
 ATLAS_SCHEMA = "neurocore.kimi.full_internal_parameter_atlas.v1"
+SQLITE_SCHEMA = "neurocore.kimi.parameter_map.sqlite.v2"
 GROUP_SIZE = 32
 MAX_HEADER_BYTES = 64 * 1024 * 1024
 MAX_F32 = 3.4028234663852886e38
@@ -100,7 +101,7 @@ def _validate_record(record: dict[str, Any]) -> None:
 
 
 class ParameterMapResolver:
-    """Build/query a compact SQLite index from the verified sorted gzip JSONL map."""
+    """Build/query a compact SQLite index with per-record compressed metadata blobs."""
 
     def __init__(self, database_path: Path):
         self.database_path = Path(database_path).expanduser().resolve()
@@ -150,7 +151,7 @@ class ParameterMapResolver:
                 payload_bytes INTEGER NOT NULL,
                 source_shard TEXT NOT NULL,
                 paired_tensor_key TEXT,
-                record_json TEXT NOT NULL
+                record_blob BLOB NOT NULL
             )""")
             pending = []
             with gzip.open(map_path, "rb") as stream:
@@ -164,7 +165,7 @@ class ParameterMapResolver:
                         record["role"], record["operation_family"], record["operation_node"],
                         record["chromosome_name"], record["storage_kind"], record["stored_dtype"],
                         int(record["payload_bytes"]), record["source_shard"],
-                        record.get("paired_tensor_key"), _json_bytes(record).decode("utf-8"),
+                        record.get("paired_tensor_key"), zlib.compress(_json_bytes(record), level=3),
                     ))
                     if len(pending) >= batch_size:
                         db.executemany("INSERT INTO tensors VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", pending)
@@ -180,7 +181,8 @@ class ParameterMapResolver:
             db.execute("CREATE INDEX by_operation ON tensors(operation_family)")
             db.execute("CREATE INDEX by_chromosome ON tensors(chromosome_name)")
             metadata = {
-                "schema": ATLAS_SCHEMA,
+                "schema": SQLITE_SCHEMA,
+                "atlas_schema": ATLAS_SCHEMA,
                 "model_id": MODEL_ID,
                 "revision": REVISION,
                 "index_sha256": INDEX_SHA256,
@@ -220,7 +222,7 @@ class ParameterMapResolver:
     def _check_metadata(self) -> None:
         with self._connect() as db:
             values = {row["name"]: row["value"] for row in db.execute("SELECT name,value FROM metadata")}
-        if values.get("schema") != ATLAS_SCHEMA:
+        if values.get("schema") != SQLITE_SCHEMA or values.get("atlas_schema") != ATLAS_SCHEMA:
             raise ValueError("SQLite index schema mismatch")
         if values.get("model_id") != MODEL_ID or values.get("revision") != REVISION:
             raise ValueError("SQLite index source model/revision mismatch")
@@ -236,20 +238,20 @@ class ParameterMapResolver:
         if not isinstance(tensor_key, str) or not tensor_key:
             raise ValueError("tensor_key must be a non-empty string")
         with self._connect() as db:
-            row = db.execute("SELECT record_json FROM tensors WHERE tensor_key=?", (tensor_key,)).fetchone()
+            row = db.execute("SELECT record_blob FROM tensors WHERE tensor_key=?", (tensor_key,)).fetchone()
         if row is None:
             raise KeyError(tensor_key)
-        return json.loads(row["record_json"])
+        return json.loads(zlib.decompress(row["record_blob"]))
 
     def by_operation(self, operation_family: str, limit: int = 1000) -> list[dict[str, Any]]:
         if not operation_family or type(limit) is not int or limit < 1:
             raise ValueError("operation_family and a positive limit are required")
         with self._connect() as db:
             rows = db.execute(
-                "SELECT record_json FROM tensors WHERE operation_family=? ORDER BY tensor_key LIMIT ?",
+                "SELECT record_blob FROM tensors WHERE operation_family=? ORDER BY tensor_key LIMIT ?",
                 (operation_family, limit),
             ).fetchall()
-        return [json.loads(row["record_json"]) for row in rows]
+        return [json.loads(zlib.decompress(row["record_blob"])) for row in rows]
 
     def plan_layer(self, layer_index: int, active_expert_ids: Iterable[int]) -> dict[str, Any]:
         """Resolve common layer tensors plus only the selected routed experts."""
@@ -263,18 +265,18 @@ class ParameterMapResolver:
         placeholders = ",".join("?" for _ in experts)
         with self._connect() as db:
             common = db.execute(
-                """SELECT record_json FROM tensors
+                """SELECT record_blob FROM tensors
                    WHERE layer_index=? AND role!='routed_expert'
                    ORDER BY operation_family, tensor_key""", (layer_index,)
             ).fetchall()
             routed = db.execute(
-                f"""SELECT record_json FROM tensors
+                f"""SELECT record_blob FROM tensors
                     WHERE layer_index=? AND role='routed_expert'
                     AND expert_index IN ({placeholders})
                     ORDER BY expert_index, tensor_key""",
                 (layer_index, *experts),
             ).fetchall()
-        records = [json.loads(row["record_json"]) for row in common + routed]
+        records = [json.loads(zlib.decompress(row["record_blob"])) for row in common + routed]
         found_experts = {r.get("expert_index") for r in records if r.get("role") == "routed_expert"}
         missing = sorted(set(experts) - found_experts)
         if missing:
