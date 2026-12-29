@@ -764,7 +764,7 @@ def main() -> int:
         return run_moe
 
 
-    if args.incremental_real_token_sequence or resume_manifest is not None:
+    if args.incremental_real_token_sequence or resume_manifest is not None or inflight_resume:
         from neurocore_kimi_incremental_decoder import KimiIncrementalDecoder
         from neurocore_kimi_incremental_state import KimiIncrementalStateBank
 
@@ -871,11 +871,20 @@ def main() -> int:
         resume_residual_state = None
         resume_mlp_delta = None
         resume_route_events = []
-        if resume_manifest is not None:
-            state_bank = KimiIncrementalStateBank.load(args.state_checkpoint_input)
+        if inflight_resume:
+            state_bank = inflight_state_bank
             resume_residual_state = getattr(state_bank, "_decoder_residual_state", None)
             resume_mlp_delta = getattr(state_bank, "_pending_mlp_delta", None)
             resume_route_events = getattr(state_bank, "_route_trace_events", [])
+            pending_token = getattr(state_bank, "_pending", None)
+            if (pending_token is None
+                    or pending_token.token_id != incremental_token_ids[0]
+                    or resume_residual_state is None
+                    or resume_mlp_delta is None):
+                raise RuntimeError("restored in-flight token transaction is incomplete")
+            route_trace_events.extend(resume_route_events)
+        elif resume_manifest is not None:
+            state_bank = KimiIncrementalStateBank.load(args.state_checkpoint_input)
             restored_coverage = state_bank.coverage()
             if (restored_coverage.get("committed_tokens") != 2
                     or restored_coverage.get("kda_layer_count") != 69
@@ -889,34 +898,129 @@ def main() -> int:
         )
         token_reports: list[dict[str, Any]] = []
         decoder_vectors: list[list[float]] = []
-        for token_index, (token_id, embedding_vector) in enumerate(zip(
-            incremental_token_ids or [], initial_embeddings
-        )):
+        chunk_result: dict[str, Any] | None = None
+        chunk_executed_layers: list[int] = []
+        chunk_execution = args.max_layers_per_chunk is not None
+        if chunk_execution:
+            token_id = incremental_token_ids[0]
+            embedding_vector = initial_embeddings[0]
+            if inflight_resume:
+                state = resume_residual_state
+                pending_delta = resume_mlp_delta
+                start_layer = state.next_layer_index
+            else:
+                if resume_manifest is None:
+                    raise RuntimeError("first bounded chunk requires a committed state checkpoint")
+                state_bank.begin_token(token_id)
+                state = KimiDecoderResidualState.from_embeddings(
+                    [embedding_vector], HIDDEN_SIZE,
+                )
+                pending_delta = None
+                start_layer = 0
+            stop_layer = min(
+                len(BLOCK_LAYERS) - 1,
+                start_layer + args.max_layers_per_chunk - 1,
+            )
             if args.route_trace_output is not None:
-                active_route_token = {"token_index": token_index, "token_id": token_id}
+                active_route_token = {"token_index": 0, "token_id": token_id}
             try:
-                result = incremental_decoder.step(token_id, embedding_vector)
+                chunk_result = incremental_decoder.resume_step(
+                    token_id, embedding_vector,
+                    start_layer=start_layer, stop_layer=stop_layer,
+                    state=state, pending_mlp_delta=pending_delta,
+                    finalize=(stop_layer == len(BLOCK_LAYERS) - 1),
+                )
             finally:
                 active_route_token = None
-            if result.get("status") != "PASS_KIMI_INCREMENTAL_93_LAYER_TOKEN_STEP":
-                raise RuntimeError(f"token {token_id}: incremental 93-layer driver status is not PASS")
-            if result.get("executed_layer_indices") != list(BLOCK_LAYERS):
-                raise RuntimeError(f"token {token_id}: not all 93 pinned layers executed")
-            vector = result.get("decoder_vector")
+            if chunk_result.get("status") != "PASS_KIMI_INCREMENTAL_LAYER_CHUNK":
+                raise RuntimeError("bounded real-weight decoder chunk did not return PASS")
+            chunk_executed_layers = chunk_result.get("executed_layer_indices", [])
+            if chunk_executed_layers != list(range(start_layer, stop_layer + 1)):
+                raise RuntimeError("bounded real-weight decoder chunk layer coverage mismatch")
+            release_active_layer()
+            if not chunk_result.get("token_committed"):
+                if args.inflight_checkpoint_output is None:
+                    raise RuntimeError("non-final layer chunk requires --inflight-checkpoint-output")
+                from neurocore_kimi_inflight_checkpoint import save_inflight_checkpoint
+                inflight_save_report = save_inflight_checkpoint(
+                    state_bank, args.inflight_checkpoint_output,
+                    decoder_residual_state=chunk_result["decoder_residual_state"],
+                    pending_mlp_delta=chunk_result["pending_mlp_delta"],
+                    route_trace_events=route_trace_events,
+                )
+                if (inflight_save_report.get("status") != "PASS_KIMI_INFLIGHT_CHECKPOINT"
+                        or inflight_save_report.get("next_layer_index") != stop_layer + 1):
+                    raise RuntimeError("real-weight in-flight checkpoint save did not verify cursor")
+                partial_report = {
+                    "status": "IN_PROGRESS_REAL_KIMI_93_LAYER_INFLIGHT_CHUNK",
+                    "model_id": MODEL_ID,
+                    "revision": REVISION,
+                    "token_id": token_id,
+                    "committed_context_token_ids": list(state_bank.token_history),
+                    "start_layer": start_layer,
+                    "stop_layer": stop_layer,
+                    "next_layer_index": stop_layer + 1,
+                    "executed_layer_indices": chunk_executed_layers,
+                    "executed_layer_count": len(chunk_executed_layers),
+                    "pending_token_committed": False,
+                    "attention_state_coverage": state_bank.coverage(),
+                    "route_event_count": len(route_trace_events),
+                    "inflight_checkpoint": inflight_save_report,
+                    "inflight_checkpoint_output": str(args.inflight_checkpoint_output),
+                    "real_checkpoint_weights_used": True,
+                    "weights_compressed_or_modified": False,
+                    "training_or_weight_transfer_performed": False,
+                }
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_text(
+                    json.dumps(partial_report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+                    encoding="utf-8",
+                )
+                print(json.dumps(partial_report, ensure_ascii=False, indent=2, allow_nan=False))
+                return 0
+            vector = chunk_result.get("decoder_vector")
             if not isinstance(vector, list) or len(vector) != HIDDEN_SIZE:
-                raise RuntimeError(f"token {token_id}: final decoder vector shape mismatch")
+                raise RuntimeError("final resumed real decoder vector shape mismatch")
             decoder_vectors.append(vector)
             token_reports.append({
                 "token_id": token_id,
-                "position": result["position"],
-                "executed_layer_count": result["executed_layer_count"],
-                "attnres_block_count": result["attnres_block_count"],
-                "attention_state_coverage": result["attention_state_coverage"],
+                "position": chunk_result["position"],
+                "executed_layer_count": len(BLOCK_LAYERS),
+                "attnres_block_count": len(state.block_residual),
+                "attention_state_coverage": chunk_result["attention_state_coverage"],
                 "decoder_vector_sha256": hashlib.sha256(
                     json.dumps(vector, separators=(",", ":"), allow_nan=False).encode("utf-8")
                 ).hexdigest(),
             })
-        release_active_layer()
+        else:
+            for token_index, (token_id, embedding_vector) in enumerate(zip(
+                incremental_token_ids or [], initial_embeddings
+            )):
+                if args.route_trace_output is not None:
+                    active_route_token = {"token_index": token_index, "token_id": token_id}
+                try:
+                    result = incremental_decoder.step(token_id, embedding_vector)
+                finally:
+                    active_route_token = None
+                if result.get("status") != "PASS_KIMI_INCREMENTAL_93_LAYER_TOKEN_STEP":
+                    raise RuntimeError(f"token {token_id}: incremental 93-layer driver status is not PASS")
+                if result.get("executed_layer_indices") != list(BLOCK_LAYERS):
+                    raise RuntimeError(f"token {token_id}: not all 93 pinned layers executed")
+                vector = result.get("decoder_vector")
+                if not isinstance(vector, list) or len(vector) != HIDDEN_SIZE:
+                    raise RuntimeError(f"token {token_id}: final decoder vector shape mismatch")
+                decoder_vectors.append(vector)
+                token_reports.append({
+                    "token_id": token_id,
+                    "position": result["position"],
+                    "executed_layer_count": result["executed_layer_count"],
+                    "attnres_block_count": result["attnres_block_count"],
+                    "attention_state_coverage": result["attention_state_coverage"],
+                    "decoder_vector_sha256": hashlib.sha256(
+                        json.dumps(vector, separators=(",", ":"), allow_nan=False).encode("utf-8")
+                    ).hexdigest(),
+                })
+            release_active_layer()
 
         route_trace_metadata = None
         if args.route_trace_output is not None:
