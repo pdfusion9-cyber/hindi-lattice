@@ -45,8 +45,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
-          MAP=$(find artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
+          gh run download 52478118063 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-full-internal-parameter-atlas -D artifacts
+          MAP=$(find "$PWD/artifacts" -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
           test -n "$MAP"
           echo "MAP=$MAP" >> "$GITHUB_ENV"
       - name: Export real Hindi token embedding only on initial chunk
@@ -58,6 +58,8 @@ jobs:
           HF_HOME: ${{ runner.temp }}/hf-cache
         run: |
           set -euo pipefail
+          MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
+          test -n "$MAP"
           python kimi_k31_neurocore_adapter.py \
             --map "$MAP" \
             --output ../../neurocore-kimi-k31-compat-report.json \
@@ -80,7 +82,7 @@ jobs:
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          EXPECTED_START: ${{ inputs.start_layer }}
+          EXPECTED_START: ${{ inputs.start_layer || '0' }}
         run: |
           set -euo pipefail
           MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
@@ -91,7 +93,7 @@ jobs:
           if [ -n "${{ inputs.prior_run_id }}" ]; then
             python neurocore_kimi_93_layer_attnres_real_smoke.py \
               --map "$MAP" \
-              --input-vector-json ../../kimi-k31-real-token-vector.json \
+              --input-vector-json ../../prior/kimi-k31-real-token-vector.json \
               --inflight-checkpoint-input "$RESUME_DIR" \
               --inflight-checkpoint-output ../../inflight \
               --max-layers-per-chunk 1 \
