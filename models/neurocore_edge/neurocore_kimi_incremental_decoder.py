@@ -100,6 +100,117 @@ class KimiIncrementalDecoder:
         )
         self.state_bank = state_bank or KimiIncrementalStateBank()
 
+    def resume_step(
+        self,
+        token_id: int,
+        embedding_vector: Sequence[float],
+        *,
+        start_layer: int,
+        stop_layer: int,
+        state: KimiDecoderResidualState,
+        pending_mlp_delta: Sequence[Sequence[float]] | None,
+        finalize: bool = False,
+    ) -> dict[str, Any]:
+        """Execute a bounded inclusive layer interval inside an active token transaction.
+
+        The caller restores a checkpoint with an active pending token, supplies
+        the exact AttnRes token-local state, and saves another checkpoint after
+        each chunk. The chunk runner never fetches or modifies model weights.
+        """
+        if type(token_id) is not int or not 0 <= token_id < VOCAB_SIZE:
+            raise KimiIncrementalDecoderError("token_id is outside the pinned Kimi vocabulary")
+        embedding = _finite_vector(embedding_vector, self.hidden_size, "embedding_vector")
+        if type(start_layer) is not int or type(stop_layer) is not int:
+            raise KimiIncrementalDecoderError("layer interval endpoints must be integers")
+        if not 0 <= start_layer <= stop_layer < LAYER_COUNT:
+            raise KimiIncrementalDecoderError("layer interval must be within 0..92")
+        if not isinstance(state, KimiDecoderResidualState):
+            raise KimiIncrementalDecoderError("state must be KimiDecoderResidualState")
+        pending = getattr(self.state_bank, "_pending", None)
+        if pending is None or pending.token_id != token_id or pending.position != self.state_bank.next_position:
+            raise KimiIncrementalDecoderError("restored state must have this active token and next position")
+        if state.next_layer_index != start_layer:
+            raise KimiIncrementalDecoderError("AttnRes state next_layer_index must match start_layer")
+        if start_layer == 0 and pending_mlp_delta is not None:
+            raise KimiIncrementalDecoderError("layer 0 must begin without a pending MLP delta")
+        if start_layer > 0 and pending_mlp_delta is None:
+            raise KimiIncrementalDecoderError("resumed layers require a checkpointed pending MLP delta")
+
+        mlp_delta = pending_mlp_delta
+        executed = []
+        try:
+            for layer_index in range(start_layer, stop_layer + 1):
+                context = self.layer_context_provider(layer_index)
+                if not isinstance(context, Mapping):
+                    raise KimiIncrementalDecoderError(f"layer {layer_index}: provider must return a mapping")
+                residual_weights = context.get("residual_weights")
+                attention_runtime = context.get("attention_runtime")
+                mlp_or_moe = context.get("mlp_or_moe")
+                if not isinstance(residual_weights, KimiDecoderLayerResidualWeights):
+                    raise KimiIncrementalDecoderError(f"layer {layer_index}: residual weights are missing")
+                if not callable(mlp_or_moe) or attention_runtime is None:
+                    raise KimiIncrementalDecoderError(f"layer {layer_index}: attention/MLP runtime missing")
+
+                def attention(hidden_rows: list[list[float]]) -> list[list[float]]:
+                    if layer_index in KDA_LAYER_INDICES:
+                        previous = self.state_bank.kda_state(layer_index)
+                        result = attention_runtime.forward(hidden_rows, state=previous)
+                        if result.get("status") != "PASS_KIMI_KDA_MAPPED_CPU_FORWARD":
+                            raise KimiIncrementalDecoderError(f"layer {layer_index}: KDA forward status is not PASS")
+                        self.state_bank.put_kda_state(layer_index, result.get("state"))
+                    elif layer_index in DSA_LAYER_INDICES:
+                        previous = self.state_bank.dsa_state(layer_index)
+                        result = attention_runtime.forward_chunk(
+                            hidden_rows, state=previous, positions=[pending.position],
+                            input_is_normalized=True,
+                        )
+                        if result.get("status") != "PASS_KIMI_DSA_STREAM_CHUNK":
+                            raise KimiIncrementalDecoderError(f"layer {layer_index}: DSA stream status is not PASS")
+                        self.state_bank.put_dsa_state(layer_index, result.get("state"))
+                    else:
+                        raise KimiIncrementalDecoderError(f"layer {layer_index}: no pinned attention family")
+                    output = result.get("output")
+                    if (not isinstance(output, list) or len(output) != 1
+                            or len(output[0]) != self.hidden_size):
+                        raise KimiIncrementalDecoderError(f"layer {layer_index}: attention output shape mismatch")
+                    return output
+
+                result = self.decoder.forward(
+                    mlp_delta, layer_index=layer_index, state=state,
+                    weights=residual_weights, attention=attention, mlp_or_moe=mlp_or_moe,
+                )
+                mlp_delta = result["pending_mlp_delta"]
+                executed.append(layer_index)
+            output_vector = None
+            coverage = self.state_bank.coverage()
+            if finalize:
+                if stop_layer != LAYER_COUNT - 1:
+                    raise KimiIncrementalDecoderError("finalize requires the final decoder layer")
+                finalized = self.decoder.finalize(mlp_delta, state=state, weights=self.final_weights)
+                output = finalized.get("output")
+                if not isinstance(output, list) or len(output) != 1 or len(output[0]) != self.hidden_size:
+                    raise KimiIncrementalDecoderError("final decoder output shape mismatch")
+                output_vector = _finite_vector(output[0], self.hidden_size, "final decoder vector")
+                self.state_bank.commit_token()
+                coverage = self.state_bank.coverage()
+            return {
+                "status": "PASS_KIMI_INCREMENTAL_LAYER_CHUNK",
+                "token_id": token_id, "position": pending.position,
+                "start_layer": start_layer, "stop_layer": stop_layer,
+                "executed_layer_indices": executed, "executed_layer_count": len(executed),
+                "next_layer_index": state.next_layer_index,
+                "pending_mlp_delta": mlp_delta, "decoder_residual_state": state,
+                "attention_state_coverage": coverage,
+                "decoder_vector": output_vector,
+                "token_committed": finalize,
+            }
+        except Exception as exc:
+            if isinstance(exc, KimiIncrementalDecoderError):
+                raise
+            raise KimiIncrementalDecoderError(
+                f"token {token_id} layer chunk {start_layer}..{stop_layer} failed: {exc}"
+            ) from exc
+
     def step(self, token_id: int, embedding_vector: Sequence[float]) -> dict[str, Any]:
         """Complete one decoder token step or roll back all attention-state changes."""
         if type(token_id) is not int or not 0 <= token_id < VOCAB_SIZE:
