@@ -27,6 +27,12 @@ permissions:
   contents: read
   actions: write
 
+# Serialize the self-dispatching layer chain on this branch. Keep the active
+# chunk alive; newer pending duplicates replace stale pending runs.
+concurrency:
+  group: neurocore-kimi-real-layer-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   real-layer-chunk:
     runs-on: ubuntu-24.04
