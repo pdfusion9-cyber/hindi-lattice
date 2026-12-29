@@ -128,7 +128,7 @@ def save_inflight_checkpoint(
         has_pending = pending_mlp_delta is not None
         if (cursor == 0 and has_pending) or (cursor > 0 and not has_pending):
             raise KimiInflightCheckpointError("pending MLP delta does not match the layer cursor")
-        pending = (_compact_array(
+        pending_delta_payload = (_compact_array(
             pending_mlp_delta, (1, CHECKPOINT_HIDDEN_SIZE),
             "decoder pending MLP delta",
         ).tolist() if has_pending else None)
@@ -139,7 +139,7 @@ def save_inflight_checkpoint(
             "next_layer_index": cursor,
             "prefix_sum": prefix,
             "block_residual": anchors,
-            "pending_mlp_delta": pending,
+            "pending_mlp_delta": pending_delta_payload,
             "route_trace_events": events,
         }
         try:
