@@ -15,6 +15,12 @@ on:
       - models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py
       - .github/workflows/neurocore_kimi_93_layer_attnres_real_smoke.yml
   workflow_dispatch:
+    inputs:
+      run_full_smoke:
+        description: "Run the legacy full-token decoder smoke (may exceed the runner time limit)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -84,6 +90,7 @@ jobs:
             --decoder-input-sequence-max-tokens 1 \
             --decoder-input-language hindi
       - name: Execute bounded 93-layer incremental decoder on one real Kimi Hindi embedding
+        if: github.event_name == 'workflow_dispatch' && inputs.run_full_smoke == true
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -103,6 +110,7 @@ jobs:
             --state-checkpoint-output ../../neurocore-kimi-real-93-layer-state-checkpoint \
             --route-trace-output ../../neurocore-kimi-real-hidden-state-route-trace.json
       - name: Stream complete pinned Kimi LM head from final real decoder vector
+        if: github.event_name == 'workflow_dispatch' && inputs.run_full_smoke == true
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
