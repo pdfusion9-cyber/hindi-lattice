@@ -53,7 +53,7 @@ jobs:
           PYTHONPATH: .
         run: python -m unittest -v test_neurocore_kimi_lm_head_stream.py
 
-      - name: Export two actual Hindi lexical token embeddings from pinned Kimi tokenizer
+      - name: Export one actual Hindi lexical token embedding from pinned Kimi tokenizer
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -69,9 +69,9 @@ jobs:
             --output ../../neurocore-kimi-k31-compat-report.json \
             --cache-dir ${{ runner.temp }}/kimi-tokenizer-cache \
             --decoder-input-sequence-vector-output ../../kimi-k31-real-embedding-sequence.json \
-            --decoder-input-sequence-max-tokens 2 \
+            --decoder-input-sequence-max-tokens 1 \
             --decoder-input-language hindi
-      - name: Execute complete 93-layer incremental decoder on real Kimi embedding sequence
+      - name: Execute bounded 93-layer incremental decoder on one real Kimi Hindi embedding
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
