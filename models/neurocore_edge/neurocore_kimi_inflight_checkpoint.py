@@ -61,17 +61,27 @@ def save_inflight_checkpoint(
     pending = getattr(bank, "_pending", None)
     if pending is None:
         raise KimiInflightCheckpointError("cannot save without an active token transaction")
-    if set(pending.kda_states) != set(KDA_LAYER_INDICES):
-        raise KimiInflightCheckpointError("inflight checkpoint requires complete base KDA state")
-    if set(pending.dsa_states) != set(DSA_LAYER_INDICES):
-        raise KimiInflightCheckpointError("inflight checkpoint requires complete base DSA state")
+    stored_kda_layers = sorted(pending.kda_states)
+    stored_dsa_layers = sorted(pending.dsa_states)
+    if (not set(stored_kda_layers).issubset(set(KDA_LAYER_INDICES))
+            or not set(stored_dsa_layers).issubset(set(DSA_LAYER_INDICES))):
+        raise KimiInflightCheckpointError("inflight checkpoint contains an unknown attention layer")
+    if not stored_kda_layers and not stored_dsa_layers:
+        raise KimiInflightCheckpointError("inflight checkpoint has no materialized attention state")
+    if pending.position > 0 and (
+            set(stored_kda_layers) != set(KDA_LAYER_INDICES)
+            or set(stored_dsa_layers) != set(DSA_LAYER_INDICES)):
+        raise KimiInflightCheckpointError("non-empty committed context requires complete base attention state")
+    if (not set(pending.updated_kda).issubset(set(stored_kda_layers))
+            or not set(pending.updated_dsa).issubset(set(stored_dsa_layers))):
+        raise KimiInflightCheckpointError("updated attention layers are missing from in-flight state")
     if pending.position != len(bank.token_history):
         raise KimiInflightCheckpointError("pending position must equal committed token-history length")
 
     tensors: dict[str, np.ndarray] = {
         "token_history": np.asarray(bank.token_history, dtype=np.int32),
     }
-    for layer in KDA_LAYER_INDICES:
+    for layer in stored_kda_layers:
         state = pending.kda_states[layer]
         tensors[f"kda_{layer:02d}_recurrent"] = _compact_array(
             state.recurrent.values, (KDA_HEADS, KDA_HEAD_DIM, KDA_HEAD_DIM),
@@ -84,7 +94,7 @@ def save_inflight_checkpoint(
             )
 
     dsa_lengths: dict[str, int] = {}
-    for layer in DSA_LAYER_INDICES:
+    for layer in stored_dsa_layers:
         state = pending.dsa_states[layer]
         seq = len(state.positions)
         expected = pending.position + (1 if layer in pending.updated_dsa else 0)
@@ -182,6 +192,8 @@ def save_inflight_checkpoint(
             "tensor_bytes": tensor_path.stat().st_size,
             "kda_layers": list(KDA_LAYER_INDICES),
             "dsa_layers": list(DSA_LAYER_INDICES),
+            "stored_kda_layers": stored_kda_layers,
+            "stored_dsa_layers": stored_dsa_layers,
             "updated_kda_layers": sorted(pending.updated_kda),
             "updated_dsa_layers": sorted(pending.updated_dsa),
             "dsa_sequence_lengths": dsa_lengths,
@@ -257,10 +269,24 @@ def load_inflight_checkpoint(directory: str | Path) -> KimiIncrementalStateBank:
             or len(set(updated_kda)) != len(updated_kda)
             or len(set(updated_dsa)) != len(updated_dsa)):
         raise KimiInflightCheckpointError("inflight updated-layer sets are invalid")
+    stored_kda_layers = manifest.get("stored_kda_layers", manifest.get("kda_layers"))
+    stored_dsa_layers = manifest.get("stored_dsa_layers", manifest.get("dsa_layers"))
+    if (not isinstance(stored_kda_layers, list) or not isinstance(stored_dsa_layers, list)
+            or any(type(x) is not int or x not in KDA_LAYER_INDICES for x in stored_kda_layers)
+            or any(type(x) is not int or x not in DSA_LAYER_INDICES for x in stored_dsa_layers)
+            or len(set(stored_kda_layers)) != len(stored_kda_layers)
+            or len(set(stored_dsa_layers)) != len(stored_dsa_layers)
+            or not set(updated_kda).issubset(set(stored_kda_layers))
+            or not set(updated_dsa).issubset(set(stored_dsa_layers))):
+        raise KimiInflightCheckpointError("inflight stored-layer inventory is invalid")
+    if position > 0 and (
+            set(stored_kda_layers) != set(KDA_LAYER_INDICES)
+            or set(stored_dsa_layers) != set(DSA_LAYER_INDICES)):
+        raise KimiInflightCheckpointError("committed context requires complete stored attention state")
     dsa_lengths = manifest.get("dsa_sequence_lengths")
-    if not isinstance(dsa_lengths, dict) or set(dsa_lengths) != {str(x) for x in DSA_LAYER_INDICES}:
+    if not isinstance(dsa_lengths, dict) or set(dsa_lengths) != {str(x) for x in stored_dsa_layers}:
         raise KimiInflightCheckpointError("inflight DSA sequence-length inventory is invalid")
-    for layer in DSA_LAYER_INDICES:
+    for layer in stored_dsa_layers:
         expected = position + (1 if layer in updated_dsa else 0)
         if dsa_lengths.get(str(layer)) != expected:
             raise KimiInflightCheckpointError(f"inflight DSA layer {layer} sequence length is inconsistent")
@@ -274,12 +300,12 @@ def load_inflight_checkpoint(directory: str | Path) -> KimiIncrementalStateBank:
         raise KimiInflightCheckpointError(f"cannot load inflight Safetensors: {exc}") from exc
 
     expected_names = {"token_history"}
-    for layer in KDA_LAYER_INDICES:
+    for layer in stored_kda_layers:
         expected_names.update({
             f"kda_{layer:02d}_recurrent", f"kda_{layer:02d}_q_conv",
             f"kda_{layer:02d}_k_conv", f"kda_{layer:02d}_v_conv",
         })
-    for layer in DSA_LAYER_INDICES:
+    for layer in stored_dsa_layers:
         expected_names.update({
             f"dsa_{layer:02d}_index_keys", f"dsa_{layer:02d}_k_nope",
             f"dsa_{layer:02d}_k_pe", f"dsa_{layer:02d}_values",
@@ -290,7 +316,7 @@ def load_inflight_checkpoint(directory: str | Path) -> KimiIncrementalStateBank:
         raise KimiInflightCheckpointError("inflight Safetensors token history mismatch")
 
     kda_states = {}
-    for layer in KDA_LAYER_INDICES:
+    for layer in stored_kda_layers:
         prefix = f"kda_{layer:02d}_"
         recurrent = _compact_array(
             tensors[prefix + "recurrent"], (KDA_HEADS, KDA_HEAD_DIM, KDA_HEAD_DIM),
@@ -305,7 +331,7 @@ def load_inflight_checkpoint(directory: str | Path) -> KimiIncrementalStateBank:
         )
 
     dsa_states = {}
-    for layer in DSA_LAYER_INDICES:
+    for layer in stored_dsa_layers:
         prefix = f"dsa_{layer:02d}_"
         seq = dsa_lengths[str(layer)]
         dsa_states[layer] = KimiDSAState(
@@ -316,10 +342,12 @@ def load_inflight_checkpoint(directory: str | Path) -> KimiIncrementalStateBank:
             values=_compact_array(tensors[prefix + "values"], (seq, DSA_NUM_HEADS, DSA_HEAD_DIM), f"DSA {layer} values"),
         )
 
+    base_kda_states = kda_states if history else {}
+    base_dsa_states = dsa_states if history else {}
     bank = KimiIncrementalStateBank(
         token_history=list(history),
-        _kda_states=kda_states,
-        _dsa_states=dsa_states,
+        _kda_states=base_kda_states,
+        _dsa_states=base_dsa_states,
     )
     bank._pending = _PendingToken(
         position=position, token_id=token_id,
