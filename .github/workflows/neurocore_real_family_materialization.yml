@@ -34,7 +34,7 @@ jobs:
         with:
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 52478118063
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           name: neurocore-kimi-full-internal-parameter-atlas
           path: atlas
       - name: Verify atlas archive files
@@ -53,7 +53,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
       - name: Fetch and materialize ten real tensors from distinct families
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_HUB_DISABLE_XET: "1"
           HF_HUB_ETAG_TIMEOUT: "60"
           PYTHONPATH: models/neurocore_edge
