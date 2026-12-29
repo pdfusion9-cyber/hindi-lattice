@@ -7,6 +7,7 @@ on:
     paths:
       - models/neurocore_edge/neurocore_kimi_inflight_checkpoint.py
       - models/neurocore_edge/neurocore_kimi_incremental_decoder.py
+      - models/neurocore_edge/test_neurocore_kimi_incremental_decoder.py
       - models/neurocore_edge/test_neurocore_kimi_inflight_checkpoint.py
       - models/neurocore_edge/neurocore_kimi_incremental_state.py
       - models/neurocore_edge/neurocore_kimi_decoder_block_residual.py
