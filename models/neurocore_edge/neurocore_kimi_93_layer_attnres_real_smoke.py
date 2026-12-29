@@ -801,8 +801,14 @@ def main() -> int:
         del final_runtime, final_stats
 
         state_bank = KimiIncrementalStateBank()
+        resume_residual_state = None
+        resume_mlp_delta = None
+        resume_route_events = []
         if resume_manifest is not None:
             state_bank = KimiIncrementalStateBank.load(args.state_checkpoint_input)
+            resume_residual_state = getattr(state_bank, "_decoder_residual_state", None)
+            resume_mlp_delta = getattr(state_bank, "_pending_mlp_delta", None)
+            resume_route_events = getattr(state_bank, "_route_trace_events", [])
             restored_coverage = state_bank.coverage()
             if (restored_coverage.get("committed_tokens") != 2
                     or restored_coverage.get("kda_layer_count") != 69
