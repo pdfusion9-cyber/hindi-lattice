@@ -164,19 +164,6 @@ jobs:
           print(json.dumps(report, ensure_ascii=False, indent=2))
           PY
 
-      - name: Stream LM Head from resumed one-token final vector
-        working-directory: models/neurocore_edge
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: |
-          set -euo pipefail
-          python neurocore_kimi_lm_head_real_vector.py \
-            --map "$MAP" \
-            --decoder-vector-json ../../kimi-k31-resumed-next-token-output-vector.json \
-            --chunk-rows 1024 \
-            --top-k 10 \
-            --output ../../neurocore-kimi-resumed-next-token-lm-head-report.json
-
       - name: Upload resumed state, vector and LM-head reports
         if: always()
         uses: actions/upload-artifact@v4
