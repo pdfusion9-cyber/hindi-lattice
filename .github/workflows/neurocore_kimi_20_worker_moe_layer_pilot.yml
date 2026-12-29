@@ -54,6 +54,10 @@ jobs:
           name: ${{ inputs.input_vector_artifact }}
           path: optional-input
         continue-on-error: true
+      - name: Compile and import-check MoE runner before execution
+        run: |
+          python -m py_compile models/neurocore_edge/neurocore_kimi_moe_parallel20.py
+          PYTHONPATH=models/neurocore_edge python -c 'import neurocore_kimi_moe_parallel20 as m; print("MoE module import PASS; schema",m.SCHEMA)'
       - id: plan
         name: Prepare real router and selected expert plan
         run: |
