@@ -98,6 +98,7 @@ jobs:
             --cache ../../neurocore-kimi-93-layer-attnres-cache \
             --output ../../neurocore-kimi-real-93-layer-attnres-report.json \
             --state-checkpoint-output ../../neurocore-kimi-real-93-layer-state-checkpoint
+            --state-checkpoint-input ../../neurocore-kimi-real-93-layer-state-checkpoint
       - name: Stream complete pinned Kimi LM head from final real decoder vector
         working-directory: models/neurocore_edge
         env:
