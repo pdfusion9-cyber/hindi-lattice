@@ -1,0 +1,140 @@
+name: NeuroCore Kimi one-token continuation from saved 93-layer state (no prefix replay)
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_export_greedy_next_embedding.py
+      - models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py
+      - .github/workflows/neurocore_kimi_state_resume_one_token.yml
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful 93-layer + LM-head run with saved KDA/DSA state artifact
+        required: true
+        type: string
+        default: "52331218286"
+      source_lm_head_run_id:
+        description: Successful pinned-tokenizer Top-K decode run
+        required: true
+        type: string
+        default: "52330534787"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  resume-one-token:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Checkout pinned NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned CPU decoder dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3" "huggingface_hub==0.30.2" "transformers==4.51.3" "tiktoken==0.9.0" "blobfile==3.0.0" "protobuf==5.29.3" "safetensors==0.5.3"
+
+      - name: Download saved state checkpoint and tensor-map artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id || '52331218286' }}
+        run: |
+          set -euo pipefail
+          mkdir -p saved-state tensor-map
+          gh run download "$SOURCE_RUN_ID" -R pdfusion9-cyber/hindi-lattice \
+            -n neurocore-kimi-real-93-layer-attnres-report -D saved-state
+          MAP=$(find tensor-map -name '*.ncmap' -print -quit || true)
+          if [ -z "$MAP" ]; then
+            mkdir -p tensor-map
+            gh run download "$SOURCE_RUN_ID" -R pdfusion9-cyber/hindi-lattice \
+              -n neurocore-kimi-real-93-layer-attnres-report -D tensor-map
+            MAP=$(find tensor-map -name '*.ncmap' -print -quit || true)
+          fi
+          test -n "$MAP"
+          echo "MAP=$MAP" >> "$GITHUB_ENV"
+          STATE=$(find saved-state -path '*/attention_state.safetensors' -print -quit)
+          MANIFEST=$(find saved-state -path '*/manifest.json' -print -quit)
+          test -n "$STATE" && test -n "$MANIFEST"
+          mkdir -p neurocore-kimi-real-93-layer-state-checkpoint
+          cp "$STATE" neurocore-kimi-real-93-layer-state-checkpoint/attention_state.safetensors
+          cp "$MANIFEST" neurocore-kimi-real-93-layer-state-checkpoint/manifest.json
+
+      - name: Download saved decoded LM-head Top-K report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOPK_RUN_ID: ${{ inputs.source_lm_head_run_id || '52330534787' }}
+        run: |
+          set -euo pipefail
+          mkdir -p saved-topk
+          gh run download "$TOPK_RUN_ID" -R pdfusion9-cyber/hindi-lattice \
+            -n neurocore-kimi-lm-head-topk-decoded -D saved-topk
+          REPORT=$(find saved-topk -name '*.json' -print -quit)
+          test -n "$REPORT"
+          echo "TOPK_REPORT=$REPORT" >> "$GITHUB_ENV"
+
+      - name: Export verified greedy next-token BF16 embedding row
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MAP: ${{ github.workspace }}/${{ env.MAP }}
+          TOPK_REPORT: ${{ github.workspace }}/${{ env.TOPK_REPORT }}
+        run: |
+          set -euo pipefail
+          python neurocore_kimi_export_greedy_next_embedding.py \
+            --map "$MAP" \
+            --decoded-topk-report "$TOPK_REPORT" \
+            --output ../../kimi-k31-greedy-next-token-embedding.json \
+            --cache-dir ${{ runner.temp }}/kimi-tokenizer-cache
+
+      - name: Restore saved state and execute only one new token (skip original 2-token prefix)
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          python neurocore_kimi_93_layer_attnres_real_smoke.py \
+            --map "$MAP" \
+            --input-vector-json ../../kimi-k31-greedy-next-token-embedding.json \
+            --state-checkpoint-input ../../neurocore-kimi-real-93-layer-state-checkpoint \
+            --output-vector-json ../../kimi-k31-resumed-next-token-output-vector.json \
+            --state-checkpoint-output ../../neurocore-kimi-real-93-layer-state-checkpoint-next \
+            --max-common-payload-bytes 150000000000 \
+            --max-expert-payload-bytes 500000000 \
+            --cache ../../neurocore-kimi-93-layer-attnres-cache-resume \
+            --output ../../neurocore-kimi-state-resume-one-token-report.json
+
+      - name: Stream LM Head from resumed one-token final vector
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          python neurocore_kimi_lm_head_real_vector.py \
+            --map "$MAP" \
+            --decoder-vector-json ../../kimi-k31-resumed-next-token-output-vector.json \
+            --chunk-rows 1024 \
+            --top-k 10 \
+            --output ../../neurocore-kimi-resumed-next-token-lm-head-report.json
+
+      - name: Upload resumed state, vector and LM-head reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-state-resume-one-token
+          path: |
+            neurocore-kimi-state-resume-one-token-report.json
+            neurocore-kimi-resumed-next-token-lm-head-report.json
+            kimi-k31-greedy-next-token-embedding.json
+            kimi-k31-resumed-next-token-output-vector.json
+            neurocore-kimi-real-93-layer-state-checkpoint-next/**
+          if-no-files-found: warn
