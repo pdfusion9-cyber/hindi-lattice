@@ -49,7 +49,7 @@ jobs:
           MAP=$(find "$PWD/artifacts" -name 'kimi-full-global-atom-map.ncmap' -print -quit)
           test -n "$MAP"
           test -s "$MAP"
-          python -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); assert p.read_bytes()[:8] == bytes([78,67,77,65,80,49,0,0]), "invalid NCMAP magic"; print("PASS: decoder-compatible NCMAP",p.stat().st_size)' "$MAP"
+          python -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); assert p.read_bytes()[:8] == bytes.fromhex("4e434d4150310000"), "invalid NCMAP magic"; print("PASS: decoder-compatible NCMAP",p.stat().st_size)' "$MAP"
           echo "MAP=$MAP" >> "$GITHUB_ENV"
       - name: Export real Hindi token embedding only on initial chunk
         if: github.event_name == 'push' || inputs.prior_run_id == ''
