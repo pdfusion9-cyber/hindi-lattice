@@ -1,0 +1,69 @@
+name: NeuroCore family weight structure and precision probe
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - .github/workflows/neurocore_kimi_family_structure_probe.yml
+      - models/neurocore_edge/neurocore_kimi_family_structure_probe.py
+      - tests/test_neurocore_kimi_family_structure_probe.py
+      - docs/NEUROCORE_FAMILY_STRUCTURE_PROBE.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-kimi-family-structure-probe
+  cancel-in-progress: false
+
+jobs:
+  family-structure-probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned numeric dependency
+        run: python -m pip install --disable-pip-version-check "numpy==2.2.2"
+      - name: Download verified family sampling plan
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 52480991765
+          github-token: ${{ github.token }}
+          name: neurocore-kimi-family-weight-sampling-plan
+          path: artifacts/family-plan
+      - name: Download all 20 verified family sample archives
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 52480991765
+          github-token: ${{ github.token }}
+          pattern: neurocore-kimi-family-samples-worker-*
+          path: artifacts/worker-samples
+          merge-multiple: false
+      - name: Compile and test bit-pack/quantization kernels
+        run: |
+          python -m py_compile models/neurocore_edge/neurocore_kimi_family_structure_probe.py
+          PYTHONPATH=models/neurocore_edge python -m unittest -v tests.test_neurocore_kimi_family_structure_probe
+      - name: Audit samples and run bounded structure sweep
+        run: |
+          PLAN="$(find artifacts/family-plan -name 'neurocore-kimi-family-weight-sampling-plan.json' -print -quit)"
+          test -n "$PLAN"
+          python models/neurocore_edge/neurocore_kimi_family_structure_probe.py \
+            --plan "$PLAN" \
+            --samples-dir artifacts/worker-samples \
+            --output artifacts/family-structure/neurocore-kimi-family-structure-probe.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-family-structure-probe-report
+          path: artifacts/family-structure/
+          if-no-files-found: error
+          retention-days: 90
