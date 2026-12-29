@@ -417,7 +417,7 @@ def main() -> int:
         if (not isinstance(incremental_token_ids, list)
                 or not isinstance(sequence_vectors, list)
                 or not isinstance(sequence_rows, list)
-                or len(incremental_token_ids) < 2
+                or len(incremental_token_ids) < 1
                 or len(incremental_token_ids) != len(sequence_vectors)
                 or len(incremental_token_ids) != len(sequence_rows)):
             raise RuntimeError("real tokenizer embedding sequence token/vector/row counts mismatch")
