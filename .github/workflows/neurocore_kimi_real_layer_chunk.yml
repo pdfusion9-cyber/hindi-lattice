@@ -9,6 +9,8 @@ on:
       - 'models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py'
       - 'models/neurocore_edge/neurocore_kimi_inflight_checkpoint.py'
       - 'models/neurocore_edge/test_neurocore_kimi_inflight_checkpoint.py'
+      - 'models/neurocore_edge/neurocore_kimi_hidden_state_route_trace.py'
+      - 'models/neurocore_edge/test_neurocore_kimi_hidden_state_route_trace.py'
   workflow_dispatch:
     inputs:
       prior_run_id:
