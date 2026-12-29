@@ -138,6 +138,28 @@ jobs:
             --cache ../../neurocore-kimi-93-layer-attnres-cache-resume \
             --output ../../neurocore-kimi-state-resume-one-token-report.json
 
+      - name: Validate resumed one-token vector report
+        working-directory: models/neurocore_edge
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, hashlib
+          from pathlib import Path
+          p=Path("../../kimi-k31-resumed-next-token-output-vector.json")
+          payload=json.loads(p.read_text())
+          values=payload.get("vector")
+          if payload.get("status") != "PASS_REAL_KIMI_93_LAYER_STATE_RESUME_ONE_TOKEN_OUTPUT_VECTOR":
+              raise SystemExit("wrong resumed vector status")
+          if payload.get("restored_from_state_checkpoint") is not True or payload.get("greedy_continuation_step") is not True:
+              raise SystemExit("not a restored-state one-token continuation")
+          if len(values or []) != 7168:
+              raise SystemExit("resumed output must be exactly 7168 dimensions")
+          digest=hashlib.sha256(json.dumps(values,separators=(",",":"),allow_nan=False).encode()).hexdigest()
+          if digest != payload.get("vector_sha256"):
+              raise SystemExit("resumed output vector hash mismatch")
+          print("PASS: restored-state single-token output vector verified")
+          PY
+
       - name: Stream LM Head from resumed one-token final vector
         working-directory: models/neurocore_edge
         env:
