@@ -36,7 +36,11 @@ jobs:
           python -m py_compile \
             models/neurocore_edge/neurocore_kimi_inflight_checkpoint.py \
             models/neurocore_edge/neurocore_kimi_incremental_decoder.py \
+            models/neurocore_edge/test_neurocore_kimi_incremental_decoder.py \
             models/neurocore_edge/test_neurocore_kimi_inflight_checkpoint.py
-      - name: Run in-flight checkpoint roundtrip and integrity tests
+      - name: Run incremental decoder chunk-resume and checkpoint contract tests
         working-directory: models/neurocore_edge
-        run: python -m unittest -v test_neurocore_kimi_inflight_checkpoint
+        run: |
+          python -m unittest -v \
+            test_neurocore_kimi_inflight_checkpoint \
+            test_neurocore_kimi_incremental_decoder
