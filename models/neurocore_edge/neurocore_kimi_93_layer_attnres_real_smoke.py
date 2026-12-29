@@ -499,9 +499,9 @@ def main() -> int:
             initial_embeddings.append([float(value) for value in vector])
         input_vector_source = "pinned_kimi_bf16_tokenizer_embedding_sequence_json"
         input_token_id = incremental_token_ids[-1]
-    elif args.input_vector_json is None:
+    elif args.input_vector_json is None and not inflight_resume and args.state_checkpoint_input is None:
         initial_embeddings = synthetic_hidden(1, HIDDEN_SIZE)
-    else:
+    elif not inflight_resume and args.state_checkpoint_input is None:
         raw_input = json.loads(args.input_vector_json.read_text(encoding="utf-8"))
         if isinstance(raw_input, dict):
             input_token_id = raw_input.get("token_id")
