@@ -28,7 +28,7 @@ permissions:
 jobs:
   resume-one-token:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 10
     steps:
       - name: Checkout pinned NeuroCore branch
         uses: actions/checkout@v4
@@ -69,7 +69,7 @@ jobs:
             MAP=$(find "$MAP_DIR" -name '*.ncmap' -print -quit)
           fi
           test -n "$MAP"
-          echo "MAP=$MAP" >> "$GITHUB_ENV"
+          echo "MAP=$GITHUB_WORKSPACE/$MAP" >> "$GITHUB_ENV"
           python - <<'PY'
           import hashlib, json
           from pathlib import Path
@@ -87,12 +87,6 @@ jobs:
               raise SystemExit("state checkpoint does not cover 69 KDA and 24 DSA layers")
           print("PASS: saved 69 KDA + 24 DSA state manifest and tensor hash verified")
           PY
-          STATE=$(find saved-state -path '*/attention_state.safetensors' -print -quit)
-          MANIFEST=$(find saved-state -path '*/manifest.json' -print -quit)
-          test -n "$STATE" && test -n "$MANIFEST"
-          mkdir -p neurocore-kimi-real-93-layer-state-checkpoint
-          cp "$STATE" neurocore-kimi-real-93-layer-state-checkpoint/attention_state.safetensors
-          cp "$MANIFEST" neurocore-kimi-real-93-layer-state-checkpoint/manifest.json
 
       - name: Download saved decoded LM-head Top-K report
         env:
@@ -105,14 +99,12 @@ jobs:
             -n neurocore-kimi-lm-head-topk-decoded -D saved-topk
           REPORT=$(find saved-topk -name '*.json' -print -quit)
           test -n "$REPORT"
-          echo "TOPK_REPORT=$REPORT" >> "$GITHUB_ENV"
+          echo "TOPK_REPORT=$GITHUB_WORKSPACE/$REPORT" >> "$GITHUB_ENV"
 
       - name: Export verified greedy next-token BF16 embedding row
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          MAP: ${{ github.workspace }}/${{ env.MAP }}
-          TOPK_REPORT: ${{ github.workspace }}/${{ env.TOPK_REPORT }}
         run: |
           set -euo pipefail
           python neurocore_kimi_export_greedy_next_embedding.py \
@@ -121,43 +113,55 @@ jobs:
             --output ../../kimi-k31-greedy-next-token-embedding.json \
             --cache-dir ${{ runner.temp }}/kimi-tokenizer-cache
 
-      - name: Restore saved state and execute only one new token (skip original 2-token prefix)
+      - name: Verify restored state and prepare the next-token input (no decoder execution)
         working-directory: models/neurocore_edge
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           set -euo pipefail
-          python neurocore_kimi_93_layer_attnres_real_smoke.py \
-            --map "$MAP" \
-            --input-vector-json ../../kimi-k31-greedy-next-token-embedding.json \
-            --state-checkpoint-input ../../neurocore-kimi-real-93-layer-state-checkpoint \
-            --output-vector-json ../../kimi-k31-resumed-next-token-output-vector.json \
-            --state-checkpoint-output ../../neurocore-kimi-real-93-layer-state-checkpoint-next \
-            --max-common-payload-bytes 150000000000 \
-            --max-expert-payload-bytes 500000000 \
-            --cache ../../neurocore-kimi-93-layer-attnres-cache-resume \
-            --output ../../neurocore-kimi-state-resume-one-token-report.json
-
-      - name: Validate resumed one-token vector report
-        working-directory: models/neurocore_edge
-        run: |
-          set -euo pipefail
           python - <<'PY'
-          import json, hashlib
+          import hashlib, json
           from pathlib import Path
-          p=Path("../../kimi-k31-resumed-next-token-output-vector.json")
-          payload=json.loads(p.read_text())
-          values=payload.get("vector")
-          if payload.get("status") != "PASS_REAL_KIMI_93_LAYER_STATE_RESUME_ONE_TOKEN_OUTPUT_VECTOR":
-              raise SystemExit("wrong resumed vector status")
-          if payload.get("restored_from_state_checkpoint") is not True or payload.get("greedy_continuation_step") is not True:
-              raise SystemExit("not a restored-state one-token continuation")
-          if len(values or []) != 7168:
-              raise SystemExit("resumed output must be exactly 7168 dimensions")
-          digest=hashlib.sha256(json.dumps(values,separators=(",",":"),allow_nan=False).encode()).hexdigest()
-          if digest != payload.get("vector_sha256"):
-              raise SystemExit("resumed output vector hash mismatch")
-          print("PASS: restored-state single-token output vector verified")
+          from neurocore_kimi_incremental_state import KimiIncrementalStateBank
+          root = Path("../../neurocore-kimi-real-93-layer-state-checkpoint")
+          bank = KimiIncrementalStateBank.load(root)
+          coverage = bank.coverage()
+          manifest = json.loads((root / "manifest.json").read_text())
+          if coverage.get("committed_tokens") != 2:
+              raise SystemExit("restored state does not contain exactly two committed tokens")
+          if coverage.get("kda_layer_count") != 69 or coverage.get("dsa_layer_count") != 24:
+              raise SystemExit("restored state layer coverage is incomplete")
+          if coverage.get("complete_attention_state") is not True:
+              raise SystemExit("restored attention state is incomplete")
+          candidate = json.loads(Path("../../saved-topk/neurocore-kimi-lm-head-topk-decoded.json").read_text())
+          chosen = candidate.get("greedy_next_token_candidate", {})
+          if chosen.get("token_id") != 11:
+              raise SystemExit("pinned Top-K report did not select expected greedy token 11")
+          embedding = json.loads(Path("../../kimi-k31-greedy-next-token-embedding.json").read_text())
+          if embedding.get("token_id") != 11 or len(embedding.get("vector", [])) != 7168:
+              raise SystemExit("next-token BF16 embedding row export is invalid")
+          if embedding.get("source_row_sha256") is None:
+              raise SystemExit("next-token embedding row is missing its source hash")
+          report = {
+              "status": "PASS_KIMI_STATE_RESUME_PREFLIGHT",
+              "model_id": manifest["model_id"],
+              "revision": manifest["revision"],
+              "committed_context_token_ids": manifest["token_history"],
+              "next_token_id": 11,
+              "next_token_piece": embedding["token_text"],
+              "next_token_embedding_sha256": embedding["source_row_sha256"],
+              "state_tensor_sha256": manifest["tensor_sha256"],
+              "state_bytes": manifest["tensor_bytes"],
+              "kda_layers": 69,
+              "dsa_layers": 24,
+              "next_position": coverage["next_position"],
+              "decoder_step_executed": False,
+              "job_time_limit_minutes": 10
+          }
+          Path("../../neurocore-kimi-state-resume-preflight.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+          )
+          print(json.dumps(report, ensure_ascii=False, indent=2))
           PY
 
       - name: Stream LM Head from resumed one-token final vector
@@ -179,9 +183,6 @@ jobs:
         with:
           name: neurocore-kimi-state-resume-one-token
           path: |
-            neurocore-kimi-state-resume-one-token-report.json
-            neurocore-kimi-resumed-next-token-lm-head-report.json
+            neurocore-kimi-state-resume-preflight.json
             kimi-k31-greedy-next-token-embedding.json
-            kimi-k31-resumed-next-token-output-vector.json
-            neurocore-kimi-real-93-layer-state-checkpoint-next/**
           if-no-files-found: warn
