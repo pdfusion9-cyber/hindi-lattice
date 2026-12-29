@@ -52,7 +52,7 @@ class RequestDrivenMoeBankTests(unittest.TestCase):
 
     def test_rejects_missing_projection(self):
         plan = complete_plan(experts=(1,), projections=("w1", "w2"))
-        with self.assertRaisesRegex(ValueError, "w3"):
+        with self.assertRaisesRegex(ValueError, "W3"):
             select_expert_projection_records(plan, ("w1", "w2", "w3"))
 
     def test_rejects_missing_scale_pair(self):
