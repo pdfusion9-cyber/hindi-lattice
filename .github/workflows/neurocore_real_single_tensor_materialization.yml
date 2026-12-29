@@ -1,0 +1,84 @@
+name: NeuroCore real single-tensor materialization
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - .github/workflows/neurocore_real_single_tensor_materialization.yml
+      - models/neurocore_edge/neurocore_dynamic_weight_materializer.py
+      - models/neurocore_edge/neurocore_kimi_real_materialization_probe.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-real-single-tensor-materialization
+  cancel-in-progress: false
+
+jobs:
+  one-real-mxfp4-tensor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download verified atlas artifact
+        env:
+          GH_TOKEN: \${{ github.token }}
+        run: |
+          python - <<'PY'
+          import os, urllib.request
+          repo = "pdfusion9-cyber/hindi-lattice"
+          artifact_id = 18125997581
+          api = f"https://api.github.com/repos/{repo}/actions/artifacts/{artifact_id}/zip"
+          req = urllib.request.Request(api, headers={
+              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          })
+          with urllib.request.urlopen(req, timeout=45) as response:
+              archive = response.read()
+          if len(archive) < 1000000:
+              raise RuntimeError(f"atlas artifact archive unexpectedly small: {len(archive)} bytes")
+          with open("neurocore-kimi-full-internal-parameter-atlas.zip", "wb") as out:
+              out.write(archive)
+          print(f"Atlas artifact downloaded: {len(archive)} bytes")
+          PY
+      - name: Extract atlas map and summary
+        run: |
+          mkdir -p atlas
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("neurocore-kimi-full-internal-parameter-atlas.zip") as z:
+              names = set(z.namelist())
+              required = {
+                  "neurocore-kimi-full-internal-parameter-map-summary.json",
+                  "neurocore-kimi-full-internal-parameter-map.jsonl.gz",
+              }
+              if not required.issubset(names):
+                  raise RuntimeError(f"atlas artifact missing required files: {required - names}")
+              for name in required:
+                  z.extract(name, "atlas")
+          PY
+      - name: Build map index and fetch only one real tensor pair
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          PYTHONPATH: models/neurocore_edge
+        run: |
+          python models/neurocore_edge/neurocore_kimi_real_materialization_probe.py \
+            --atlas-dir atlas \
+            --output neurocore-real-single-tensor-materialization-report.json
+      - name: Upload proof report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-real-single-tensor-materialization-report
+          path: neurocore-real-single-tensor-materialization-report.json
+          if-no-files-found: error
+          retention-days: 90
