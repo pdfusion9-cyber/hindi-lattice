@@ -20,7 +20,7 @@ from kimi_full_model_map_codec import decode_full_model_map
 from neurocore_kda_real_layer_smoke import (
     HIDDEN_SIZE, MODEL_ID, REVISION, fetch_verified_header, synthetic_hidden,
 )
-from neurocore_kimi_local_weight_runtime import LocalSparseTensorPayloadRuntime
+from neurocore_kimi_local_weight_runtime import (\n    CATALOG_SCHEMA, INDEX_SHA256, LocalSparseTensorPayloadRuntime,\n)
 from neurocore_kimi_sparse_range_ingest import SparseTensorRangeIngestor
 from neurocore_kimi_layer0_to_layer1_real_moe_smoke import (
     EXPERT_TENSORS, MOE_EXPERT_COUNT, MOE_LATENT_SIZE, MOE_INTERMEDIATE_SIZE,
@@ -95,9 +95,23 @@ def validate_plan(plan: dict[str, Any]) -> None:
 
 
 def load_catalog(path: Path) -> dict[str, Any]:
-    catalog = decode_full_model_map(path)
-    if catalog.get("model_id") != MODEL_ID or catalog.get("revision") != REVISION:
-        raise RuntimeError("tensor map is not the pinned Kimi K3.1 checkpoint")
+    path = Path(path)
+    if path.suffix.lower() == ".json":
+        try:
+            catalog = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"cannot read JSON tensor map: {path}") from exc
+    else:
+        catalog = decode_full_model_map(path)
+    if not isinstance(catalog, dict):
+        raise RuntimeError("tensor map root must be a JSON object")
+    if (catalog.get("schema") != CATALOG_SCHEMA
+            or catalog.get("index_sha256") != INDEX_SHA256
+            or catalog.get("model_id") != MODEL_ID
+            or catalog.get("revision") != REVISION
+            or not isinstance(catalog.get("tensors"), dict)
+            or not isinstance(catalog.get("shards"), dict)):
+        raise RuntimeError("tensor map schema/source pin/inventory is invalid")
     return catalog
 
 
