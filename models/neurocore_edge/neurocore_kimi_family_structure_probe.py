@@ -56,28 +56,39 @@ def lowrank_probe(entries):
        "source_to_factor_ratio":v["source_bytes"]/max(1,v["factor_bytes"]),"values":v["values"]}
        for r,v in totals.items()}}
 
+def read_worker_archive(path,wid):
+    """Read a worker archive in either Actions' direct-file or nested-ZIP layout."""
+    path=Path(path)
+    required={"manifest.json","decoded_samples.f32"}
+    if path.is_dir():
+        manifests=list(path.rglob("manifest.json"))
+        blobs=list(path.rglob("decoded_samples.f32"))
+        if len(manifests)!=1 or len(blobs)!=1:
+            raise ValueError(f"worker {wid}: expected one manifest.json and decoded_samples.f32 in extracted directory")
+        return json.loads(manifests[0].read_text()),blobs[0].read_bytes()
+    with zipfile.ZipFile(path) as archive:
+        names={name for name in archive.namelist() if not name.endswith("/")}
+        if required.issubset(names):
+            return json.loads(archive.read("manifest.json")),archive.read("decoded_samples.f32")
+        nested=[name for name in names if name.lower().endswith(".zip")]
+        if len(nested)==1:
+            with zipfile.ZipFile(io.BytesIO(archive.read(nested[0]))) as inner:
+                inner_names={name for name in inner.namelist() if not name.endswith("/")}
+                if not required.issubset(inner_names):
+                    raise ValueError(f"worker {wid}: nested ZIP missing required files; found {sorted(inner_names)[:8]}")
+                return json.loads(inner.read("manifest.json")),inner.read("decoded_samples.f32")
+        raise ValueError(f"worker {wid}: expected manifest.json + decoded_samples.f32; found {sorted(names)[:8]}")
+
 def load_samples(root,plan):
     task_map={t["task_id"]:t for t in plan["tasks"]}; groups=defaultdict(list);seen=set();workers=[];src_total=decoded_total=0
     for wid in range(20):
         fname=f"neurocore-kimi-family-samples-worker-{wid}.zip"
         files=([root/fname] if (root/fname).is_file() else [])+list(root.glob(f"*/{fname}"))
         if len(files)!=1:raise FileNotFoundError(f"worker {wid}: expected exactly one archive; got {len(files)}")
-        # actions/download-artifact extracts each worker artifact to its own directory.
-        # Support both a nested ZIP and the direct extracted manifest/data files.
-        if files[0].is_dir():
-            manifest_files=list(files[0].rglob("manifest.json"))
-            data_files=list(files[0].rglob("decoded_samples.f32"))
-            if len(manifest_files)!=1 or len(data_files)!=1:
-                raise ValueError(f"worker {wid}: expected one extracted manifest and decoded blob")
-            m=json.loads(manifest_files[0].read_text())
-            raw=data_files[0].read_bytes()
-        else:
-            with zipfile.ZipFile(files[0]) as outer:
-                names=[name for name in outer.namelist() if not name.endswith("/")]
-                if len(names)!=1:raise ValueError(f"worker {wid}: unexpected outer ZIP inventory")
-                inner=outer.read(names[0])
-            with zipfile.ZipFile(io.BytesIO(inner)) as archive:
-                m=json.loads(archive.read("manifest.json"));raw=archive.read("decoded_samples.f32")
+        # The Actions artifact contains a worker ZIP; that worker ZIP itself
+        # stores manifest.json and decoded_samples.f32 as two sibling members.
+        # Also accept a nested-ZIP envelope and an already-extracted directory.
+        m,raw=read_worker_archive(files[0],wid)
         if m.get("worker_id")!=wid or m.get("worker_count")!=20 or m.get("status")!="PASS_REAL_WEIGHT_FAMILY_SAMPLES_DECODED":raise ValueError(f"worker {wid}: manifest identity/status")
         if m.get("plan_sha256")!=plan["plan_sha256"] or m.get("index_sha256")!=plan["index_sha256"]:raise ValueError(f"worker {wid}: plan/index hash mismatch")
         if len(raw)!=m["decoded_fp32_bytes"]:raise ValueError(f"worker {wid}: decoded byte total mismatch")
