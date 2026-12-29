@@ -5,17 +5,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from neurocore_prompt_conditioned_materialization import run
-from neurocore_prompt_conditioned_weight_router import NUM_EXPERTS, NUM_LAYERS
+from neurocore_prompt_conditioned_weight_router import NUM_EXPERTS, NUM_LAYERS, NUM_MOE_LAYERS, MOE_LAYER_IDS
 
 
 def logits_for_all_layers():
     rows = {}
-    for layer in range(NUM_LAYERS):
+    for layer in MOE_LAYER_IDS:
         scores = [-1000.0] * NUM_EXPERTS
-        first = layer + 10
-        second = layer + 200
-        scores[first] = 0.95
-        scores[second] = 0.85
+        scores[17] = 0.95
+        scores[1] = 0.85
         rows[layer] = scores
     return rows
 
@@ -41,33 +39,33 @@ class PromptConditionedMaterializationTests(unittest.TestCase):
                 )
                 self.assertTrue(report_path.is_file())
                 persisted = json.loads(report_path.read_text(encoding="utf-8"))
-                self.assertEqual(persisted["prompt_conditioned_route"]["layer_count_routed"], 93)
+                self.assertEqual(persisted["prompt_conditioned_route"]["layer_count_routed"], NUM_MOE_LAYERS)
                 self.assertEqual(persisted["materialization_scope"], report["materialization_scope"])
                 return report, materialize.call_args.kwargs["layer_expert_requests"]
 
     def test_full_93_layer_trace_materializes_only_requested_boundary_layers(self):
-        report, requests = self._call_with_mock([92, 0, 46])
+        report, requests = self._call_with_mock([92, 1, 46])
         self.assertEqual(report["prompt_conditioned_route"]["layer_count_routed"], 93)
-        self.assertEqual(report["materialization_scope"]["route_trace_layer_ids"], list(range(93)))
+        self.assertEqual(report["materialization_scope"]["route_trace_layer_ids"], list(MOE_LAYER_IDS))
         self.assertEqual(report["materialization_scope"]["materialized_layer_ids"], [0, 46, 92])
         self.assertEqual(
             report["materialization_scope"]["routed_but_not_materialized_layer_ids"],
-            [layer for layer in range(93) if layer not in (0, 46, 92)],
+            [layer for layer in range(93) if layer not in (1, 46, 92)],
         )
         self.assertEqual(report["materialization_scope"]["materialized_projection_count_expected"], 18)
         self.assertEqual([layer for layer, _ in requests], [0, 46, 92])
-        self.assertEqual([experts for _, experts in requests], [[10, 200], [56, 246], [102, 292]])
+        self.assertEqual([experts for _, experts in requests], [[17, 1], [17, 1], [17, 1]])
 
     def test_default_materialization_covers_every_routed_layer(self):
         report, requests = self._call_with_mock()
         self.assertEqual(report["materialization_scope"]["materialized_layer_ids"], list(range(93)))
         self.assertTrue(report["materialization_scope"]["all_route_layers_materialized"])
-        self.assertEqual(len(requests), 93)
-        self.assertEqual(report["materialization_scope"]["materialized_projection_count_expected"], 93 * 2 * 3)
+        self.assertEqual(len(requests), NUM_MOE_LAYERS)
+        self.assertEqual(report["materialization_scope"]["materialized_projection_count_expected"], NUM_MOE_LAYERS * 2 * 3)
 
     def test_rejects_duplicate_materialization_layers(self):
         with self.assertRaisesRegex(ValueError, "must not contain duplicates"):
-            self._call_with_mock([0, 0])
+            self._call_with_mock([1, 1])
 
     def test_rejects_layer_not_present_in_route(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -77,7 +75,7 @@ class PromptConditionedMaterializationTests(unittest.TestCase):
                     output_dir=Path(temp) / "weights",
                     report_path=Path(temp) / "report.json",
                     prompt="unit-test prompt",
-                    gate_logits_by_layer={0: logits_for_all_layers()[0]},
+                    gate_logits_by_layer={1: logits_for_all_layers()[1]},
                     top_k=2,
                     token=None,
                     gate_logits_origin="deterministic_workflow_fixture",
