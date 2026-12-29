@@ -43,11 +43,11 @@ class PromptConditionedMaterializationTests(unittest.TestCase):
                 self.assertEqual(persisted["materialization_scope"], report["materialization_scope"])
                 return report, materialize.call_args.kwargs["layer_expert_requests"]
 
-    def test_full_93_layer_trace_materializes_only_requested_boundary_layers(self):
+    def test_full_92_moe_layer_trace_materializes_only_requested_boundary_layers(self):
         report, requests = self._call_with_mock([92, 1, 46])
         self.assertEqual(report["prompt_conditioned_route"]["layer_count_routed"], NUM_MOE_LAYERS)
         self.assertEqual(report["materialization_scope"]["route_trace_layer_ids"], list(MOE_LAYER_IDS))
-        self.assertEqual(report["materialization_scope"]["materialized_layer_ids"], [0, 46, 92])
+        self.assertEqual(report["materialization_scope"]["materialized_layer_ids"], [1, 46, 92])
         self.assertEqual(
             report["materialization_scope"]["routed_but_not_materialized_layer_ids"],
             [layer for layer in range(93) if layer not in (1, 46, 92)],
