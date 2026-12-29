@@ -50,10 +50,10 @@ class PromptConditionedMaterializationTests(unittest.TestCase):
         self.assertEqual(report["materialization_scope"]["materialized_layer_ids"], [1, 46, 92])
         self.assertEqual(
             report["materialization_scope"]["routed_but_not_materialized_layer_ids"],
-            [layer for layer in range(93) if layer not in (1, 46, 92)],
+            [layer for layer in MOE_LAYER_IDS if layer not in (1, 46, 92)],
         )
         self.assertEqual(report["materialization_scope"]["materialized_projection_count_expected"], 18)
-        self.assertEqual([layer for layer, _ in requests], [0, 46, 92])
+        self.assertEqual([layer for layer, _ in requests], [1, 46, 92])
         self.assertEqual([experts for _, experts in requests], [[17, 1], [17, 1], [17, 1]])
 
     def test_default_materialization_covers_every_routed_layer(self):
