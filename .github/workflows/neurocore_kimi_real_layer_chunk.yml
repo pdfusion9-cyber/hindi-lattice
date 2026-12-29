@@ -49,14 +49,7 @@ jobs:
           MAP=$(find "$PWD/artifacts" -name 'kimi-full-global-atom-map.ncmap' -print -quit)
           test -n "$MAP"
           test -s "$MAP"
-          python - "$MAP" <<'PY'
-          import pathlib, sys
-          path = pathlib.Path(sys.argv[1])
-          with path.open("rb") as stream:
-              if stream.read(8) != b"NCMAP1\\0\\0":
-                  raise SystemExit("downloaded tensor map is not a valid NCMAP archive")
-          print("PASS: verified decoder-compatible full tensor map", path.stat().st_size)
-          PY
+          python -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); assert p.read_bytes()[:8] == bytes([78,67,77,65,80,49,0,0]), "invalid NCMAP magic"; print("PASS: decoder-compatible NCMAP",p.stat().st_size)' "$MAP"
           echo "MAP=$MAP" >> "$GITHUB_ENV"
       - name: Export real Hindi token embedding only on initial chunk
         if: github.event_name == 'push' || inputs.prior_run_id == ''
