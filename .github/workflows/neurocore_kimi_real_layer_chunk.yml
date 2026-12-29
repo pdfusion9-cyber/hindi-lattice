@@ -1,0 +1,132 @@
+name: NeuroCore real Kimi one-layer checkpointed chunk
+
+on:
+  workflow_dispatch:
+    inputs:
+      prior_run_id:
+        description: "Previous successful chunk run ID (blank for layer 0 start)"
+        required: false
+        type: string
+      start_layer:
+        description: "Expected next layer index 0..92"
+        required: true
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  real-layer-chunk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout pinned NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned CPU dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3" "huggingface_hub==0.30.2" "transformers==4.51.3" "tiktoken==0.9.0" "safetensors==0.5.3" "blobfile==3.0.0" "protobuf==5.29.3"
+      - name: Download complete parameter atlas metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
+          MAP=$(find artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
+          test -n "$MAP"
+          echo "MAP=$MAP" >> "$GITHUB_ENV"
+      - name: Export real Hindi token embedding only on initial chunk
+        if: inputs.prior_run_id == ''
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HOME: ${{ runner.temp }}/hf-cache
+        run: |
+          set -euo pipefail
+          python kimi_k31_neurocore_adapter.py \
+            --map "$MAP" \
+            --output ../../neurocore-kimi-k31-compat-report.json \
+            --cache-dir ${{ runner.temp }}/kimi-tokenizer-cache \
+            --decoder-input-sequence-vector-output ../../kimi-k31-real-embedding-sequence.json \
+            --decoder-input-sequence-max-tokens 1 \
+            --decoder-input-language hindi
+      - name: Download prior in-flight checkpoint artifact
+        if: inputs.prior_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "${{ inputs.prior_run_id }}" -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-real-layer-chunk-state -D prior
+          test -f prior/inflight/manifest.json
+          test -f prior/inflight/attention_state.safetensors
+          echo "RESUME_DIR=$PWD/prior/inflight" >> "$GITHUB_ENV"
+      - name: Execute exactly one real Kimi layer and checkpoint
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          MAP=$(find ../../artifacts -name 'kimi-full-global-atom-map.ncmap' -o -name '*.ncmap' | head -1)
+          test -n "$MAP"
+          START="${{ inputs.start_layer }}"
+          test "$START" -ge 0
+          test "$START" -le 92
+          if [ -n "${{ inputs.prior_run_id }}" ]; then
+            python neurocore_kimi_93_layer_attnres_real_smoke.py \
+              --map "$MAP" \
+              --input-vector-json ../../kimi-k31-real-embedding-sequence.json \
+              --inflight-checkpoint-input "$RESUME_DIR" \
+              --inflight-checkpoint-output ../../inflight \
+              --max-layers-per-chunk 1 \
+              --output ../../neurocore-kimi-real-layer-chunk-report.json \
+              --cache ../../neurocore-kimi-93-layer-attnres-cache \
+              --max-common-payload-bytes 150000000000 \
+              --max-expert-payload-bytes 500000000 \
+              --route-trace-output ../../neurocore-kimi-real-hidden-state-route-trace.json
+          else
+            python neurocore_kimi_93_layer_attnres_real_smoke.py \
+              --map "$MAP" \
+              --input-embedding-sequence-json ../../kimi-k31-real-embedding-sequence.json \
+              --incremental-real-token-sequence \
+              --inflight-checkpoint-output ../../inflight \
+              --max-layers-per-chunk 1 \
+              --output ../../neurocore-kimi-real-layer-chunk-report.json \
+              --cache ../../neurocore-kimi-93-layer-attnres-cache \
+              --max-common-payload-bytes 150000000000 \
+              --max-expert-payload-bytes 500000000 \
+              --route-trace-output ../../neurocore-kimi-real-hidden-state-route-trace.json
+          fi
+          python - <<'PY'
+          import json, os
+          p='../../neurocore-kimi-real-layer-chunk-report.json'
+          d=json.load(open(p))
+          expected=int(os.environ.get('EXPECTED_START','0'))
+          if d.get('status')!='IN_PROGRESS_REAL_KIMI_93_LAYER_INFLIGHT_CHUNK':
+              raise SystemExit('expected one-layer in-flight chunk report, got '+str(d.get('status')))
+          if d.get('executed_layer_count')!=1 or d.get('next_layer_index')!=expected+1:
+              raise SystemExit('layer cursor/count mismatch: '+repr(d))
+          if d.get('real_checkpoint_weights_used') is not True or d.get('weights_compressed_or_modified') is not False:
+              raise SystemExit('real weight integrity policy mismatch')
+          print('PASS: one actual checkpoint-backed Kimi layer; next cursor',d['next_layer_index'])
+          PY
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          EXPECTED_START: ${{ inputs.start_layer }}
+      - name: Upload reusable in-flight checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-real-layer-chunk-state
+          path: |
+            inflight/**
+            neurocore-kimi-real-layer-chunk-report.json
+            neurocore-kimi-real-hidden-state-route-trace.json
+            neurocore-kimi-k31-compat-report.json
+            kimi-k31-real-embedding-sequence.json
+          if-no-files-found: error
