@@ -30,6 +30,26 @@ def read_decoder_vector(path: Path) -> tuple[dict[str, Any], list[float]]:
         raise RuntimeError("decoder vector export must be a JSON object")
     if payload.get("model_id") != MODEL_ID or payload.get("revision") != REVISION:
         raise RuntimeError("decoder vector is not from the pinned Kimi checkpoint")
+    if payload.get("status") == "PASS_REAL_KIMI_93_LAYER_STATE_RESUME_ONE_TOKEN_OUTPUT_VECTOR":
+        if payload.get("sequence_length") != 1 or payload.get("dimensions") != [HIDDEN_SIZE]:
+            raise RuntimeError("resumed decoder vector must be one [7168] output")
+        if payload.get("output_kind") != "final_decoder_hidden_state_after_output_attnres_and_model_norm":
+            raise RuntimeError("resumed decoder vector is not final normalized output")
+        if payload.get("restored_from_state_checkpoint") is not True:
+            raise RuntimeError("resumed decoder vector was not produced from restored state")
+        if payload.get("greedy_continuation_step") is not True:
+            raise RuntimeError("resumed decoder vector does not certify a greedy continuation step")
+        vector = payload.get("vector")
+        if not isinstance(vector, list) or len(vector) != HIDDEN_SIZE:
+            raise RuntimeError("resumed decoder vector must contain exactly 7168 values")
+        values = [float(value) for value in vector]
+        if any(not math.isfinite(value) for value in values):
+            raise RuntimeError("resumed decoder vector contains NaN or infinity")
+        digest = hashlib.sha256(json.dumps(values, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+        if payload.get("vector_sha256") != digest:
+            raise RuntimeError("resumed decoder vector SHA-256 mismatch")
+        return payload, values
+
     if payload.get("status") == "PASS_REAL_KIMI_93_LAYER_DECODER_OUTPUT_VECTOR":
         if payload.get("sequence_length") != 1 or payload.get("dimensions") != [HIDDEN_SIZE]:
             raise RuntimeError("decoder vector must be a single [1,7168] output")
