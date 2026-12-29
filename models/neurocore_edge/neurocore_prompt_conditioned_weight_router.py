@@ -13,6 +13,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 NUM_LAYERS = 93
+# Kimi atlas: layer 0 is dense; routed MoE layers are 1..92.
+MOE_LAYER_IDS = tuple(range(1, NUM_LAYERS))
+NUM_MOE_LAYERS = len(MOE_LAYER_IDS)
 NUM_EXPERTS = 896
 MAX_TOP_K = 16
 
@@ -29,8 +32,11 @@ def route_layer_from_gate_logits(
     top_k: int,
 ) -> dict[str, Any]:
     """Select stable top-k expert IDs from one layer's actual gate-score vector."""
-    if type(layer_index) is not int or not 0 <= layer_index < NUM_LAYERS:
-        raise ValueError(f"layer_index must be an integer in [0, {NUM_LAYERS - 1}]")
+    if type(layer_index) is not int or layer_index not in MOE_LAYER_IDS:
+        raise ValueError(
+            f"layer_index must identify a Kimi MoE layer in {MOE_LAYER_IDS[0]}..{MOE_LAYER_IDS[-1]}; "
+            "layer 0 is dense and has no routed experts"
+        )
     if type(top_k) is not int or not 1 <= top_k <= MAX_TOP_K:
         raise ValueError(f"top_k must be an integer in [1, {MAX_TOP_K}]")
     if not isinstance(gate_logits, Sequence) or isinstance(gate_logits, (str, bytes)):
