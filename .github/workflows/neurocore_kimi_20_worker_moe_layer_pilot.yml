@@ -33,23 +33,24 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install numpy requests
-      - name: Download existing verified full tensor-map artifact
+      - name: Download compact verified tensor map
         uses: actions/download-artifact@v4
         with:
           repository: pdfusion9-cyber/hindi-lattice
           run-id: 51983397290
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          name: neurocore-kimi-2p8t-source-locator-inventory
+          name: neurocore-kimi-2p8t-complete-tensor-map
           path: source-map
-      - name: Decode and verify NCMAP archive
+      - name: Extract compact map archive
         run: |
-          python - <<'PY'
+          unzip -q source-map/kimi-full-global-atom-map.zip -d source-map/compact
+          test -s source-map/compact/kimi-full-global-atom-map.ncmap
+          PYTHONPATH=models/neurocore_edge python - <<'PY'
 from pathlib import Path
 from kimi_full_model_map_codec import decode_full_model_map
-import json
-p=Path("source-map/kimi-ncmap/kimi-full-global-atom-map.ncmap")
+p=Path("source-map/compact/kimi-full-global-atom-map.ncmap")
 m=decode_full_model_map(p)
-Path("source-map/kimi-ncmap/kimi-full-global-atom-map.json").write_text(json.dumps(m),encoding="utf-8")
+Path("source-map/compact/kimi-full-global-atom-map.json").write_text(__import__("json").dumps(m),encoding="utf-8")
 print("NCMAP verified:",m["model_id"],m["revision"],len(m["tensors"]),len(m["shards"]))
 PY
       - name: Optional real hidden vector input
@@ -63,7 +64,7 @@ PY
         run: |
           VECTOR_ARG=""
           if [ -f optional-input/hidden-vector.json ]; then VECTOR_ARG="--input-vector optional-input/hidden-vector.json"; fi
-          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py prepare --map source-map/kimi-ncmap/kimi-full-global-atom-map.json --work moe-prepare-cache --output moe-plan $VECTOR_ARG
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py prepare --map source-map/compact/kimi-full-global-atom-map.json --work moe-prepare-cache --output moe-plan $VECTOR_ARG
           python -c "import json,os; p=json.load(open('moe-plan/plan.json')); open(os.environ['GITHUB_OUTPUT'],'a').write('plan_sha='+p['plan_sha256']+'\\n')"
       - uses: actions/upload-artifact@v4
         with:
@@ -91,6 +92,25 @@ PY
         with:
           name: neurocore-kimi-moe-plan
           path: plan
+      - name: Download compact verified tensor map
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51983397290
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          name: neurocore-kimi-2p8t-complete-tensor-map
+          path: source-map
+      - name: Extract compact map archive
+        run: |
+          unzip -q source-map/kimi-full-global-atom-map.zip -d source-map/compact
+          PYTHONPATH=models/neurocore_edge python - <<'PY'
+from pathlib import Path
+from kimi_full_model_map_codec import decode_full_model_map
+p=Path("source-map/compact/kimi-full-global-atom-map.ncmap")
+m=decode_full_model_map(p)
+Path("source-map/compact/kimi-full-global-atom-map.json").write_text(__import__("json").dumps(m),encoding="utf-8")
+print("verified map:",len(m["tensors"]))
+PY
       - name: Execute expert/shared/audit worker
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -158,11 +178,16 @@ PY
           path: baseline-output.json
           if-no-files-found: error
           retention-days: 14
+      - name: Download sequential real-weight baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-moe-sequential-baseline
+          path: baseline
       - name: Verify 20 outputs and reduce weighted MoE results
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py reduce --map source-map/kimi_full_model_map.json --plan plan/plan.json --workers worker-artifacts --work reducer-cache --output moe-reduce/report.json
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py reduce --map source-map/compact/kimi-full-global-atom-map.json --plan plan/plan.json --workers worker-artifacts --baseline baseline-output.json --work reducer-cache --output moe-reduce/report.json
       - uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-20-worker-moe-layer-report
