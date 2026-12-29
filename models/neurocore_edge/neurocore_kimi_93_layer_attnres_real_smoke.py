@@ -840,6 +840,63 @@ def main() -> int:
             ).hexdigest()
             for vector in decoder_vectors
         ]
+        if resume_manifest is not None:
+            if len(decoder_vectors) != 1 or len(token_reports) != 1:
+                raise RuntimeError("checkpoint continuation must execute exactly one new token")
+            resumed_vector_hash = hashlib.sha256(
+                json.dumps(decoder_vectors[0], separators=(",", ":"), allow_nan=False).encode()
+            ).hexdigest()
+            resumed_payload = {
+                "status": "PASS_REAL_KIMI_93_LAYER_STATE_RESUME_ONE_TOKEN_OUTPUT_VECTOR",
+                "model_id": MODEL_ID,
+                "revision": REVISION,
+                "sequence_length": 1,
+                "dimensions": [HIDDEN_SIZE],
+                "vector": decoder_vectors[0],
+                "vector_sha256": resumed_vector_hash,
+                "output_kind": "final_decoder_hidden_state_after_output_attnres_and_model_norm",
+                "restored_from_state_checkpoint": True,
+                "state_checkpoint_input_sha256": resume_manifest.get("tensor_sha256"),
+                "context_token_ids_before_step": resume_manifest.get("token_history"),
+                "greedy_continuation_step": True,
+                "input_token_id": incremental_token_ids[0],
+                "input_token_embedding_sha256": raw_input.get("source_row_sha256"),
+                "full_prompt_context_processed": False,
+                "autoregressive_generation": True,
+            }
+            if args.output_vector_json is not None:
+                args.output_vector_json.parent.mkdir(parents=True, exist_ok=True)
+                args.output_vector_json.write_text(
+                    json.dumps(resumed_payload, ensure_ascii=False, indent=2, allow_nan=False) + "\\n",
+                    encoding="utf-8",
+                )
+            resumed_report = {
+                "status": "PASS_REAL_KIMI_93_LAYER_STATE_RESUME_ONE_TOKEN",
+                "model_id": MODEL_ID,
+                "revision": REVISION,
+                "restored_from_state_checkpoint": True,
+                "state_checkpoint_input_sha256": resume_manifest.get("tensor_sha256"),
+                "context_token_ids_before_step": resume_manifest.get("token_history"),
+                "new_token_id": incremental_token_ids[0],
+                "new_token_embedding_sha256": raw_input.get("source_row_sha256"),
+                "decoder_vector_sha256": resumed_vector_hash,
+                "decoder_output_vector_artifact": str(args.output_vector_json) if args.output_vector_json else None,
+                "state_coverage": state_coverage,
+                "state_checkpoint": state_checkpoint_report,
+                "one_new_token_step_executed": True,
+                "all_93_layers_executed_for_new_token": True,
+                "full_prompt_context_processed": False,
+                "autoregressive_generation": True,
+                "training_or_weight_transfer_performed": False,
+            }
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(
+                json.dumps(resumed_report, ensure_ascii=False, indent=2, allow_nan=False) + "\\n",
+                encoding="utf-8",
+            )
+            print(json.dumps(resumed_report, ensure_ascii=False, indent=2, allow_nan=False))
+            return 0
+
         vector_payload = {
             "status": "PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS",
             "input_vector_source": input_vector_source,
