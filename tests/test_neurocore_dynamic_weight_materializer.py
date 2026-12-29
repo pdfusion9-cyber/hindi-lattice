@@ -108,7 +108,7 @@ class ResolverTests(unittest.TestCase):
             self.assertIn("layers.1.experts.7.w1.weight_packed", keys)
             self.assertNotIn("layers.1.experts.8.w1.weight_packed", keys)
             self.assertEqual(plan["excluded_routed_expert_count"], 895)
-            self.assertEqual(plan["records"][0]["tensor_key"], "layers.0.attn.weight")
+            self.assertEqual(plan["records"][0]["tensor_key"], "layers.1.experts.7.w1.weight_packed")
 
     def test_layer_plan_rejects_invalid_expert_count_or_id(self):
         with tempfile.TemporaryDirectory() as td:
