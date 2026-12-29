@@ -1,6 +1,14 @@
 name: NeuroCore real Kimi complete 93-layer eight-block AttnRes plus final norm
 
 on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py
+      - models/neurocore_edge/neurocore_kimi_hidden_state_route_trace.py
+      - models/neurocore_edge/test_neurocore_kimi_hidden_state_route_trace.py
+      - .github/workflows/neurocore_kimi_93_layer_attnres_real_smoke.yml
   workflow_dispatch:
 
 permissions:
@@ -25,6 +33,9 @@ jobs:
       - name: Test sparse range retry and verified cache behavior
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_neurocore_kimi_sparse_range_ingest.py
+      - name: Test real hidden-state route-trace contract
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_kimi_hidden_state_route_trace.py
       - name: Check available runner storage
         run: df -h .
       - name: Download verified tensor-map metadata artifact only
