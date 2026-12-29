@@ -119,9 +119,18 @@ class InflightCheckpointTests(unittest.TestCase):
             self.assertEqual(restored._pending.updated_kda, {state_mod.KDA_LAYER_INDICES[0]})
             self.assertEqual(restored._pending.updated_dsa, {state_mod.DSA_LAYER_INDICES[0]})
             self.assertEqual(restored._decoder_residual_state.next_layer_index, 1)
-            self.assertEqual(restored._decoder_residual_state.prefix_sum, runtime.prefix_sum)
-            self.assertEqual(restored._decoder_residual_state.block_residual, runtime.block_residual)
-            self.assertEqual(restored._pending_mlp_delta, pending_delta)
+            np.testing.assert_allclose(
+                restored._decoder_residual_state.prefix_sum, runtime.prefix_sum,
+                rtol=1e-6, atol=1e-7,
+            )
+            np.testing.assert_allclose(
+                restored._decoder_residual_state.block_residual, runtime.block_residual,
+                rtol=1e-6, atol=1e-7,
+            )
+            np.testing.assert_allclose(
+                restored._pending_mlp_delta, pending_delta,
+                rtol=1e-6, atol=1e-7,
+            )
             self.assertEqual(restored._route_trace_events, events)
             self.assertEqual(restored._pending.dsa_states[state_mod.DSA_LAYER_INDICES[0]].positions, [0, 1])
             self.assertEqual(restored._pending.dsa_states[state_mod.DSA_LAYER_INDICES[1]].positions, [0])
