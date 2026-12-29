@@ -1,4 +1,5 @@
 name: NeuroCore multi-layer request-driven MoE materialization
+# Explicit push path includes the multi-layer runtime and tests.
 
 on:
   push:
