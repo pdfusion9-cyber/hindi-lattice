@@ -1,0 +1,48 @@
+name: NeuroCore dynamic exact weight materializer
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - .github/workflows/neurocore_dynamic_weight_materializer.yml
+      - models/neurocore_edge/neurocore_dynamic_weight_materializer.py
+      - tests/test_neurocore_dynamic_weight_materializer.py
+      - docs/NEUROCORE_DYNAMIC_WEIGHT_MATERIALIZER.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neurocore-dynamic-weight-materializer
+  cancel-in-progress: false
+
+jobs:
+  resolver-and-exact-decode-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile runtime and tests
+        run: |
+          python -m py_compile models/neurocore_edge/neurocore_dynamic_weight_materializer.py
+          python -m py_compile tests/test_neurocore_dynamic_weight_materializer.py
+      - name: Run parameter resolver, range-reader, and exact decode tests
+        env:
+          PYTHONPATH: models/neurocore_edge
+        run: python -m unittest -v tests.test_neurocore_dynamic_weight_materializer
+      - name: Upload runtime test proof
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-dynamic-weight-materializer-test-report
+          path: |
+            models/neurocore_edge/neurocore_dynamic_weight_materializer.py
+            tests/test_neurocore_dynamic_weight_materializer.py
+          if-no-files-found: error
+          retention-days: 90
