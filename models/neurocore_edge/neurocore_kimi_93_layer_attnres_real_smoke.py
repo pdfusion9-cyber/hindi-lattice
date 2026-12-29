@@ -525,7 +525,10 @@ def main() -> int:
 
     if args.incremental_real_token_sequence and incremental_token_ids is None:
         raise RuntimeError("--incremental-real-token-sequence requires --input-embedding-sequence-json")
-    if incremental_token_ids is not None and not args.incremental_real_token_sequence:
+    if (incremental_token_ids is not None
+            and not args.incremental_real_token_sequence
+            and not inflight_resume
+            and args.state_checkpoint_input is None):
         raise RuntimeError("embedding sequence JSON requires --incremental-real-token-sequence")
     if args.route_trace_output is not None and (
         not incremental_token_ids
