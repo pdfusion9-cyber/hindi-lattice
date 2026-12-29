@@ -1,6 +1,14 @@
 name: NeuroCore real Kimi one-layer checkpointed chunk
 
 on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - '.github/workflows/neurocore_kimi_real_layer_chunk.yml'
+      - 'models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py'
+      - 'models/neurocore_edge/neurocore_kimi_inflight_checkpoint.py'
+      - 'models/neurocore_edge/test_neurocore_kimi_inflight_checkpoint.py'
   workflow_dispatch:
     inputs:
       prior_run_id:
@@ -57,6 +65,7 @@ jobs:
             --decoder-input-sequence-vector-output ../../kimi-k31-real-embedding-sequence.json \
             --decoder-input-sequence-max-tokens 1 \
             --decoder-input-language hindi
+          python -c 'import json; d=json.load(open("../../kimi-k31-real-embedding-sequence.json")); assert len(d["token_ids"])==1 and len(d["vectors"])==1; json.dump({"token_id":d["token_ids"][0],"vector":d["vectors"][0]},open("../../kimi-k31-real-token-vector.json","w"))'
       - name: Download prior in-flight checkpoint artifact
         if: inputs.prior_run_id != ''
         env:
@@ -65,7 +74,7 @@ jobs:
           set -euo pipefail
           gh run download "${{ inputs.prior_run_id }}" -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-real-layer-chunk-state -D prior
           test -f prior/inflight/manifest.json
-          test -f prior/inflight/attention_state.safetensors
+          test -f prior/inflight/inflight_state.safetensors
           echo "RESUME_DIR=$PWD/prior/inflight" >> "$GITHUB_ENV"
       - name: Execute exactly one real Kimi layer and checkpoint
         working-directory: models/neurocore_edge
@@ -82,7 +91,7 @@ jobs:
           if [ -n "${{ inputs.prior_run_id }}" ]; then
             python neurocore_kimi_93_layer_attnres_real_smoke.py \
               --map "$MAP" \
-              --input-vector-json ../../kimi-k31-real-embedding-sequence.json \
+              --input-vector-json ../../kimi-k31-real-token-vector.json \
               --inflight-checkpoint-input "$RESUME_DIR" \
               --inflight-checkpoint-output ../../inflight \
               --max-layers-per-chunk 1 \
@@ -124,7 +133,7 @@ jobs:
           path: |
             inflight/**
             neurocore-kimi-real-layer-chunk-report.json
-            neurocore-kimi-real-hidden-state-route-trace.json
             neurocore-kimi-k31-compat-report.json
             kimi-k31-real-embedding-sequence.json
+            kimi-k31-real-token-vector.json
           if-no-files-found: error
