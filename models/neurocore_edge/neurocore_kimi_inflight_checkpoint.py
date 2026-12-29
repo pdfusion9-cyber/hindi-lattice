@@ -170,7 +170,7 @@ def save_inflight_checkpoint(
         if runtime_payload is not None:
             runtime_path = temp / "decoder_runtime.json"
             runtime_path.write_text(
-                json.dumps(runtime_payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\\n",
+                json.dumps(runtime_payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n",
                 encoding="utf-8",
             )
             runtime_file = runtime_path.name
