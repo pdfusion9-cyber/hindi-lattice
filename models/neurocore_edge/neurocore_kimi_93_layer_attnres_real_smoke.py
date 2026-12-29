@@ -539,9 +539,7 @@ def main() -> int:
         raise RuntimeError(
             "--route-trace-output requires a verified pinned Kimi tokenizer-backed token embedding"
         )
-    if args.max_layers_per_chunk is not None and not (
-        resume_manifest is not None or inflight_resume
-    ):
+    if args.max_layers_per_chunk is not None and args.state_checkpoint_input is None and not inflight_resume:
         raise RuntimeError("--max-layers-per-chunk requires a committed or in-flight state checkpoint")
     if args.inflight_checkpoint_output is not None and args.max_layers_per_chunk is None:
         raise RuntimeError("--inflight-checkpoint-output requires --max-layers-per-chunk")
