@@ -104,13 +104,13 @@ def load_catalog(path: Path) -> dict[str, Any]:
 def make_runtime(catalog: dict[str, Any], names: list[str], root: Path,
                  token: str | None) -> LocalSparseTensorPayloadRuntime:
     root.mkdir(parents=True, exist_ok=True)
-    ingestor = SparseTensorRangeIngestor(catalog, root / "payloads", token=token)
+    ingestor = SparseTensorRangeIngestor(catalog, root, token=token)
     manifest = {name: ingestor.fetch_tensor(name) for name in names}
     shards = sorted({catalog["tensors"][name]["shard"] for name in names})
     headers = {shard: fetch_verified_header(catalog, shard, root / "headers", token)
                for shard in shards}
     return LocalSparseTensorPayloadRuntime(
-        catalog, manifest, root / "payloads", headers, max_output_elements=1_000_000,
+        catalog, manifest, root, headers, max_output_elements=1_000_000,
     )
 
 
@@ -306,6 +306,12 @@ def cmd_reduce(args: argparse.Namespace) -> int:
         for j in range(MOE_LATENT_SIZE)
     ]
     reduction_max_abs_diff = max(abs(a - b) for a, b in zip(ordered, high_accuracy))
+    sequential_routed = [0.0] * MOE_LATENT_SIZE
+    for expert_id, weight in zip(plan["selected_expert_ids"], plan["mixing_weights"]):
+        vector = expert_outputs[expert_id]
+        sequential_routed = [current + float(weight) * value
+                             for current, value in zip(sequential_routed, vector)]
+    sequential_mix_max_abs_diff = max(abs(a - b) for a, b in zip(sequential_routed, ordered))
     normalized = rms_norm_vector(high_accuracy, plan["latent_norm_weight"], eps=1e-5)
 
     token = args.token or os.environ.get("HF_TOKEN")
@@ -331,6 +337,8 @@ def cmd_reduce(args: argparse.Namespace) -> int:
         "input_audit": outputs[18]["status"],
         "catalog_audit": outputs[19]["status"],
         "reduction_max_abs_difference_ordered_vs_fsum": reduction_max_abs_diff,
+        "sequential_expert_order_max_abs_difference": sequential_mix_max_abs_diff,
+        "sequential_expert_order_parity": sequential_mix_max_abs_diff <= 1e-9,
         "reduction_tolerance": 1e-9,
         "reduction_parity": reduction_max_abs_diff <= 1e-9,
         "routed_up_tensor": ROUTED_UP,
@@ -347,8 +355,8 @@ def cmd_reduce(args: argparse.Namespace) -> int:
         "full_93_layer_decoder": False,
         "autoregressive_generation": False,
     }
-    if not report["reduction_parity"]:
-        raise RuntimeError("parallel expert reduction failed numerical parity check")
+    if not report["reduction_parity"] or not report["sequential_expert_order_parity"]:
+        raise RuntimeError("parallel expert reduction failed sequential numerical parity check")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     (args.output.parent / "moe-output.json").write_text(
         json.dumps({"status": report["status"], "vector": final_vector,
