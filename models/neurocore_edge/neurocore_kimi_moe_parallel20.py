@@ -266,6 +266,8 @@ def cmd_worker(args: argparse.Namespace) -> int:
 def cmd_reduce(args: argparse.Namespace) -> int:
     plan = json.loads(args.plan.read_text(encoding="utf-8"))
     validate_plan(plan)
+    if args.baseline is None:
+        raise ValueError("sequential real-weight baseline is required for a PASS result")
     catalog = load_catalog(args.map)
     worker_root = args.workers
     outputs: dict[int, dict[str, Any]] = {}
@@ -384,8 +386,9 @@ def cmd_reduce(args: argparse.Namespace) -> int:
         "full_93_layer_decoder": False,
         "autoregressive_generation": False,
     }
-    if not report["reduction_parity"] or not report["sequential_expert_order_parity"]:
-        raise RuntimeError("parallel expert reduction failed sequential numerical parity check")
+    if (not report["reduction_parity"] or not report["sequential_expert_order_parity"]
+            or not report["sequential_baseline_parity"]):
+        raise RuntimeError("parallel expert reduction failed sequential full-output numerical parity check")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     (args.output.parent / "moe-output.json").write_text(
         json.dumps({"status": report["status"], "vector": final_vector,
@@ -419,7 +422,7 @@ def main() -> int:
         else:
             p.add_argument("--plan", required=True, type=Path)
             p.add_argument("--workers", required=True, type=Path)
-            p.add_argument("--baseline", type=Path)
+            p.add_argument("--baseline", required=True, type=Path)
             p.add_argument("--baseline-tolerance", type=float, default=1e-5)
             p.add_argument("--output", type=Path, default=Path("moe-reduce/report.json"))
             p.set_defaults(func=cmd_reduce)
