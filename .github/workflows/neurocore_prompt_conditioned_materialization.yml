@@ -28,9 +28,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run bounded routing unit tests
-        working-directory: models/neurocore_edge
         run: |
-          PYTHONPATH=. python -m unittest ../../tests/test_neurocore_prompt_conditioned_materialization.py -v
+          PYTHONPATH=models/neurocore_edge python -m unittest discover -s tests -p "test_neurocore_prompt_conditioned_materialization.py" -v
 
   real-checkpoint-boundary-probe:
     needs: routing-contract
@@ -44,7 +43,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pinned range-read dependencies
-        run: python -m pip install --disable-pip-version-check safetensors==0.6.2 huggingface_hub==0.34.4
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
       - name: Download verified full parameter atlas
         uses: actions/download-artifact@v4
         with:
@@ -86,7 +85,7 @@ jobs:
           assert report["prompt_conditioned_route"]["layer_count_routed"] == 93
           assert scope["route_trace_layer_ids"] == list(range(93))
           assert scope["materialized_layer_ids"] == [0, 46, 92]
-          assert scope["materialization_count_expected"] if "materialization_count_expected" in scope else scope["materialized_projection_count_expected"] == 18
+          assert scope["materialized_projection_count_expected"] == 18
           assert report["projection_materializations"] == 18
           assert report["complete_checkpoint_downloaded"] is False
           assert report["whole_checkpoint_loaded_into_ram"] is False
