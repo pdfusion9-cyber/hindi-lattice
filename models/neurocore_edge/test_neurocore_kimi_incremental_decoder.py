@@ -5,11 +5,19 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 import numpy as np
+import tempfile
+from pathlib import Path
+
+import neurocore_kimi_inflight_checkpoint as inflight_mod
+from neurocore_kimi_inflight_checkpoint import save_inflight_checkpoint, load_inflight_checkpoint
 
 import neurocore_kimi_incremental_state as state_mod
 from neurocore_kimi_incremental_state import KDA_LAYER_INDICES, DSA_LAYER_INDICES, KimiIncrementalStateBank
 from neurocore_kimi_incremental_decoder import KimiIncrementalDecoder, KimiIncrementalDecoderError
-from neurocore_kimi_decoder_block_residual import KimiDecoderLayerResidualWeights, KimiDecoderFinalResidualWeights
+from neurocore_kimi_decoder_block_residual import (
+    KimiDecoderLayerResidualWeights, KimiDecoderFinalResidualWeights,
+    KimiDecoderResidualState,
+)
 from neurocore_kimi_kda_cpu import KDAState
 from neurocore_kimi_kda_runtime import KimiKDAState
 from neurocore_kimi_dsa_cpu import KimiDSAState
@@ -142,6 +150,88 @@ class IncrementalDecoderTests(unittest.TestCase):
             self.assertIsNone(provider.dsa[layer].seen_states[0])
             self.assertIsNotNone(provider.dsa[layer].seen_states[1])
             self.assertEqual(provider.dsa[layer].seen_positions, [[0], [1]])
+
+    def test_inflight_checkpoint_resume_executes_remaining_layer_chunks(self):
+        provider = FakeProvider()
+        bank = KimiIncrementalStateBank()
+        embedding = [0.1, 0.2, 0.3, 0.4]
+        events = [{
+            "layer_index": 1, "token_index": 1, "token_id": 31,
+            "native_selected_expert_ids": list(range(16)),
+        }]
+
+        with self._small_state_geometry(), patch.multiple(
+            inflight_mod,
+            KDA_HEADS=2, KDA_HEAD_DIM=3, KDA_PROJECTION_SIZE=6,
+            KDA_CONV_HISTORY=2, DSA_INDEX_DIM=4, DSA_NUM_HEADS=2,
+            DSA_HEAD_DIM=3, DSA_ROPE_DIM=2, CHECKPOINT_HIDDEN_SIZE=HIDDEN,
+        ):
+            decoder = KimiIncrementalDecoder(
+                provider, final_weights(), hidden_size=HIDDEN, state_bank=bank,
+            )
+            # Seed complete committed attention state so a second token can be
+            # checkpointed safely while all not-yet-visited layers retain cache.
+            first = decoder.step(30, embedding)
+            self.assertEqual(first["executed_layer_count"], 93)
+
+            bank.begin_token(31)
+            state = KimiDecoderResidualState.from_embeddings([embedding], HIDDEN)
+            first_chunk = decoder.resume_step(
+                31, embedding, start_layer=0, stop_layer=3,
+                state=state, pending_mlp_delta=None,
+            )
+            self.assertEqual(first_chunk["executed_layer_indices"], [0, 1, 2, 3])
+            self.assertEqual(first_chunk["next_layer_index"], 4)
+
+            with tempfile.TemporaryDirectory() as tmp:
+                checkpoint = Path(tmp) / "inflight"
+                save_inflight_checkpoint(
+                    bank, checkpoint,
+                    decoder_residual_state=first_chunk["decoder_residual_state"],
+                    pending_mlp_delta=first_chunk["pending_mlp_delta"],
+                    route_trace_events=events,
+                )
+                bank = load_inflight_checkpoint(checkpoint)
+                self.assertEqual(bank._decoder_residual_state.next_layer_index, 4)
+                self.assertEqual(bank._route_trace_events, events)
+
+                decoder = KimiIncrementalDecoder(
+                    provider, final_weights(), hidden_size=HIDDEN, state_bank=bank,
+                )
+                chunks = [(4, 11), (12, 23), (24, 35), (36, 47),
+                          (48, 59), (60, 71), (72, 83)]
+                for start, stop in chunks:
+                    result = decoder.resume_step(
+                        31, embedding, start_layer=start, stop_layer=stop,
+                        state=bank._decoder_residual_state,
+                        pending_mlp_delta=bank._pending_mlp_delta,
+                    )
+                    self.assertEqual(result["executed_layer_count"], stop - start + 1)
+                    self.assertEqual(result["next_layer_index"], stop + 1)
+                    save_inflight_checkpoint(
+                        bank, checkpoint,
+                        decoder_residual_state=result["decoder_residual_state"],
+                        pending_mlp_delta=result["pending_mlp_delta"],
+                        route_trace_events=bank._route_trace_events,
+                    )
+                    bank = load_inflight_checkpoint(checkpoint)
+                    self.assertEqual(bank._decoder_residual_state.next_layer_index, stop + 1)
+
+                    decoder = KimiIncrementalDecoder(
+                        provider, final_weights(), hidden_size=HIDDEN, state_bank=bank,
+                    )
+
+                final = decoder.resume_step(
+                    31, embedding, start_layer=84, stop_layer=92,
+                    state=bank._decoder_residual_state,
+                    pending_mlp_delta=bank._pending_mlp_delta,
+                    finalize=True,
+                )
+                self.assertEqual(final["executed_layer_indices"], list(range(84, 93)))
+                self.assertTrue(final["token_committed"])
+                self.assertEqual(bank.token_history, [30, 31])
+                self.assertFalse(bank.has_pending_token)
+                self.assertTrue(final["attention_state_coverage"]["complete_attention_state"])
 
     def test_mid_decoder_failure_aborts_token_without_committing_partial_state(self):
         provider = FakeProvider(fail_at=37)
