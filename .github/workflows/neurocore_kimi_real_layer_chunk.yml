@@ -125,9 +125,9 @@ jobs:
           if os.environ.get("EVENT_NAME") == "workflow_dispatch" and requested and int(requested) != cursor:
               raise SystemExit("requested start_layer does not match checkpoint cursor")
           with open(os.environ["GITHUB_ENV"], "a") as out:
-              out.write("RESUME_DIR=" + str((base / "inflight").resolve()) + "\\n")
-              out.write("EXPECTED_START=" + str(cursor) + "\\n")
-              out.write("RESUME_RUN_ID=" + os.environ["RESUME_RUN_ID"] + "\\n")
+              print("RESUME_DIR=" + str((base / "inflight").resolve()), file=out)
+              print("EXPECTED_START=" + str(cursor), file=out)
+              print("RESUME_RUN_ID=" + os.environ["RESUME_RUN_ID"], file=out)
           print("PASS: checkpoint cursor", cursor, "token", token["token_id"])
           PY
       - name: Execute exactly one real Kimi layer and checkpoint
@@ -141,7 +141,18 @@ jobs:
           START="${EXPECTED_START:-0}"
           test "$START" -ge 0
           test "$START" -le 92
-          if [ -n "${RESUME_DIR:-}" ]; then
+          if [ -n "\${RESUME_DIR:-}" ]; then
+            python neurocore_kimi_93_layer_attnres_real_smoke.py \
+              --map "$MAP" \
+              --input-vector-json ../../kimi-k31-real-token-vector.json \
+              --inflight-checkpoint-input "$RESUME_DIR" \
+              --inflight-checkpoint-output ../../inflight \
+              --max-layers-per-chunk 1 \
+              --output ../../neurocore-kimi-real-layer-chunk-report.json \
+              --cache ../../neurocore-kimi-93-layer-attnres-cache \
+              --max-common-payload-bytes 150000000000 \
+              --max-expert-payload-bytes 500000000 \
+              --route-trace-output ../../neurocore-kimi-real-hidden-state-route-trace.json
           else
             python neurocore_kimi_93_layer_attnres_real_smoke.py \
               --map "$MAP" \
