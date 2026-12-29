@@ -163,10 +163,6 @@ m=decode_full_model_map(p)
 Path("source-map/kimi-ncmap/kimi-full-global-atom-map.json").write_text(json.dumps(m),encoding="utf-8")
 print("NCMAP verified:",m["model_id"],m["revision"],len(m["tensors"]),len(m["shards"]))
 PY
-      - name: Fetch pinned tensor map
-        run: |
-          mkdir -p source-map
-          curl -fL --retry 3 --connect-timeout 20 --max-time 180 "https://raw.githubusercontent.com/pdfusion9-cyber/hindi-lattice/${GITHUB_SHA}/models/neurocore_edge/kimi_full_model_map.json" -o source-map/kimi_full_model_map.json
       - name: Run sequential real-weight baseline and upload output
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -187,7 +183,7 @@ PY
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py reduce --map source-map/compact/kimi-full-global-atom-map.json --plan plan/plan.json --workers worker-artifacts --baseline baseline-output.json --work reducer-cache --output moe-reduce/report.json
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py reduce --map source-map/compact/kimi-full-global-atom-map.json --plan plan/plan.json --workers worker-artifacts --baseline baseline/baseline-output.json --work reducer-cache --output moe-reduce/report.json
       - uses: actions/upload-artifact@v4
         with:
           name: neurocore-kimi-20-worker-moe-layer-report
