@@ -58,6 +58,20 @@ class HiddenStateRouteTraceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "routed Kimi layer"):
             self._record(layer=0)
 
+    def test_runner_route_capture_requires_real_tokenizer_sequence(self):
+        from neurocore_kimi_93_layer_attnres_real_smoke import REAL_EMBEDDING_SEQUENCE_SOURCE
+        self.assertEqual(
+            REAL_EMBEDDING_SEQUENCE_SOURCE,
+            "pinned_kimi_bf16_tokenizer_embedding_sequence_json",
+        )
+
+    def test_top2_is_explicitly_truncated_native_route_not_native_equivalent(self):
+        row = self._record()
+        self.assertEqual(row["neurocore_top2_expert_ids"], row["native_selected_expert_ids"][:2])
+        self.assertTrue(row["top2_is_truncated_native_top16"])
+        self.assertEqual(row["native_top_k"], 16)
+        self.assertEqual(row["neurocore_top_k"], 2)
+
     def test_route_rejects_bad_hidden_state_width(self):
         with self.assertRaisesRegex(ValueError, "exactly 7168"):
             build_kimi_hidden_state_route_record(1, [0.0], [0.0] * 896, [0.0] * 896)
