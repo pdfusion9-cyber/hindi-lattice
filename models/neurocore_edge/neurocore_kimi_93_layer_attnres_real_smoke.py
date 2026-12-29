@@ -40,6 +40,11 @@ from neurocore_kimi_decoder_block_residual import (
     load_layer_residual_weights,
     load_final_residual_weights,
 )
+from neurocore_kimi_hidden_state_route_trace import (
+    REAL_EMBEDDING_SEQUENCE_SOURCE,
+    build_kimi_hidden_state_route_record,
+    build_kimi_hidden_state_route_trace_payload,
+)
 
 
 LAYER0 = 0
@@ -202,6 +207,11 @@ def main() -> int:
         "--state-checkpoint-input", type=Path, default=None,
         help="Restore verified real KDA/DSA recurrent and KV state; requires a single next-token vector input.",
     )
+    parser.add_argument(
+        "--route-trace-output", type=Path, default=None,
+        help="Export per-token routes from the actual hidden states and checkpoint router tensors; "
+             "requires a verified tokenizer-backed embedding sequence.",
+    )
     parser.add_argument("--output", type=Path, default=Path("kimi-93-layer-attnres-report.json"))
     args = parser.parse_args()
 
@@ -341,6 +351,8 @@ def main() -> int:
     moe_reports: dict[int, dict[str, Any]] = {}
     incremental_expert_payload_bytes: list[int] = []
     layer_results: dict[int, dict[str, Any]] = {}
+    route_trace_events: list[dict[str, Any]] = []
+    active_route_token: dict[str, int] | None = None
 
     decoder = KimiDecoderBlockResidualRuntime(
         hidden_size=HIDDEN_SIZE, block_size=12, layer_count=93
@@ -458,6 +470,14 @@ def main() -> int:
         raise RuntimeError("--incremental-real-token-sequence requires --input-embedding-sequence-json")
     if incremental_token_ids is not None and not args.incremental_real_token_sequence:
         raise RuntimeError("embedding sequence JSON requires --incremental-real-token-sequence")
+    if args.route_trace_output is not None and (
+        not args.incremental_real_token_sequence
+        or input_vector_source != REAL_EMBEDDING_SEQUENCE_SOURCE
+        or not incremental_token_ids
+    ):
+        raise RuntimeError(
+            "--route-trace-output requires a verified pinned Kimi tokenizer BF16 embedding sequence"
+        )
     state = KimiDecoderResidualState.from_embeddings(
         initial_embeddings, HIDDEN_SIZE
     )
@@ -514,6 +534,29 @@ def main() -> int:
                 layer_prefix + "block_sparse_moe.gate.e_score_correction_bias"
             )
             selected, route_weights = route_topk(gate_logits, correction_bias)
+            if args.route_trace_output is not None and active_route_token is not None:
+                route_event = build_kimi_hidden_state_route_record(
+                    layer_index, hidden, gate_logits, correction_bias,
+                )
+                if route_event["native_selected_expert_ids"] != selected:
+                    raise RuntimeError(
+                        f"layer {layer_index}: trace route differs from executed native top-16"
+                    )
+                if any(
+                    not math.isclose(float(actual), float(recorded),
+                                     rel_tol=1e-12, abs_tol=1e-12)
+                    for actual, recorded in zip(
+                        route_weights, route_event["native_top16_route_weights"]
+                    )
+                ):
+                    raise RuntimeError(
+                        f"layer {layer_index}: trace mixing weights differ from executed native top-16"
+                    )
+                route_trace_events.append({
+                    **route_event,
+                    "token_index": active_route_token["token_index"],
+                    "token_id": active_route_token["token_id"],
+                })
 
             latent = layer_runtime.native_matvec(
                 layer_prefix + "block_sparse_moe.routed_expert_down_proj.weight", hidden
@@ -773,10 +816,15 @@ def main() -> int:
         )
         token_reports: list[dict[str, Any]] = []
         decoder_vectors: list[list[float]] = []
-        for token_id, embedding_vector in zip(
+        for token_index, (token_id, embedding_vector) in enumerate(zip(
             incremental_token_ids or [], initial_embeddings
-        ):
-            result = incremental_decoder.step(token_id, embedding_vector)
+        )):
+            if args.route_trace_output is not None:
+                active_route_token = {"token_index": token_index, "token_id": token_id}
+            try:
+                result = incremental_decoder.step(token_id, embedding_vector)
+            finally:
+                active_route_token = None
             if result.get("status") != "PASS_KIMI_INCREMENTAL_93_LAYER_TOKEN_STEP":
                 raise RuntimeError(f"token {token_id}: incremental 93-layer driver status is not PASS")
             if result.get("executed_layer_indices") != list(BLOCK_LAYERS):
@@ -796,6 +844,36 @@ def main() -> int:
                 ).hexdigest(),
             })
         release_active_layer()
+
+        route_trace_metadata = None
+        if args.route_trace_output is not None:
+            route_trace_payload = build_kimi_hidden_state_route_trace_payload(
+                route_trace_events,
+                incremental_token_ids or [],
+                input_vector_source=input_vector_source,
+            )
+            trace_bytes = (
+                json.dumps(
+                    route_trace_payload, ensure_ascii=False, indent=2, allow_nan=False
+                ) + "\n"
+            ).encode("utf-8")
+            args.route_trace_output.parent.mkdir(parents=True, exist_ok=True)
+            args.route_trace_output.write_bytes(trace_bytes)
+            route_trace_metadata = {
+                "status": route_trace_payload["status"],
+                "routing_origin": route_trace_payload["routing_origin"],
+                "input_token_count": route_trace_payload["input_token_count"],
+                "route_event_count": route_trace_payload["route_event_count"],
+                "expected_route_event_count": route_trace_payload["expected_route_event_count"],
+                "moe_layer_count": route_trace_payload["moe_layer_count"],
+                "native_kimi_top_k": route_trace_payload["native_kimi_top_k"],
+                "neurocore_top_k": route_trace_payload["neurocore_top_k"],
+                "top2_is_truncated_native_top16": route_trace_payload["top2_is_truncated_native_top16"],
+                "raw_prompt_or_raw_gate_logits_retained": route_trace_payload["raw_prompt_or_raw_gate_logits_retained"],
+                "all_92_moe_layers_present_for_each_token": route_trace_payload["all_92_moe_layers_present_for_each_token"],
+                "artifact_path": str(args.route_trace_output),
+                "artifact_sha256": hashlib.sha256(trace_bytes).hexdigest(),
+            }
 
         state_coverage = state_bank.coverage()
         if (not state_coverage.get("complete_attention_state")
@@ -938,6 +1016,7 @@ def main() -> int:
             "input_embedding_rows_verified_by_sha256": True,
             "sequence_length": len(token_reports),
             "token_reports": token_reports,
+            "real_hidden_state_route_trace": route_trace_metadata,
             "executed_layer_indices_per_token": list(BLOCK_LAYERS),
             "kda_layer_count": len(KDA_LAYERS),
             "dsa_layer_count": len(DSA_LAYERS),
