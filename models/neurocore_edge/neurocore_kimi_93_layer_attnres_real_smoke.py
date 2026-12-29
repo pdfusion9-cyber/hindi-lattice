@@ -654,7 +654,7 @@ def main() -> int:
         return run_moe
 
 
-    if args.incremental_real_token_sequence:
+    if args.incremental_real_token_sequence or resume_manifest is not None:
         from neurocore_kimi_incremental_decoder import KimiIncrementalDecoder
         from neurocore_kimi_incremental_state import KimiIncrementalStateBank
 
@@ -759,9 +759,13 @@ def main() -> int:
 
         state_bank = KimiIncrementalStateBank()
         if resume_manifest is not None:
-            state_bank.load(args.state_checkpoint_input)
-            if state_bank.coverage().get("committed_tokens") != 2:
-                raise RuntimeError("restored KDA/DSA checkpoint did not recover two committed tokens")
+            state_bank = KimiIncrementalStateBank.load(args.state_checkpoint_input)
+            restored_coverage = state_bank.coverage()
+            if (restored_coverage.get("committed_tokens") != 2
+                    or restored_coverage.get("kda_layer_count") != 69
+                    or restored_coverage.get("dsa_layer_count") != 24
+                    or restored_coverage.get("complete_attention_state") is not True):
+                raise RuntimeError("restored KDA/DSA checkpoint did not recover complete two-token state")
         incremental_decoder = KimiIncrementalDecoder(
             real_layer_context_provider, final_weights,
             hidden_size=HIDDEN_SIZE, layer_count=93, block_size=12,
@@ -850,8 +854,16 @@ def main() -> int:
             "state_coverage": state_coverage,
             "state_checkpoint": state_checkpoint_report,
             "full_prompt_context_processed": False,
-            "teacher_forced_input_sequence": True,
-            "autoregressive_generation": False,
+            "teacher_forced_input_sequence": resume_manifest is None,
+            "restored_from_state_checkpoint": resume_manifest is not None,
+            "state_checkpoint_input_sha256": (
+                resume_manifest.get("tensor_sha256") if resume_manifest is not None else None
+            ),
+            "context_token_ids_before_step": (
+                resume_manifest.get("token_history") if resume_manifest is not None else None
+            ),
+            "greedy_continuation_step": resume_manifest is not None,
+            "autoregressive_generation": resume_manifest is not None,
         }
         if args.output_vector_json is not None:
             args.output_vector_json.parent.mkdir(parents=True, exist_ok=True)
@@ -886,11 +898,19 @@ def main() -> int:
             "selected_expert_tensor_route_calls": len(incremental_expert_payload_bytes),
             "common_runtime_stats": common_stats,
             "full_prompt_context_processed": False,
-            "input_is_ordered_tokenizer_suffix": True,
-            "teacher_forced_input_sequence": True,
+            "input_is_ordered_tokenizer_suffix": resume_manifest is None,
+            "teacher_forced_input_sequence": resume_manifest is None,
+            "restored_from_state_checkpoint": resume_manifest is not None,
+            "state_checkpoint_input_sha256": (
+                resume_manifest.get("tensor_sha256") if resume_manifest is not None else None
+            ),
+            "context_token_ids_before_step": (
+                resume_manifest.get("token_history") if resume_manifest is not None else None
+            ),
+            "greedy_continuation_step": resume_manifest is not None,
             "full_vocabulary_logits_executed": False,
             "next_token_sampled": False,
-            "autoregressive_generation": False,
+            "autoregressive_generation": resume_manifest is not None,
             "training_or_weight_transfer_performed": False,
         }
         args.output.parent.mkdir(parents=True, exist_ok=True)
