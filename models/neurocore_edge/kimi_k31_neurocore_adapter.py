@@ -888,8 +888,8 @@ def export_real_decoder_input_embedding_sequence(
     This supports bounded attention-cache parity tests; it does not mean the
     preceding prompt context has been processed by the decoder.
     """
-    if type(max_tokens) is not int or not 2 <= max_tokens <= 8:
-        raise KimiK31ContractError("max_tokens must be an integer in 2..8")
+    if type(max_tokens) is not int or not 1 <= max_tokens <= 8:
+        raise KimiK31ContractError("max_tokens must be an integer in 1..8")
     lexical_ids = adapter.encode_text(prompt)
     if len(lexical_ids) < max_tokens:
         raise KimiK31ContractError(
