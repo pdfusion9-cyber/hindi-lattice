@@ -29,47 +29,35 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Download verified atlas artifact
-        env:
-          GH_TOKEN: \${{ github.token }}
+      - name: Download previously verified complete atlas artifact
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 52478118063
+          github-token: ${{ github.token }}
+          name: neurocore-kimi-full-internal-parameter-atlas
+          path: atlas
+      - name: Verify atlas archive contents
         run: |
           python - <<'PY'
-          import os, urllib.request
-          repo = "pdfusion9-cyber/hindi-lattice"
-          artifact_id = 18125997581
-          api = f"https://api.github.com/repos/{repo}/actions/artifacts/{artifact_id}/zip"
-          req = urllib.request.Request(api, headers={
-              "Authorization": "Bearer " + os.environ["GH_TOKEN"],
-              "Accept": "application/vnd.github+json",
-              "X-GitHub-Api-Version": "2022-11-28",
-          })
-          with urllib.request.urlopen(req, timeout=45) as response:
-              archive = response.read()
-          if len(archive) < 1000000:
-              raise RuntimeError(f"atlas artifact archive unexpectedly small: {len(archive)} bytes")
-          with open("neurocore-kimi-full-internal-parameter-atlas.zip", "wb") as out:
-              out.write(archive)
-          print(f"Atlas artifact downloaded: {len(archive)} bytes")
-          PY
-      - name: Extract atlas map and summary
-        run: |
-          mkdir -p atlas
-          python - <<'PY'
-          import zipfile
-          with zipfile.ZipFile("neurocore-kimi-full-internal-parameter-atlas.zip") as z:
-              names = set(z.namelist())
-              required = {
-                  "neurocore-kimi-full-internal-parameter-map-summary.json",
-                  "neurocore-kimi-full-internal-parameter-map.jsonl.gz",
-              }
-              if not required.issubset(names):
-                  raise RuntimeError(f"atlas artifact missing required files: {required - names}")
-              for name in required:
-                  z.extract(name, "atlas")
+          import json
+          from pathlib import Path
+          root = Path("atlas")
+          summary = list(root.rglob("neurocore-kimi-full-internal-parameter-map-summary.json"))
+          maps = list(root.rglob("neurocore-kimi-full-internal-parameter-map.jsonl.gz"))
+          if len(summary) != 1 or len(maps) != 1:
+              raise RuntimeError(f"expected one summary and one map; found {len(summary)} and {len(maps)}")
+          data = json.loads(summary[0].read_text())
+          print(json.dumps({
+              "status": data.get("status"),
+              "tensor_count": data.get("tensor_count"),
+              "parameter_map_sha256": data.get("parameter_map_sha256"),
+              "map_path": str(maps[0]),
+          }))
           PY
       - name: Build map index and fetch only one real tensor pair
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           PYTHONPATH: models/neurocore_edge
         run: |
           python models/neurocore_edge/neurocore_kimi_real_materialization_probe.py \
