@@ -53,12 +53,20 @@ jobs:
           mkdir -p saved-state tensor-map
           gh run download "$SOURCE_RUN_ID" -R pdfusion9-cyber/hindi-lattice \
             -n neurocore-kimi-real-93-layer-attnres-report -D saved-state
-          MAP=$(find tensor-map -name '*.ncmap' -print -quit || true)
-          if [ -z "$MAP" ]; then
-            mkdir -p tensor-map
-            gh run download "$SOURCE_RUN_ID" -R pdfusion9-cyber/hindi-lattice \
-              -n neurocore-kimi-real-93-layer-attnres-report -D tensor-map
-            MAP=$(find tensor-map -name '*.ncmap' -print -quit || true)
+          STATE=$(find saved-state -path '*/attention_state.safetensors' -print -quit)
+          MANIFEST=$(find saved-state -path '*/manifest.json' -print -quit)
+          test -n "$STATE" && test -n "$MANIFEST"
+          mkdir -p neurocore-kimi-real-93-layer-state-checkpoint
+          cp "$STATE" neurocore-kimi-real-93-layer-state-checkpoint/attention_state.safetensors
+          cp "$MANIFEST" neurocore-kimi-real-93-layer-state-checkpoint/manifest.json
+          MAP_DIR=$(find saved-state -name '*.ncmap' -printf '%h\n' -quit || true)
+          if [ -z "$MAP_DIR" ]; then
+            MAP_RUN_ID=51983397290
+            gh run download "$MAP_RUN_ID" -R pdfusion9-cyber/hindi-lattice \
+              -n neurocore-kimi-2p8t-complete-tensor-map -D tensor-map
+            MAP=$(find tensor-map -name '*.ncmap' -print -quit)
+          else
+            MAP=$(find "$MAP_DIR" -name '*.ncmap' -print -quit)
           fi
           test -n "$MAP"
           echo "MAP=$MAP" >> "$GITHUB_ENV"
