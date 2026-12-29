@@ -4,6 +4,7 @@ import json
 import math
 import sqlite3
 import struct
+import zlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -58,6 +59,11 @@ class ResolverTests(unittest.TestCase):
             self.assertEqual(report["status"], "PASS_PARAMETER_MAP_SQLITE_INDEX")
             resolver = ParameterMapResolver(db_path)
             self.assertEqual(resolver.lookup("fixture.weight"), row)
+            self.assertLess(report["database_bytes"], 100000)
+            with sqlite3.connect(db_path) as db:
+                blob = db.execute("SELECT record_blob FROM tensors WHERE tensor_key=?", ("fixture.weight",)).fetchone()[0]
+            self.assertIsInstance(blob, bytes)
+            self.assertEqual(json.loads(zlib.decompress(blob)), row)
             self.assertEqual(resolver.count, 1)
             with self.assertRaises(KeyError):
                 resolver.lookup("missing.weight")
@@ -102,6 +108,7 @@ class ResolverTests(unittest.TestCase):
             self.assertIn("layers.1.experts.7.w1.weight_packed", keys)
             self.assertNotIn("layers.1.experts.8.w1.weight_packed", keys)
             self.assertEqual(plan["excluded_routed_expert_count"], 895)
+            self.assertEqual(plan["records"][0]["tensor_key"], "layers.0.attn.weight")
 
     def test_layer_plan_rejects_invalid_expert_count_or_id(self):
         with tempfile.TemporaryDirectory() as td:
