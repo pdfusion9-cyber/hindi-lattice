@@ -1,0 +1,130 @@
+name: NeuroCore Kimi 20-worker real MoE layer pilot
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_kimi_moe_parallel20.py
+      - .github/workflows/neurocore_kimi_20_worker_moe_layer_pilot.yml
+  workflow_dispatch:
+    inputs:
+      input_vector_artifact:
+        description: Optional artifact containing real 7168-value hidden vector JSON
+        required: false
+        default: neurocore-kimi-real-hidden-vector
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neurocore-kimi-20-worker-moe-layer-pilot
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      plan_sha: ${{ steps.plan.outputs.plan_sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy requests
+      - name: Fetch pinned tensor map
+        run: |
+          mkdir -p source-map
+          curl -fL --retry 3 --connect-timeout 20 --max-time 180 "https://raw.githubusercontent.com/pdfusion9-cyber/hindi-lattice/${GITHUB_SHA}/models/neurocore_edge/kimi_full_model_map.json" -o source-map/kimi_full_model_map.json
+      - name: Optional real hidden vector input
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.input_vector_artifact != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.input_vector_artifact }}
+          path: optional-input
+        continue-on-error: true
+      - name: Prepare real router and selected expert plan
+        run: |
+          VECTOR_ARG=""
+          if [ -f optional-input/hidden-vector.json ]; then VECTOR_ARG="--input-vector optional-input/hidden-vector.json"; fi
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py prepare --map source-map/kimi_full_model_map.json --work moe-prepare-cache --output moe-plan $VECTOR_ARG
+          python -c "import json,os; p=json.load(open('moe-plan/plan.json')); open(os.environ['GITHUB_OUTPUT'],'a').write('plan_sha='+p['plan_sha256']+'\\n')"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-moe-plan
+          path: moe-plan/
+          if-no-files-found: error
+          retention-days: 7
+
+  workers:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker_index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy requests
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-moe-plan
+          path: plan
+      - name: Fetch pinned tensor map
+        run: |
+          mkdir -p source-map
+          curl -fL --retry 3 --connect-timeout 20 --max-time 180 "https://raw.githubusercontent.com/pdfusion9-cyber/hindi-lattice/${GITHUB_SHA}/models/neurocore_edge/kimi_full_model_map.json" -o source-map/kimi_full_model_map.json
+      - name: Execute expert/shared/audit worker
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          WORKER_INDEX: ${{ matrix.worker_index }}
+        run: |
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py worker --map source-map/kimi_full_model_map.json --plan plan/plan.json --worker-index "$WORKER_INDEX" --work worker-cache --output worker-output.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-moe-worker-${{ matrix.worker_index }}
+          path: worker-output.json
+          if-no-files-found: error
+          retention-days: 7
+
+  reduce:
+    needs: [prepare, workers]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy requests
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-moe-plan
+          path: plan
+      - name: Download worker outputs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-moe-worker-*
+          path: worker-artifacts
+          merge-multiple: false
+      - name: Fetch pinned tensor map
+        run: |
+          mkdir -p source-map
+          curl -fL --retry 3 --connect-timeout 20 --max-time 180 "https://raw.githubusercontent.com/pdfusion9-cyber/hindi-lattice/${GITHUB_SHA}/models/neurocore_edge/kimi_full_model_map.json" -o source-map/kimi_full_model_map.json
+      - name: Verify 20 outputs and reduce weighted MoE results
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python models/neurocore_edge/neurocore_kimi_moe_parallel20.py reduce --map source-map/kimi_full_model_map.json --plan plan/plan.json --workers worker-artifacts --work reducer-cache --output moe-reduce/report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-20-worker-moe-layer-report
+          path: moe-reduce/
+          if-no-files-found: error
+          retention-days: 14
