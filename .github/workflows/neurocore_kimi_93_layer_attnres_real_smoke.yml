@@ -8,6 +8,11 @@ on:
       - models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py
       - models/neurocore_edge/neurocore_kimi_hidden_state_route_trace.py
       - models/neurocore_edge/test_neurocore_kimi_hidden_state_route_trace.py
+      - models/neurocore_edge/neurocore_kimi_inflight_checkpoint.py
+      - models/neurocore_edge/neurocore_kimi_incremental_decoder.py
+      - models/neurocore_edge/neurocore_kimi_incremental_state.py
+      - models/neurocore_edge/neurocore_kimi_decoder_block_residual.py
+      - models/neurocore_edge/neurocore_kimi_93_layer_attnres_real_smoke.py
       - .github/workflows/neurocore_kimi_93_layer_attnres_real_smoke.yml
   workflow_dispatch:
 
