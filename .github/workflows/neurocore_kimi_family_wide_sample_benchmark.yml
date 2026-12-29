@@ -1,0 +1,149 @@
+name: NeuroCore family-wide real weight sample and canonical atom benchmark
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - .github/workflows/neurocore_kimi_family_wide_sample_benchmark.yml
+      - models/neurocore_edge/neurocore_kimi_family_sample_plan.py
+      - models/neurocore_edge/neurocore_kimi_family_sample_worker.py
+      - models/neurocore_edge/neurocore_kimi_family_sample_aggregate.py
+      - tests/test_neurocore_kimi_family_sampling.py
+      - docs/NEUROCORE_FAMILY_WIDE_SAMPLING.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-kimi-family-wide-sampling
+  cancel-in-progress: false
+
+jobs:
+  build-family-sampling-plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download verified full parameter atlas
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 52478118063
+          github-token: ${{ github.token }}
+          name: neurocore-kimi-full-internal-parameter-atlas
+          path: artifacts/atlas
+      - name: Download original verified source shard inventory
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 51983397290
+          github-token: ${{ github.token }}
+          name: neurocore-kimi-2p8t-source-locator-inventory
+          path: artifacts/source-inventory
+      - name: Build all-family deterministic byte-range plan
+        run: |
+          MAP="$(find artifacts/atlas -name 'neurocore-kimi-full-internal-parameter-map.jsonl.gz' -print -quit)"
+          SUMMARY="$(find artifacts/atlas -name 'neurocore-kimi-full-internal-parameter-map-summary.json' -print -quit)"
+          SHARDS="$(find artifacts/source-inventory -name 'kimi-all-shards.json' -print -quit)"
+          test -n "$MAP" && test -n "$SUMMARY" && test -n "$SHARDS"
+          python models/neurocore_edge/neurocore_kimi_family_sample_plan.py \
+            --map "$MAP" --summary "$SUMMARY" --shards-json "$SHARDS" \
+            --workers 20 --moe-experts-per-layer 8 --moe-sample-rows 4 \
+            --output artifacts/family-plan/neurocore-kimi-family-weight-sampling-plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-family-weight-sampling-plan
+          path: artifacts/family-plan/
+          if-no-files-found: error
+          retention-days: 14
+
+  family-sample-workers:
+    needs: build-family-sampling-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned ranged sampling dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.2.2" "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download verified family sampling plan
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-family-weight-sampling-plan
+          path: artifacts/family-plan
+      - name: Fetch and decode assigned native and MXFP4 samples
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+        run: |
+          python -m py_compile neurocore_kimi_family_sample_worker.py
+          python neurocore_kimi_family_sample_worker.py \
+            --plan ../../artifacts/family-plan/neurocore-kimi-family-weight-sampling-plan.json \
+            --worker-id ${{ matrix.worker_id }} \
+            --output ../../artifacts/family-samples/neurocore-kimi-family-samples-worker-${{ matrix.worker_id }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-family-samples-worker-${{ matrix.worker_id }}
+          path: artifacts/family-samples/
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate-family-codecs:
+    needs: family-sample-workers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned aggregation dependency
+        run: python -m pip install --disable-pip-version-check "numpy==2.2.2"
+      - name: Download family sampling plan
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-family-weight-sampling-plan
+          path: artifacts/family-plan
+      - name: Download all 20 family sample archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-family-samples-worker-*
+          path: artifacts/worker-samples
+          merge-multiple: false
+      - name: Run codec and decode unit tests
+        env:
+          PYTHONPATH: models/neurocore_edge
+        run: python -m unittest -v tests.test_neurocore_kimi_family_sampling
+      - name: Verify sample coverage and compare shared vs specialist atoms
+        run: |
+          python models/neurocore_edge/neurocore_kimi_family_sample_aggregate.py \
+            --plan artifacts/family-plan/neurocore-kimi-family-weight-sampling-plan.json \
+            --shards-dir artifacts/worker-samples \
+            --output artifacts/family-report/neurocore-kimi-family-wide-canonical-atom-report.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-family-wide-canonical-atom-report
+          path: artifacts/family-report/
+          if-no-files-found: error
+          retention-days: 90
