@@ -1,0 +1,70 @@
+name: NeuroCore real multi-family weight materialization
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - .github/workflows/neurocore_real_family_materialization.yml
+      - models/neurocore_edge/neurocore_dynamic_weight_materializer.py
+      - models/neurocore_edge/neurocore_kimi_real_family_materialization_probe.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-real-family-materialization
+  cancel-in-progress: false
+
+jobs:
+  ten-real-tensor-families:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download verified complete atlas artifact
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 52478118063
+          github-token: \${{ github.token }}
+          name: neurocore-kimi-full-internal-parameter-atlas
+          path: atlas
+      - name: Verify atlas archive files
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          root = Path("atlas")
+          summaries = list(root.rglob("neurocore-kimi-full-internal-parameter-map-summary.json"))
+          maps = list(root.rglob("neurocore-kimi-full-internal-parameter-map.jsonl.gz"))
+          if len(summaries) != 1 or len(maps) != 1:
+              raise RuntimeError(f"expected one map and summary; found {len(maps)} and {len(summaries)}")
+          print(json.dumps({"summary": str(summaries[0]), "map": str(maps[0])}))
+          PY
+      - name: Install pinned source-range fetch dependencies
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Fetch and materialize ten real tensors from distinct families
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+          PYTHONPATH: models/neurocore_edge
+        run: |
+          python models/neurocore_edge/neurocore_kimi_real_family_materialization_probe.py \
+            --atlas-dir atlas \
+            --output neurocore-real-multi-family-materialization-report.json
+      - name: Upload proof report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-real-multi-family-materialization-report
+          path: neurocore-real-multi-family-materialization-report.json
+          if-no-files-found: error
+          retention-days: 90
