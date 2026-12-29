@@ -135,6 +135,43 @@ class InflightCheckpointTests(unittest.TestCase):
             self.assertEqual(restored._pending.dsa_states[state_mod.DSA_LAYER_INDICES[0]].positions, [0, 1])
             self.assertEqual(restored._pending.dsa_states[state_mod.DSA_LAYER_INDICES[1]].positions, [0])
 
+    def test_first_token_sparse_layer_checkpoint_roundtrip(self):
+        bank = state_mod.KimiIncrementalStateBank()
+        bank.begin_token(11)
+        layer = state_mod.KDA_LAYER_INDICES[0]
+        bank.put_kda_state(layer, KimiKDAState(
+            recurrent=KDAState(values=np.full((2, 3, 3), 0.1, dtype=np.float32)),
+            q_conv=np.zeros((6, 2), dtype=np.float32),
+            k_conv=np.zeros((6, 2), dtype=np.float32),
+            v_conv=np.zeros((6, 2), dtype=np.float32),
+        ))
+        runtime = KimiDecoderResidualState(
+            prefix_sum=[[0.1, 0.2, 0.3, 0.4]],
+            block_residual=[[[0.5, 0.6, 0.7, 0.8]]],
+            next_layer_index=1,
+        )
+        pending_delta = [[0.9, 1.0, 1.1, 1.2]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "inflight"
+            save_inflight_checkpoint(
+                bank, path, decoder_residual_state=runtime,
+                pending_mlp_delta=pending_delta,
+            )
+            manifest = __import__("json").loads((path / "manifest.json").read_text())
+            restored = load_inflight_checkpoint(path)
+            self.assertEqual(manifest["stored_kda_layers"], [layer])
+            self.assertEqual(manifest["stored_dsa_layers"], [])
+            self.assertEqual(restored.token_history, [])
+            self.assertTrue(restored.has_pending_token)
+            self.assertEqual(set(restored._pending.kda_states), {layer})
+            self.assertEqual(restored._pending.dsa_states, {})
+            self.assertEqual(restored._pending.updated_kda, {layer})
+            self.assertEqual(restored._decoder_residual_state.next_layer_index, 1)
+            np.testing.assert_allclose(
+                restored._pending_mlp_delta, pending_delta,
+                rtol=1e-6, atol=1e-7,
+            )
+
     def test_runtime_payload_hash_is_checked(self):
         bank = self._bank()
         runtime = KimiDecoderResidualState(
