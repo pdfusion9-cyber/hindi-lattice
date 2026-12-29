@@ -132,7 +132,7 @@ def build_kimi_hidden_state_route_trace_payload(
         REAL_GREEDY_NEXT_TOKEN_EMBEDDING_SOURCE,
     ):
         raise ValueError(
-            "route trace export requires a verified pinned Kimi tokenizer BF16 "
+            "route trace export requires the verified pinned Kimi tokenizer BF16 "
             "embedding sequence or verified greedy next-token embedding; "
             "synthetic or unverified vectors are rejected"
         )
