@@ -22,6 +22,7 @@ HIDDEN_SIZE = 7168
 NATIVE_TOP_K = 16
 NEUROCORE_TOP_K = 2
 REAL_EMBEDDING_SEQUENCE_SOURCE = "pinned_kimi_bf16_tokenizer_embedding_sequence_json"
+REAL_GREEDY_NEXT_TOKEN_EMBEDDING_SOURCE = "pinned_kimi_greedy_next_token_embedding_json"
 ROUTING_ORIGIN = "real_checkpoint_gate_weight_matmul_on_current_layer_hidden_state"
 
 
@@ -126,13 +127,20 @@ def build_kimi_hidden_state_route_trace_payload(
     input_vector_source: str,
 ) -> dict[str, Any]:
     """Validate full 92-layer coverage for each real tokenizer-embedded token."""
-    if input_vector_source != REAL_EMBEDDING_SEQUENCE_SOURCE:
+    if input_vector_source not in (
+        REAL_EMBEDDING_SEQUENCE_SOURCE,
+        REAL_GREEDY_NEXT_TOKEN_EMBEDDING_SOURCE,
+    ):
         raise ValueError(
-            "route trace export requires the verified pinned Kimi tokenizer BF16 "
-            "embedding-sequence input; synthetic or unverified vectors are rejected"
+            "route trace export requires a verified pinned Kimi tokenizer BF16 "
+            "embedding sequence or verified greedy next-token embedding; "
+            "synthetic or unverified vectors are rejected"
         )
     if not isinstance(token_ids, Sequence) or isinstance(token_ids, (str, bytes)) or not token_ids:
         raise ValueError("token_ids must be a non-empty ordered token-ID sequence")
+    if (input_vector_source == REAL_GREEDY_NEXT_TOKEN_EMBEDDING_SOURCE
+            and len(token_ids) != 1):
+        raise ValueError("greedy next-token embedding trace must contain exactly one token")
     normalized_ids: list[int] = []
     for index, token_id in enumerate(token_ids):
         if type(token_id) is not int or not 0 <= token_id < 163840:
