@@ -7,6 +7,8 @@ on:
       - models/neurocore_edge/neurocore_ncpay2_mobile.py
       - models/neurocore_edge/test_neurocore_ncpay2_mobile.py
       - models/neurocore_edge/kimi_full_weight_payload_ingest.py
+      - models/neurocore_edge/neurocore_ncpay2_tensor_runtime.py
+      - models/neurocore_edge/test_neurocore_ncpay2_tensor_runtime.py
       - .github/workflows/neurocore_ncpay2_mobile_reader.yml
   workflow_dispatch:
 permissions:
