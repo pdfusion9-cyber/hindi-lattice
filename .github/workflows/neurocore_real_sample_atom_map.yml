@@ -46,6 +46,8 @@ jobs:
           done
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Compile-check map builder before processing samples
+        run: python -m py_compile models/neurocore_edge/neurocore_kimi_real_sample_atom_map.py
       - name: Fit shared canonical atom dictionary and encode real Kimi tensor slice
         run: |
           set -euo pipefail
