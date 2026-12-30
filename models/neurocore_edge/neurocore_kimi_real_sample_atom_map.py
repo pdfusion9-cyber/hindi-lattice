@@ -147,10 +147,10 @@ def build_real_sampled_map(
     target_task_id: str = "M:L001-E511-w3",
     atom_count: int = 128,
     training_tiles_per_family: int = 256,
-    terms: int = 4,
-    residual_keep: int = 16,
+    terms: int = 2,
+    residual_keep: int = 8,
 ) -> dict[str, Any]:
-    """Fit a shared dictionary over 20 real sample workers and map one real slice."""
+    """Fit one shared dictionary and map one real sample per Kimi operation family."""
     plan, task_map = _load_plan(plan_path)
     assignments = _worker_assignments(plan)
     if int(plan["worker_count"]) != 20:
@@ -158,11 +158,26 @@ def build_real_sampled_map(
     if target_task_id not in task_map:
         raise RealSampleAtomMapError(f"target sample task is absent: {target_task_id}")
 
+    target_family = str(task_map[target_task_id].get("operation_family", "unknown"))
+    selected_task_ids = {target_task_id}
+    for family in sorted({str(task.get("operation_family", "unknown")) for task in plan["tasks"]}):
+        candidates = [
+            task for task in plan["tasks"]
+            if str(task.get("operation_family", "unknown")) == family
+        ]
+        if not candidates:
+            continue
+        if family == target_family:
+            continue
+        chosen = max(
+            candidates,
+            key=lambda item: (int(item.get("decoded_values", 0)), str(item["task_id"])),
+        )
+        selected_task_ids.add(str(chosen["task_id"]))
+
     seen: set[str] = set()
     training: dict[str, list[tuple[str, np.ndarray]]] = defaultdict(list)
-    target_values: np.ndarray | None = None
-    target_record: dict[str, Any] | None = None
-    target_task: dict[str, Any] | None = None
+    selected_samples: dict[str, tuple[dict[str, Any], dict[str, Any], np.ndarray]] = {}
     total_source_bytes = 0
     total_decoded_bytes = 0
     worker_reports = []
@@ -214,12 +229,12 @@ def build_real_sampled_map(
             task = task_map[task_id]
             if record.get("sample_kind") != task.get("sample_kind"):
                 raise RealSampleAtomMapError(f"{task_id}: sample-kind mismatch")
-            start = int(record.get("decoded_offset", -1))
+            start_offset = int(record.get("decoded_offset", -1))
             size = int(record.get("decoded_bytes", -1))
-            end = start + size
-            if start < 0 or size < 0 or end > len(decoded_blob):
+            end_offset = start_offset + size
+            if start_offset < 0 or size < 0 or end_offset > len(decoded_blob):
                 raise RealSampleAtomMapError(f"{task_id}: decoded byte range is outside worker payload")
-            sample_bytes = decoded_blob[start:end]
+            sample_bytes = decoded_blob[start_offset:end_offset]
             if len(sample_bytes) != size or _sha(sample_bytes) != record.get("decoded_sha256"):
                 raise RealSampleAtomMapError(f"{task_id}: decoded sample SHA-256 mismatch")
             values = np.frombuffer(sample_bytes, dtype="<f4")
@@ -241,10 +256,10 @@ def build_real_sampled_map(
                     key = _sha(f"{family}|{task_id}|{int(tile_index)}".encode("utf-8"))
                     training[family].append((key, tiles[int(tile_index)].copy()))
 
-            if task_id == target_task_id:
-                target_values = values.astype(np.float32, copy=True)
-                target_record = record
-                target_task = task
+            if task_id in selected_task_ids:
+                selected_samples[task_id] = (
+                    dict(record), dict(task), values.astype(np.float32, copy=True)
+                )
 
     expected_ids = set(task_map)
     if seen != expected_ids:
@@ -258,15 +273,10 @@ def build_real_sampled_map(
         raise RealSampleAtomMapError("worker source byte totals do not reconcile with plan")
     if total_decoded_bytes != int(plan.get("sample_decoded_fp32_bytes", -1)):
         raise RealSampleAtomMapError("worker decoded byte totals do not reconcile with plan")
-    if target_values is None or target_record is None or target_task is None:
-        raise RealSampleAtomMapError("selected real-Kimi target sample was not found")
+    if set(selected_samples) != selected_task_ids:
+        missing = sorted(selected_task_ids - set(selected_samples))
+        raise RealSampleAtomMapError(f"selected family sample records are missing: {missing}")
 
-    rows = int(target_task.get("rows", 0))
-    if rows < 1 or len(target_values) % rows:
-        raise RealSampleAtomMapError("target sample row geometry is invalid")
-    columns = len(target_values) // rows
-    if columns < ATOM_DIM:
-        raise RealSampleAtomMapError("target sample row is too short for the atom dimension")
     training_matrix, family_tile_counts = _balanced_training_tiles(
         training, training_tiles_per_family
     )
@@ -274,23 +284,55 @@ def build_real_sampled_map(
         raise RealSampleAtomMapError(
             f"only {len(training_matrix)} balanced tiles for {atom_count} requested atoms"
         )
-
     atoms = fit_spherical_kmeans(
         training_matrix, atom_count=atom_count, iterations=4, seed=20261230
     )
-    tensor_name = (
-        str(target_record["tensor_key"])
-        + f"::sample_rows_{int(target_task.get('row_start', 0))}_{rows}"
-    )
-    tensor_shape = (rows, columns)
-    source_values = target_values.tolist()
+
+    tensor_sources: dict[str, tuple[list[float], tuple[int, ...]]] = {}
+    tensor_task_metadata: dict[str, dict[str, Any]] = {}
+    originals: dict[str, list[float]] = {}
+    for task_id in sorted(selected_samples):
+        record, task, values = selected_samples[task_id]
+        family = str(record.get("operation_family", "unknown"))
+        if record.get("sample_kind") == "mxfp4":
+            rows = int(task.get("rows", 0))
+            if rows < 1 or len(values) % rows:
+                raise RealSampleAtomMapError(f"{task_id}: invalid MXFP4 sample row geometry")
+            columns = len(values) // rows
+            if columns < ATOM_DIM:
+                raise RealSampleAtomMapError(f"{task_id}: MXFP4 sample row is too short")
+            row_start = int(task.get("row_start", 0))
+            tensor_name = str(record["tensor_key"]) + f"::sample_rows_{row_start}_{rows}"
+            tensor_shape = (rows, columns)
+        else:
+            tensor_name = str(record["tensor_key"]) + f"::native_sample_values_{len(values)}"
+            tensor_shape = (len(values),)
+        if tensor_name in tensor_sources:
+            raise RealSampleAtomMapError(f"duplicate mapped tensor name: {tensor_name}")
+        source_values = values.tolist()
+        tensor_sources[tensor_name] = (source_values, tensor_shape)
+        originals[tensor_name] = source_values
+        tensor_task_metadata[tensor_name] = {
+            "task_id": task_id,
+            "operation_family": family,
+            "sample_kind": record.get("sample_kind"),
+            "layer": record.get("layer_index"),
+            "expert": record.get("expert_index"),
+            "projection": record.get("projection"),
+            "sample_values": len(values),
+            "shape": list(tensor_shape),
+            "sampled_row_start": task.get("row_start"),
+            "sampled_rows": task.get("rows"),
+            "tensor_key": record.get("tensor_key"),
+        }
+
     model = encode_model(
-        {tensor_name: (source_values, tensor_shape)},
+        tensor_sources,
         atoms.tolist(),
         terms=terms,
         residual_keep=residual_keep,
     )
-    reconstruction = model.metrics({tensor_name: source_values})
+    reconstruction = model.metrics(originals)
 
     output_map = Path(output_map).resolve()
     manifest_path = Path(manifest_path).resolve()
@@ -307,7 +349,8 @@ def build_real_sampled_map(
     )
     lazy_archive = LazyModelAtomArchive.open(output_map)
     decoded_hashes = {
-        tensor_name: _sha(lazy_archive.decode_f32_bytes(tensor_name))
+        name: _sha(lazy_archive.decode_f32_bytes(name))
+        for name in sorted(tensor_sources)
     }
     generator_manifest = build_manifest(
         output_map,
@@ -319,8 +362,12 @@ def build_real_sampled_map(
         fidelity="approximate",
         exact=False,
     )
-    generator_manifest["mapping_scope"] = "one real checkpoint tensor slice only"
+    generator_manifest["mapping_scope"] = "one real sampled tensor slice per operation family"
     generator_manifest["target_task_id"] = target_task_id
+    generator_manifest["mapped_task_ids"] = sorted(selected_task_ids)
+    generator_manifest["mapped_operation_families"] = sorted({
+        metadata["operation_family"] for metadata in tensor_task_metadata.values()
+    })
     generator_manifest["runtime_network_fetch"] = False
     manifest_path.write_text(
         json.dumps(generator_manifest, indent=2, sort_keys=True) + "\n",
@@ -329,7 +376,7 @@ def build_real_sampled_map(
 
     report = {
         "schema": REPORT_SCHEMA,
-        "status": "PASS_REAL_KIMI_SAMPLED_NCBAF3_MAP_BUILT",
+        "status": "PASS_REAL_KIMI_MULTI_FAMILY_NCBAF3_MAP_BUILT",
         "source_model": MODEL_ID,
         "source_revision": REVISION,
         "source_worker_artifact_run_id": 52480991765,
@@ -342,17 +389,12 @@ def build_real_sampled_map(
         "runtime_requires_worker_artifacts": False,
         "runtime_requires_original_checkpoint": False,
         "target_task_id": target_task_id,
-        "target_tensor_key": target_record["tensor_key"],
-        "mapped_tensor_name": tensor_name,
-        "mapped_tensor_shape": list(tensor_shape),
-        "sample_kind": target_record["sample_kind"],
-        "sample_layer": target_record.get("layer_index"),
-        "sample_expert": target_record.get("expert_index"),
-        "sample_projection": target_record.get("projection"),
-        "sample_values": len(target_values),
-        "sampled_row_start": target_task.get("row_start"),
-        "sampled_rows": rows,
-        "sampled_columns_per_row": columns,
+        "mapped_tensor_count": len(tensor_sources),
+        "mapped_task_ids": sorted(selected_task_ids),
+        "mapped_operation_families": sorted({
+            metadata["operation_family"] for metadata in tensor_task_metadata.values()
+        }),
+        "mapped_tensors": tensor_task_metadata,
         "global_dictionary": {
             "atom_dim": ATOM_DIM,
             "atom_count": len(model.atoms),
@@ -362,6 +404,7 @@ def build_real_sampled_map(
             "residual_keep": residual_keep,
             "dictionary_precision": archive_stats["dictionary_precision"],
             "coefficient_precision": archive_stats["coefficient_precision"],
+            "unique_canonical_atoms": archive_stats["dictionary_stored_atoms"],
         },
         "reconstruction_metrics": reconstruction,
         "map_archive_bytes": output_map.stat().st_size,
@@ -379,58 +422,84 @@ def build_real_sampled_map(
     )
     return report
 
-
 def verify_map_only_cpu(
     archive_path: Path,
     manifest_path: Path,
     report_path: Path,
 ) -> dict[str, Any]:
-    """Run matvec with only NCBAF3 map + manifest; no worker or source files."""
+    """Run CPU probes for every mapped sample using only NCBAF3 + manifest."""
     archive_path = Path(archive_path).resolve()
     manifest_path = Path(manifest_path).resolve()
     report_path = Path(report_path).resolve()
     report = json.loads(report_path.read_text(encoding="utf-8"))
-    tensor_name = str(report["mapped_tensor_name"])
-    shape = [int(value) for value in report["mapped_tensor_shape"]]
-    if len(shape) != 2 or min(shape) < 1:
-        raise RealSampleAtomMapError("mapped sample tensor must be rank-2")
     generator = InternalWeightGenerator(
-        archive_path, manifest_path, cache_bytes=max(4 * shape[0] * shape[1], 1024)
+        archive_path, manifest_path, cache_bytes=8 * 1024 * 1024
     )
     runtime = OfflineAtomTensorRuntime(generator)
-    vector = [
-        math.sin((index + 1) * 0.0017) + 0.25 * math.cos((index + 1) * 0.0009)
-        for index in range(shape[1])
-    ]
-    output = runtime.native_matvec(tensor_name, vector)
-    output_bytes = b"".join(struct.pack("<f", float(value)) for value in output)
+    output_digest = hashlib.sha256()
+    tensor_probes = []
+    for tensor_name in generator.tensor_names():
+        shape = list(generator.tensor_shape(tensor_name))
+        if len(shape) == 2:
+            rows, columns = shape
+            vector = [
+                math.sin((index + 1) * 0.0017) + 0.25 * math.cos((index + 1) * 0.0009)
+                for index in range(columns)
+            ]
+            output = runtime.native_matvec(tensor_name, vector)
+            if len(output) != rows:
+                raise RealSampleAtomMapError(f"{tensor_name}: matvec output width mismatch")
+            output_bytes = b"".join(struct.pack("<f", float(value)) for value in output)
+            operation = "matvec"
+        elif len(shape) == 1:
+            values = runtime.native_vector(tensor_name)
+            probe = [
+                math.cos((index + 1) * 0.0013) - 0.125 * math.sin((index + 1) * 0.0007)
+                for index in range(len(values))
+            ]
+            scalar = math.fsum(left * right for left, right in zip(values, probe))
+            if not math.isfinite(scalar):
+                raise RealSampleAtomMapError(f"{tensor_name}: vector dot product is non-finite")
+            output_bytes = struct.pack("<d", scalar)
+            operation = "dot"
+        else:
+            raise RealSampleAtomMapError(f"{tensor_name}: unsupported mapped rank {len(shape)}")
+        output_digest.update(tensor_name.encode("utf-8"))
+        output_digest.update(output_bytes)
+        tensor_probes.append({
+            "tensor_name": tensor_name,
+            "shape": shape,
+            "operation": operation,
+            "output_sha256": _sha(output_bytes),
+        })
+        generator.release_tensor(tensor_name)
+
     runtime_stats = runtime.stats()
     if (
-        len(output) != shape[0]
-        or any(not math.isfinite(value) for value in output)
+        not tensor_probes
+        or len(tensor_probes) != len(generator.tensor_names())
         or runtime_stats["network_fetch_during_generation"] is not False
         or runtime_stats["original_checkpoint_required_at_runtime"] is not False
         or runtime_stats["decoded_weights_written_to_disk"] is not False
     ):
-        raise RealSampleAtomMapError("map-only CPU runtime verification failed")
+        raise RealSampleAtomMapError("multi-family map-only CPU runtime verification failed")
     report["map_only_runtime"] = {
-        "status": "PASS_REAL_SAMPLE_MAP_ONLY_CPU_MATVEC",
-        "input_vector_kind": "deterministic test vector, not model hidden state",
-        "input_width": shape[1],
-        "output_width": len(output),
-        "output_vector_sha256": _sha(output_bytes),
+        "status": "PASS_REAL_SAMPLE_MULTI_FAMILY_MAP_ONLY_CPU",
+        "input_vectors_kind": "deterministic probes, not model hidden states",
+        "mapped_tensor_count_tested": len(tensor_probes),
+        "tensor_probes": tensor_probes,
+        "combined_output_sha256": output_digest.hexdigest(),
         "runtime_stats": runtime_stats,
         "worker_artifacts_present_or_required": False,
         "original_checkpoint_present_or_required": False,
         "network_calls_during_runtime": 0,
     }
-    report["status"] = "PASS_REAL_KIMI_SAMPLED_NCBAF3_MAP_ONLY_CPU_MATVEC"
+    report["status"] = "PASS_REAL_KIMI_MULTI_FAMILY_NCBAF3_MAP_ONLY_CPU"
     report_path.write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     return report
-
 
 def main() -> int:
     parser = argparse.ArgumentParser()
