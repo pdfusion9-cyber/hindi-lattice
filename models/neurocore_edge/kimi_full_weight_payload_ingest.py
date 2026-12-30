@@ -155,6 +155,7 @@ def merge(worker_dir: Path, output: Path, *, expected_tensor_count: int = 497340
 
     worker_parts = []
     data_cursor = 0
+    part_expected_offsets = {i: len(MAGIC) for i in range(20)}
     for report, part in zip(rows, paths):
         if int(report["archive_part_bytes"]) != part.stat().st_size:
             raise PayloadIngestError(f"worker {report['worker_id']}: part size differs from manifest")
@@ -171,7 +172,7 @@ def merge(worker_dir: Path, output: Path, *, expected_tensor_count: int = 497340
                 raise PayloadIngestError("tensor worker ID does not match its report")
             if int(tensor["source_payload_bytes"]) <= 0 or not tensor.get("chunks"):
                 raise PayloadIngestError(f"{tensor['tensor']}: empty payload/chunk index")
-            expected_offset = len(MAGIC)
+            expected_offset = part_expected_offsets[int(report["worker_id"])]
             chunk_total = 0
             for expected_index, chunk in enumerate(tensor["chunks"]):
                 if int(chunk["chunk_index"]) != expected_index:
@@ -184,6 +185,9 @@ def merge(worker_dir: Path, output: Path, *, expected_tensor_count: int = 497340
                 chunk_total += int(chunk["raw_bytes"])
             if chunk_total != int(tensor["source_payload_bytes"]):
                 raise PayloadIngestError(f"{tensor['tensor']}: chunk bytes do not cover tensor")
+            part_expected_offsets[int(report["worker_id"])] = expected_offset
+        if part_expected_offsets[int(report["worker_id"])] != part.stat().st_size:
+            raise PayloadIngestError(f"worker {report['worker_id']}: indexed chunks do not cover the full part")
         worker_parts.append({
             "worker_id": int(report["worker_id"]), "file": part.name,
             "bytes": part.stat().st_size, "sha256": part_hash, "data_offset": data_cursor,
@@ -305,6 +309,8 @@ class KimiSelfContainedPayloadArchive:
                     or record_bytes != 4 + header_len + 8 + compressed_len):
                 raise PayloadIngestError(f"{tensor_name}: compressed length mismatch")
             compressed = self.stream.read(compressed_len)
+            if len(compressed) != compressed_len:
+                raise PayloadIngestError(f"{tensor_name}: truncated compressed chunk")
             expected_header = {
                 "tensor": tensor_name, "chunk": expected_index,
                 "source_offset": int(chunk["source_offset"]),
@@ -316,7 +322,10 @@ class KimiSelfContainedPayloadArchive:
                 raise PayloadIngestError(f"{tensor_name}: record header/index mismatch")
             if hashlib.sha256(raw_header).hexdigest() != chunk["chunk_header_sha256"]:
                 raise PayloadIngestError(f"{tensor_name}: record header hash mismatch")
-            raw = zlib.decompress(compressed)
+            try:
+                raw = zlib.decompress(compressed)
+            except zlib.error as exc:
+                raise PayloadIngestError(f"{tensor_name}: invalid zlib chunk") from exc
             if len(raw) != int(chunk["raw_bytes"]) or hashlib.sha256(raw).hexdigest() != chunk["raw_sha256"]:
                 raise PayloadIngestError(f"{tensor_name}: reconstructed chunk hash mismatch")
             if int(chunk["source_offset"]) != int(tensor["source_payload_start"]) + received:
