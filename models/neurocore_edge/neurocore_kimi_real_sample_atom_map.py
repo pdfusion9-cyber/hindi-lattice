@@ -312,8 +312,24 @@ def build_real_sampled_map(
             tensor_name = str(record["tensor_key"]) + f"::sample_rows_{row_start}_{rows}"
             tensor_shape = (rows, columns)
         else:
-            tensor_name = str(record["tensor_key"]) + f"::native_sample_values_{len(values)}"
-            tensor_shape = (len(values),)
+            native_shape = task.get("stored_shape")
+            selected_rows = int(task.get("selected_rows", 1))
+            if isinstance(native_shape, list) and len(native_shape) > 1:
+                columns = int(native_shape[-1])
+                if selected_rows > 1:
+                    row_start = int(task.get("selected_row_index", 0))
+                    tensor_name = (
+                        str(record["tensor_key"])
+                        + f"::sample_rows_{row_start}_{selected_rows}"
+                    )
+                    tensor_shape = (selected_rows, columns)
+                else:
+                    row_start = int(task.get("selected_row_index", 0))
+                    tensor_name = str(record["tensor_key"]) + f"::sample_row_{row_start}"
+                    tensor_shape = (len(values),)
+            else:
+                tensor_name = str(record["tensor_key"]) + f"::native_sample_values_{len(values)}"
+                tensor_shape = (len(values),)
         if tensor_name in tensor_sources:
             raise RealSampleAtomMapError(f"duplicate mapped tensor name: {tensor_name}")
         source_values = values.tolist()
@@ -328,8 +344,8 @@ def build_real_sampled_map(
             "projection": record.get("projection"),
             "sample_values": len(values),
             "shape": list(tensor_shape),
-            "sampled_row_start": task.get("row_start"),
-            "sampled_rows": task.get("rows"),
+            "sampled_row_start": task.get("row_start", task.get("selected_row_index")),
+            "sampled_rows": task.get("rows", task.get("selected_rows")),
             "tensor_key": record.get("tensor_key"),
         }
 
