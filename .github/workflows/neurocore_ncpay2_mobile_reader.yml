@@ -25,8 +25,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile portable reader and tests
-        run: python -m py_compile models/neurocore_edge/neurocore_ncpay2_mobile.py models/neurocore_edge/test_neurocore_ncpay2_mobile.py
+      - name: Compile portable reader and tensor runtime tests
+        run: python -m py_compile models/neurocore_edge/neurocore_ncpay2_mobile.py models/neurocore_edge/test_neurocore_ncpay2_mobile.py models/neurocore_edge/neurocore_ncpay2_tensor_runtime.py models/neurocore_edge/test_neurocore_ncpay2_tensor_runtime.py
       - name: Run synthetic offline extract and corruption tests
         working-directory: models/neurocore_edge
         run: python -m unittest -v test_neurocore_ncpay2_mobile.py
+      - name: Run archive-backed tensor runtime integration tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_ncpay2_tensor_runtime.py
