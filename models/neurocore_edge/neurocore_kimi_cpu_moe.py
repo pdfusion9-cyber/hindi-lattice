@@ -285,6 +285,59 @@ class KimiLocalLayerKeys:
     shared_down: str | None = None
 
 
+def _route_kimi_local_tensors(
+    tensor_runtime: Any,
+    keys: KimiLocalLayerKeys,
+    hidden_states: Sequence[float],
+    *,
+    num_experts: int,
+    hidden_size: int,
+    top_k: int,
+    renormalize: bool,
+    routed_scaling_factor: float,
+) -> dict[str, Any]:
+    if len(hidden_states) != hidden_size:
+        raise MoERuntimeError(
+            f"hidden-state length {len(hidden_states)} != Kimi hidden size {hidden_size}"
+        )
+    if type(top_k) is not int or not 1 <= top_k <= num_experts:
+        raise MoERuntimeError("top_k must be within the Kimi expert count")
+    if not math.isfinite(float(routed_scaling_factor)):
+        raise MoERuntimeError("routed_scaling_factor must be finite")
+    logits = tensor_runtime.native_matvec(keys.router_weight, hidden_states)
+    correction = tensor_runtime.native_vector(keys.correction_bias)
+    if len(logits) != num_experts or len(correction) != num_experts:
+        raise MoERuntimeError("router logits/correction-bias width does not match expert count")
+    scores = []
+    for value in logits:
+        if not math.isfinite(float(value)):
+            raise MoERuntimeError("router logits must be finite")
+        value = max(-80.0, min(80.0, float(value)))
+        scores.append(1.0 / (1.0 + math.exp(-value)))
+    choice_scores = [score + float(bias) for score, bias in zip(scores, correction)]
+    if any(not math.isfinite(value) for value in choice_scores):
+        raise MoERuntimeError("router choice scores contain non-finite values")
+    selected_ids = sorted(
+        range(num_experts), key=lambda expert_id: (-choice_scores[expert_id], expert_id)
+    )[:top_k]
+    selected_weights = [scores[expert_id] for expert_id in selected_ids]
+    if renormalize and top_k > 1:
+        denominator = math.fsum(selected_weights) + 1e-20
+        selected_weights = [weight / denominator for weight in selected_weights]
+    selected_weights = [
+        weight * routed_scaling_factor for weight in selected_weights
+    ]
+    return {
+        "expert_ids": selected_ids,
+        "weights": selected_weights,
+        "raw_sigmoid_scores": [scores[expert_id] for expert_id in selected_ids],
+        "choice_scores": [choice_scores[expert_id] for expert_id in selected_ids],
+        "router_logits_sha256": hashlib.sha256(
+            json.dumps([float(x) for x in logits], separators=(",", ":")).encode()
+        ).hexdigest(),
+    }
+
+
 class KimiLocalMoEBlock:
     """Kimi-K3.1 local CPU MoE block with native router and latent projections.
 
@@ -440,8 +493,10 @@ class KimiLocalMoEBlock:
         situ_beta: float = 4.0,
         situ_linear_beta: float | None = 25.0,
         shared_expert_intermediate_size: int = 6144,
+        expert_ids: Sequence[int] | None = None,
+        allow_partial_experts: bool = False,
     ) -> "KimiLocalMoEBlock":
-        """Bind the exact Kimi checkpoint keys from a validated tensor map."""
+        """Bind all experts, or an explicit on-demand selected-expert subset."""
         if not isinstance(catalog, Mapping) or not isinstance(catalog.get("tensors"), Mapping):
             raise MoERuntimeError("catalog must contain a tensor record mapping")
         if type(layer_index) is not int or layer_index < 0:
@@ -477,7 +532,7 @@ class KimiLocalMoEBlock:
                     or record.get("dtype") != dtype or record.get("shape") != shape):
                 raise MoERuntimeError(f"{key}: catalog role/dtype/shape metadata mismatch")
 
-        expert_ids = sorted({
+        available_expert_ids = sorted({
             record.get("expert")
             for record in records.values()
             if isinstance(record, Mapping)
@@ -486,16 +541,36 @@ class KimiLocalMoEBlock:
             and record.get("storage_kind") == "mxfp4_packed"
             and isinstance(record.get("expert"), int)
             and not isinstance(record.get("expert"), bool)
-            and record.get("expert") >= 0
+            and 0 <= record.get("expert") < num_experts
         })
-        if expert_ids != list(range(num_experts)):
+        if type(allow_partial_experts) is not bool:
+            raise MoERuntimeError("allow_partial_experts must be a boolean")
+        if expert_ids is None:
+            selected_expert_ids = available_expert_ids
+        else:
+            if (not isinstance(expert_ids, Sequence)
+                    or isinstance(expert_ids, (str, bytes))
+                    or any(type(value) is not int for value in expert_ids)):
+                raise MoERuntimeError("expert_ids must be a sequence of integer IDs")
+            selected_expert_ids = sorted(set(expert_ids))
+            if len(selected_expert_ids) != len(expert_ids):
+                raise MoERuntimeError("expert_ids must not contain duplicates")
+        if (not selected_expert_ids
+                or any(value < 0 or value >= num_experts for value in selected_expert_ids)):
+            raise MoERuntimeError("expert_ids must contain valid Kimi expert IDs")
+        if allow_partial_experts:
+            if len(selected_expert_ids) < top_k:
+                raise MoERuntimeError("partial expert map must contain at least top_k experts")
+            if not set(selected_expert_ids).issubset(available_expert_ids):
+                raise MoERuntimeError("requested partial expert IDs are absent from the tensor catalog")
+        elif selected_expert_ids != list(range(num_experts)):
             raise MoERuntimeError(
                 f"layer {layer_index}: expected all expert IDs 0..{num_experts - 1}; "
-                f"found {len(expert_ids)} mapped experts"
+                f"found {len(selected_expert_ids)} mapped experts"
             )
         expert_runtime = KimiCpuMoERuntime.from_tensor_catalog(
             tensor_runtime, catalog, layer_index=layer_index,
-            expert_ids=expert_ids, top_k=top_k,
+            expert_ids=selected_expert_ids, top_k=top_k,
         )
         return cls(
             tensor_runtime, expert_runtime, keys, layer_index=layer_index,
@@ -508,6 +583,52 @@ class KimiLocalMoEBlock:
             rms_norm_eps=rms_norm_eps, situ_beta=situ_beta,
             situ_linear_beta=situ_linear_beta,
             shared_expert_intermediate_size=shared_expert_intermediate_size,
+            allow_partial_experts=allow_partial_experts,
+        )
+
+    @classmethod
+    def route_from_tensor_catalog(
+        cls,
+        tensor_runtime: Any,
+        catalog: Mapping[str, Any],
+        hidden_states: Sequence[float],
+        *,
+        layer_index: int,
+        top_k: int = 16,
+        num_experts: int = 896,
+        hidden_size: int = 7168,
+        renormalize: bool = True,
+        routed_scaling_factor: float = 1.0,
+    ) -> dict[str, Any]:
+        """Compute a real checkpoint route before selected expert payloads are fetched."""
+        if not isinstance(catalog, Mapping) or not isinstance(catalog.get("tensors"), Mapping):
+            raise MoERuntimeError("catalog must contain a tensor record mapping")
+        if type(layer_index) is not int or layer_index < 0:
+            raise MoERuntimeError("layer_index must be a nonnegative integer")
+        root = f"language_model.model.layers.{layer_index}.block_sparse_moe"
+        keys = KimiLocalLayerKeys(
+            router_weight=f"{root}.gate.weight",
+            correction_bias=f"{root}.gate.e_score_correction_bias",
+            latent_down=f"{root}.routed_expert_down_proj.weight",
+            latent_up=f"{root}.routed_expert_up_proj.weight",
+        )
+        records = catalog["tensors"]
+        expected = (
+            (keys.router_weight, "BF16", [num_experts, hidden_size]),
+            (keys.correction_bias, "F32", [num_experts]),
+        )
+        for key, dtype, shape in expected:
+            row = records.get(key)
+            if (not isinstance(row, Mapping) or row.get("name") != key
+                    or row.get("layer") != layer_index or row.get("role") != "router"
+                    or row.get("storage_kind") != "native"
+                    or row.get("dtype") != dtype or row.get("shape") != shape):
+                raise MoERuntimeError(f"{key}: router catalog metadata mismatch")
+        return _route_kimi_local_tensors(
+            tensor_runtime, keys, hidden_states,
+            num_experts=num_experts, hidden_size=hidden_size, top_k=top_k,
+            renormalize=renormalize,
+            routed_scaling_factor=routed_scaling_factor,
         )
 
     @staticmethod
@@ -519,38 +640,12 @@ class KimiLocalMoEBlock:
 
     def route(self, hidden_states: Sequence[float]) -> dict[str, Any]:
         """Compute Kimi sigmoid router scores and correction-biased Top-K."""
-        if len(hidden_states) != self.hidden_size:
-            raise MoERuntimeError(
-                f"hidden-state length {len(hidden_states)} != Kimi hidden size {self.hidden_size}"
-            )
-        logits = self.tensor_runtime.native_matvec(self.keys.router_weight, hidden_states)
-        correction = self.tensor_runtime.native_vector(self.keys.correction_bias)
-        if len(logits) != self.num_experts or len(correction) != self.num_experts:
-            raise MoERuntimeError("router logits/correction-bias width does not match expert count")
-        scores = [self._sigmoid(float(value)) for value in logits]
-        choice_scores = [score + float(bias) for score, bias in zip(scores, correction)]
-        if any(not math.isfinite(value) for value in choice_scores):
-            raise MoERuntimeError("router choice scores contain non-finite values")
-        # Kimi config has num_expert_group=1, so no grouped-expert mask is needed.
-        selected_ids = sorted(
-            range(self.num_experts), key=lambda expert_id: (-choice_scores[expert_id], expert_id)
-        )[:self.top_k]
-        selected_weights = [scores[expert_id] for expert_id in selected_ids]
-        if self.renormalize and self.top_k > 1:
-            denominator = math.fsum(selected_weights) + 1e-20
-            selected_weights = [weight / denominator for weight in selected_weights]
-        selected_weights = [
-            weight * self.routed_scaling_factor for weight in selected_weights
-        ]
-        return {
-            "expert_ids": selected_ids,
-            "weights": selected_weights,
-            "raw_sigmoid_scores": [scores[expert_id] for expert_id in selected_ids],
-            "choice_scores": [choice_scores[expert_id] for expert_id in selected_ids],
-            "router_logits_sha256": hashlib.sha256(
-                json.dumps([float(x) for x in logits], separators=(",", ":")).encode()
-            ).hexdigest(),
-        }
+        return _route_kimi_local_tensors(
+            self.tensor_runtime, self.keys, hidden_states,
+            num_experts=self.num_experts, hidden_size=self.hidden_size,
+            top_k=self.top_k, renormalize=self.renormalize,
+            routed_scaling_factor=self.routed_scaling_factor,
+        )
 
     def forward(self, hidden_states: Sequence[float]) -> dict[str, Any]:
         """Execute one token through local router, selected experts and latent up-projection."""
