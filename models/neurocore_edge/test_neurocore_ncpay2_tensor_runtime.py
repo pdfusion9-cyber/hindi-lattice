@@ -42,7 +42,11 @@ class RuntimeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             archive,_=fixture(Path(d))
             # Fixture has exact metadata; corrupt manifest metadata and expect constructor rejection.
-            raw=bytearray(archive.read_bytes()); raw[20]^=1
-            broken=Path(d)/"broken.ncpay"; broken.write_bytes(raw)
-            with self.assertRaises(Exception): NCPAY2TensorRuntime(broken)
+            raw=archive.read_bytes()
+            mlen=struct.unpack("<Q",raw[8:16])[0]
+            manifest=json.loads(raw[16:16+mlen])
+            manifest["tensor_records"][0]["dtype"]="BAD_DTYPE"
+            bad=json.dumps(manifest,sort_keys=True,separators=(",",":")).encode()
+            broken=Path(d)/"broken.ncpay"; broken.write_bytes(MAGIC+struct.pack("<Q",len(bad))+bad+raw[16+mlen:])
+            with self.assertRaises(NCPAY2TensorRuntimeError): NCPAY2TensorRuntime(broken)
 if __name__=="__main__": unittest.main()
