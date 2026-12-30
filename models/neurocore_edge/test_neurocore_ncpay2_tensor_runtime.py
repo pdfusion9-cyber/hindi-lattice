@@ -14,7 +14,7 @@ def fixture(root):
         part=bytearray(MAGIC); chunks=[]
         for i,start in enumerate(range(0,len(raw),16)):
             b,ch=record(name,i,start,raw[start:start+16]); ch["archive_offset"]=len(part); part.extend(b); chunks.append(ch)
-        rows.append({"tensor":name,"worker_id":wid,"source_shard":"fixture.safetensors","dtype":"U8" if name!="native.vec" else "F32","shape":[len(raw)] if name!="x.weight_packed" else [2,16],"storage_kind":"native" if name=="native.vec" else "mxfp4_packed" if name.endswith("packed") else "mxfp4_e8m0_scale","source_payload_start":0,"source_payload_bytes":len(raw),"source_payload_sha256":hashlib.sha256(raw).hexdigest(),"chunks":chunks})
+        rows.append({"tensor":name,"worker_id":wid,"source_shard":"fixture.safetensors","dtype":"U8" if name!="native.vec" else "F32","shape":[2] if name=="native.vec" else [len(raw)] if name!="x.weight_packed" else [2,16],"storage_kind":"native" if name=="native.vec" else "mxfp4_packed" if name.endswith("packed") else "mxfp4_e8m0_scale","source_payload_start":0,"source_payload_bytes":len(raw),"source_payload_sha256":hashlib.sha256(raw).hexdigest(),"chunks":chunks})
         parts.append(bytes(part))
     # The archive format requires all 20 worker slots, including idle workers.
     parts.extend([MAGIC + b"\\0" for _ in range(20-len(parts))])
