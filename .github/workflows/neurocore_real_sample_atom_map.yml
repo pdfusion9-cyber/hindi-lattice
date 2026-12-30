@@ -57,7 +57,7 @@ jobs:
             --output-map artifacts/neurocore-kimi-real-sample.ncbaf3 \
             --manifest artifacts/neurocore-kimi-real-sample.manifest.json \
             --report artifacts/neurocore-kimi-real-sample.report.json \
-            --atom-count 128 --training-tiles-per-family 256 --terms 4 --residual-keep 16
+            --atom-count 128 --training-tiles-per-family 256 --terms 4 --residual-keep 8 --samples-per-family 16
       - name: Remove original sample worker files before runtime test
         run: rm -rf artifacts/workers artifacts/plan
       - name: Verify offline map-only CPU matvec with only map and manifest
