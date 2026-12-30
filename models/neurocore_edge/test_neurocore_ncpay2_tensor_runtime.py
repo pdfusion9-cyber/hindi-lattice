@@ -182,4 +182,83 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(rt.stats()["network_calls"], 0)
                 self.assertGreater(rt.stats()["payload_bytes_read"], 0)
 
+
+    def test_partial_expert_map_for_896_expert_layer_and_missing_selection_guard(self):
+        from neurocore_kimi_cpu_moe import (
+            ExpertTensorKeys, KimiCpuMoERuntime, KimiLocalLayerKeys,
+            KimiLocalMoEBlock, MoERuntimeError,
+        )
+
+        class StubRuntime:
+            def native_tensor_shape(self, name):
+                shapes = {
+                    "router": [896, 32],
+                    "bias": [896],
+                    "latent_down": [32, 32],
+                    "latent_up": [32, 32],
+                    "norm": [32],
+                }
+                return shapes[name]
+
+            def tensor_shape(self, name):
+                return [32, 32]
+
+            def native_matvec(self, name, vector):
+                if name == "router":
+                    return [0.0] * 896
+                return [1.0] * 32
+
+            def native_vector(self, name):
+                return [0.0] * 896 if name == "bias" else [1.0] * 32
+
+            def matvec(self, name, vector):
+                return [1.0] * 32
+
+        runtime = StubRuntime()
+        keys = KimiLocalLayerKeys(
+            "router", "bias", "latent_down", "latent_up", "norm",
+        )
+        mapped = {
+            0: ExpertTensorKeys("e0.gate", "e0.up", "e0.down"),
+            1: ExpertTensorKeys("e1.gate", "e1.up", "e1.down"),
+        }
+        expert_runtime = KimiCpuMoERuntime(runtime, mapped, top_k=2)
+        block = KimiLocalMoEBlock(
+            runtime, expert_runtime, keys,
+            layer_index=1, num_experts=896, top_k=2,
+            hidden_size=32, routed_hidden_size=32,
+            moe_intermediate_size=32, latent_moe_use_norm=True,
+            allow_partial_experts=True,
+        )
+        result = block.forward([1.0] * 32)
+        self.assertEqual(result["routing"]["expert_ids"], [0, 1])
+        self.assertEqual(len(result["output"]), 32)
+        self.assertTrue(all(math.isfinite(x) for x in result["output"]))
+
+        absent = KimiCpuMoERuntime(
+            runtime,
+            {
+                2: ExpertTensorKeys("e2.gate", "e2.up", "e2.down"),
+                3: ExpertTensorKeys("e3.gate", "e3.up", "e3.down"),
+            },
+            top_k=2,
+        )
+        guarded = KimiLocalMoEBlock(
+            runtime, absent, keys,
+            layer_index=1, num_experts=896, top_k=2,
+            hidden_size=32, routed_hidden_size=32,
+            moe_intermediate_size=32, latent_moe_use_norm=True,
+            allow_partial_experts=True,
+        )
+        with self.assertRaisesRegex(MoERuntimeError, "absent from the partial"):
+            guarded.forward([1.0] * 32)
+
+        with self.assertRaisesRegex(MoERuntimeError, "expected all expert IDs"):
+            KimiLocalMoEBlock(
+                runtime, expert_runtime, keys,
+                layer_index=1, num_experts=896, top_k=2,
+                hidden_size=32, routed_hidden_size=32,
+                moe_intermediate_size=32, latent_moe_use_norm=True,
+            )
+
 if __name__=="__main__": unittest.main()
