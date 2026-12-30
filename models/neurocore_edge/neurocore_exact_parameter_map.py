@@ -120,10 +120,6 @@ def build_archive(manifest_path: str | Path, output_path: str | Path, *,
                     ref_count = 0
                     tensor_digest = hashlib.sha256()
                     payload_bytes = 0
-                    for raw in iter(lambda: tensor_path.open("rb").read(atom_bytes), b""):
-                        # This branch is intentionally not used: file handles must
-                        # remain open across chunks. The streaming loop below owns it.
-                        raise AssertionError("unreachable")
                     with tensor_path.open("rb") as tensor_in:
                         while True:
                             raw = tensor_in.read(atom_bytes)
