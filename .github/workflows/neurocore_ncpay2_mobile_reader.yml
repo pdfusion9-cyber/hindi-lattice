@@ -1,0 +1,30 @@
+name: NeuroCore NCPAY2 Mobile Offline Reader
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_ncpay2_mobile.py
+      - models/neurocore_edge/test_neurocore_ncpay2_mobile.py
+      - models/neurocore_edge/kimi_full_weight_payload_ingest.py
+      - .github/workflows/neurocore_ncpay2_mobile_reader.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mobile-reader-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile portable reader and tests
+        run: python -m py_compile models/neurocore_edge/neurocore_ncpay2_mobile.py models/neurocore_edge/test_neurocore_ncpay2_mobile.py
+      - name: Run synthetic offline extract and corruption tests
+        working-directory: models/neurocore_edge
+        run: python -m unittest -v test_neurocore_ncpay2_mobile.py
