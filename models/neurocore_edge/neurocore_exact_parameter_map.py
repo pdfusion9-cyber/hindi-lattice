@@ -178,7 +178,7 @@ def build_archive(manifest_path: str | Path, output_path: str | Path, *,
                         "reference_count": ref_count,
                         "references_offset": refs_offset,
                         "references_raw_bytes": refs_raw_bytes,
-                        "references_compressed_bytes": refs_compressed_bytes,
+                        "references_stream_bytes": refs_stream_bytes,
                     }
                     raw_payload_bytes += payload_bytes
                     reference_count += ref_count
