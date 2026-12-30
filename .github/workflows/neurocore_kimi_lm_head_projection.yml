@@ -1,0 +1,136 @@
+name: NeuroCore Kimi full-vocabulary streamed LM-head projection
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - '.github/workflows/neurocore_kimi_lm_head_projection.yml'
+  workflow_dispatch:
+    inputs:
+      final_state_run_id:
+        description: "Run containing committed 93-layer state and final decoder vector"
+        required: false
+        type: string
+        default: "52664190410"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-kimi-lm-head-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  full-vocabulary-projection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      STATE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.final_state_run_id || '52664190410' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned CPU dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3" "huggingface_hub==0.30.2" "transformers==4.51.3" "tiktoken==0.9.0" "safetensors==0.5.3" "blobfile==3.0.0" "protobuf==5.29.3"
+
+      - name: Download final committed state/vector and NCMAP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$STATE_RUN_ID" -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-final-committed-attention-state -D final_state
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-2p8t-complete-tensor-map -D map_artifact
+          MAP=$(find "$PWD/map_artifact" -name 'kimi-full-global-atom-map.ncmap' -print -quit)
+          test -n "$MAP"
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          root=Path("final_state")
+          manifest=json.loads((root/"committed_state/manifest.json").read_text())
+          report=json.loads((root/"neurocore-kimi-final-state-verification.json").read_text())
+          vector=json.loads((root/"neurocore-kimi-final-output-vector.json").read_text())
+          tensor=root/"committed_state/attention_state.safetensors"
+          assert manifest["tensor_sha256"]==hashlib.sha256(tensor.read_bytes()).hexdigest()
+          assert report["status"]=="PASS_KIMI_FINAL_COMMITTED_STATE_SAVE_RELOAD"
+          assert report["complete_attention_state"] is True
+          assert report["kda_layers"]==69 and report["dsa_layers"]==24 and report["committed_tokens"]==1
+          assert vector["state_checkpoint"]["tensor_sha256"]==manifest["tensor_sha256"]
+          assert len(vector["vectors"])==1 and len(vector["vectors"][0])==7168
+          print("PASS committed state and decoder vector verified")
+          PY
+          echo "MAP=$MAP" >> "$GITHUB_ENV"
+
+      - name: Stream all LM-head rows and compute vocabulary logits
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HOME: ${{ runner.temp }}/hf-cache
+        run: |
+          set -euo pipefail
+          python neurocore_kimi_lm_head_projection.py \
+            --map "$MAP" \
+            --decoder-vector ../../final_state/neurocore-kimi-final-output-vector.json \
+            --output-logits ../../kimi-full-vocabulary-logits.f32 \
+            --output-next-token ../../kimi-greedy-next-token-embedding.json \
+            --output-report ../../kimi-lm-head-projection-report.json \
+            --cache ../../kimi-lm-head-cache \
+            --rows-per-chunk 512 \
+            --top-k 10
+
+      - name: Verify complete finite logits and greedy token
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          import numpy as np
+          report=json.loads(Path("kimi-lm-head-projection-report.json").read_text())
+          logits_path=Path("kimi-full-vocabulary-logits.f32")
+          next_path=Path("kimi-greedy-next-token-embedding.json")
+          logits=np.fromfile(logits_path,dtype="<f4")
+          assert report["status"]=="PASS_KIMI_FULL_VOCABULARY_LM_HEAD_GREEDY_PROJECTION"
+          assert report["rows_projected"]==163840 and report["vocabulary_size"]==163840
+          assert logits.shape==(163840,) and np.isfinite(logits).all()
+          assert report["logits_sha256"]==hashlib.sha256(logits_path.read_bytes()).hexdigest()
+          assert int(np.argmax(logits))==report["greedy_next_token_id"]
+          assert report["full_vocabulary_logits_executed"] is True
+          assert report["next_token_greedy_selected"] is True
+          assert report["autoregressive_decoder_step_executed"] is False
+          nxt=json.loads(next_path.read_text())
+          assert nxt["token_id"]==report["greedy_next_token_id"]
+          assert len(nxt["vector"])==7168
+          verification={
+            "status":"PASS_KIMI_FULL_VOCAB_LOGITS_AND_GREEDY_TOKEN",
+            "vocabulary_size":len(logits),
+            "logits_bytes":logits_path.stat().st_size,
+            "logits_sha256":report["logits_sha256"],
+            "greedy_next_token_id":int(np.argmax(logits)),
+            "next_token_embedding_sha256":nxt["source_row_sha256"],
+            "full_vocabulary_logits_executed":True,
+            "next_token_greedy_selected":True,
+            "autoregressive_decoder_step_executed":False,
+            "weights_compressed_or_modified":False,
+            "training_or_weight_transfer_performed":False
+          }
+          Path("kimi-lm-head-projection-verification.json").write_text(json.dumps(verification,indent=2)+"\n")
+          print(json.dumps(verification,indent=2))
+          PY
+
+      - name: Upload streamed logits and greedy next-token result
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-full-vocab-logits-greedy-token
+          path: |
+            kimi-full-vocabulary-logits.f32
+            kimi-greedy-next-token-embedding.json
+            kimi-lm-head-projection-report.json
+            kimi-lm-head-projection-verification.json
+          if-no-files-found: error
