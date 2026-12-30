@@ -1,0 +1,227 @@
+name: NeuroCore Kimi one-token autoregressive continuation
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - '.github/workflows/neurocore_kimi_greedy_continuation.yml'
+  workflow_dispatch:
+    inputs:
+      state_run_id:
+        description: "Verified committed attention-state run"
+        required: false
+        type: string
+        default: "52664190410"
+      token_run_id:
+        description: "Verified full-vocabulary greedy token artifact run"
+        required: false
+        type: string
+        default: "52667204379"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-kimi-greedy-continuation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  continue-one-token:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      STATE_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.state_run_id || '52664190410' }}
+      TOKEN_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.token_run_id || '52667204379' }}
+    steps:
+      - name: Checkout NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned CPU dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3" "huggingface_hub==0.30.2" "transformers==4.51.3" "tiktoken==0.9.0" "safetensors==0.5.3" "blobfile==3.0.0" "protobuf==5.29.3"
+
+      - name: Download and verify prior state, selected token, and NCMAP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$STATE_RUN_ID" -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-final-committed-attention-state -D final_state
+          gh run download "$TOKEN_RUN_ID" -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-full-vocab-logits-greedy-token -D next_token
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-2p8t-complete-tensor-map -D map_artifact
+          MAP=$(find "$PWD/map_artifact" -name 'kimi-full-global-atom-map.ncmap' -print -quit)
+          test -n "$MAP"
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          root=Path("final_state")
+          manifest=json.loads((root/"committed_state/manifest.json").read_text())
+          state_report=json.loads((root/"neurocore-kimi-final-state-verification.json").read_text())
+          token_report=json.loads(Path("next_token/kimi-lm-head-projection-verification.json").read_text())
+          token=json.loads(Path("next_token/kimi-greedy-next-token-embedding.json").read_text())
+          tensor=root/"committed_state/attention_state.safetensors"
+          assert manifest["model_id"]=="moonshotai/Kimi-K3.1-Pro"
+          assert manifest["revision"]=="c51ef0766d2cef8b78c972f97710245f9866c939"
+          assert manifest["token_history"]==[30] and manifest["committed_tokens"]=="1"
+          assert hashlib.sha256(tensor.read_bytes()).hexdigest()==manifest["tensor_sha256"]
+          assert state_report["status"]=="PASS_KIMI_FINAL_COMMITTED_STATE_SAVE_RELOAD"
+          assert state_report["complete_attention_state"] is True
+          assert token_report["status"]=="PASS_KIMI_FULL_VOCAB_LOGITS_AND_GREEDY_TOKEN"
+          assert token_report["vocabulary_size"]==163840 and token_report["greedy_next_token_id"]==11
+          assert token["token_id"]==11 and len(token["vector"])==7168
+          print("PASS state token history [30]; greedy continuation token 11 embedding verified")
+          PY
+          python -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); assert p.read_bytes()[:8] == bytes.fromhex("4e434d4150310000"); print("PASS NCMAP",p.stat().st_size)' "$MAP"
+          echo "MAP=$MAP" >> "$GITHUB_ENV"
+
+      - name: Execute token 11 through all 93 real decoder layers
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HOME: ${{ runner.temp }}/hf-cache
+        run: |
+          set -euo pipefail
+          python neurocore_kimi_93_layer_attnres_real_smoke.py \
+            --map "$MAP" \
+            --input-vector-json ../../next_token/kimi-greedy-next-token-embedding.json \
+            --state-checkpoint-input ../../final_state/committed_state \
+            --state-checkpoint-output ../../continued_state \
+            --output-vector-json ../../neurocore-kimi-token11-output-vector.json \
+            --output ../../neurocore-kimi-token11-continuation-report.json \
+            --cache ../../neurocore-kimi-93-layer-attnres-cache \
+            --max-common-payload-bytes 150000000000 \
+            --max-expert-payload-bytes 500000000 \
+            --route-trace-output ../../neurocore-kimi-token11-route-trace.json
+
+      - name: Verify two-token state, vector and all real routing events
+        working-directory: models/neurocore_edge
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          from neurocore_kimi_incremental_state import KimiIncrementalStateBank
+          root=Path("../../continued_state")
+          report=json.loads(Path("../../neurocore-kimi-token11-continuation-report.json").read_text())
+          vector=json.loads(Path("../../neurocore-kimi-token11-output-vector.json").read_text())
+          route=json.loads(Path("../../neurocore-kimi-token11-route-trace.json").read_text())
+          manifest=json.loads((root/"manifest.json").read_text())
+          tensor=root/manifest["tensor_file"]
+          digest=hashlib.sha256(tensor.read_bytes()).hexdigest()
+          assert report["status"]=="PASS_REAL_KIMI_93_LAYER_INCREMENTAL_TOKEN_SEQUENCE"
+          assert report["executed_layer_indices_per_token"]==list(range(93))
+          assert report["input_token_ids"]==[11]
+          assert report["context_token_ids_before_step"]==[30]
+          assert report["greedy_continuation_step"] is True
+          assert report["autoregressive_generation"] is True
+          assert report["full_vocabulary_logits_executed"] is False
+          assert report["next_token_sampled"] is False
+          coverage=report["state_coverage"]
+          assert coverage["complete_attention_state"] is True
+          assert coverage["committed_tokens"]==2
+          assert coverage["kda_layer_count"]==69 and coverage["dsa_layer_count"]==24
+          saved=report["state_checkpoint"]
+          assert saved["status"]=="PASS_KIMI_INCREMENTAL_STATE_CHECKPOINT"
+          assert saved["tensor_sha256"]==manifest["tensor_sha256"]==digest
+          assert manifest["token_history"]==[30,11] and manifest["committed_tokens"]=="2"
+          restored=KimiIncrementalStateBank.load(root)
+          rc=restored.coverage()
+          assert rc["complete_attention_state"] is True and rc["committed_tokens"]==2
+          assert rc["kda_layer_count"]==69 and rc["dsa_layer_count"]==24
+          assert vector["status"]=="PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS"
+          assert vector["dimensions"]==[1,7168]
+          assert vector["state_coverage"]["committed_tokens"]==2
+          assert vector["state_checkpoint"]["tensor_sha256"]==digest
+          assert vector["autoregressive_generation"] is True
+          assert route["status"]=="PASS_REAL_KIMI_HIDDEN_STATE_ROUTING_TRACE"
+          assert route["route_event_count"]==92 and route["expected_route_event_count"]==92
+          verification={
+            "status":"PASS_KIMI_GREEDY_TOKEN11_93_LAYER_CONTINUATION",
+            "context_token_ids_before_step":[30],
+            "new_input_token_id":11,
+            "committed_token_history":[30,11],
+            "all_93_layers_executed":True,
+            "kda_layers":69,
+            "dsa_layers":24,
+            "complete_attention_state":True,
+            "route_events":92,
+            "state_safetensors_bytes":tensor.stat().st_size,
+            "state_safetensors_sha256":digest,
+            "decoder_vector_dimensions":vector["dimensions"],
+            "autoregressive_generation":True,
+            "full_vocabulary_logits_executed":False,
+            "next_token_sampled":False,
+            "weights_compressed_or_modified":False,
+            "training_or_weight_transfer_performed":False
+          }
+          Path("../../neurocore-kimi-token11-continuation-verification.json").write_text(json.dumps(verification,indent=2)+"\n")
+          print(json.dumps(verification,indent=2))
+          PY
+
+      - name: Compute next full-vocabulary greedy token
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HOME: ${{ runner.temp }}/hf-cache
+        run: |
+          set -euo pipefail
+          python neurocore_kimi_lm_head_projection.py \
+            --map "$MAP" \
+            --decoder-vector ../../neurocore-kimi-token11-output-vector.json \
+            --output-logits ../../neurocore-kimi-token11-full-vocabulary-logits.f32 \
+            --output-next-token ../../neurocore-kimi-next-greedy-embedding.json \
+            --output-report ../../neurocore-kimi-token11-lm-head-report.json \
+            --cache ../../neurocore-kimi-lm-head-cache \
+            --rows-per-chunk 512 \
+            --top-k 10
+
+      - name: Verify next token and upload continuation artifacts
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          import numpy as np
+          report=json.loads(Path("neurocore-kimi-token11-lm-head-report.json").read_text())
+          logits_path=Path("neurocore-kimi-token11-full-vocabulary-logits.f32")
+          logits=np.fromfile(logits_path,dtype="<f4")
+          nxt=json.loads(Path("neurocore-kimi-next-greedy-embedding.json").read_text())
+          assert report["status"]=="PASS_KIMI_FULL_VOCABULARY_LM_HEAD_GREEDY_PROJECTION"
+          assert report["rows_projected"]==163840 and report["vocabulary_size"]==163840
+          assert logits.shape==(163840,) and np.isfinite(logits).all()
+          digest=hashlib.sha256(logits_path.read_bytes()).hexdigest()
+          assert digest==report["logits_sha256"]
+          assert int(np.argmax(logits))==report["greedy_next_token_id"]==nxt["token_id"]
+          assert len(nxt["vector"])==7168
+          print(json.dumps({
+            "status":"PASS_KIMI_NEXT_GREEDY_TOKEN_AFTER_TOKEN11",
+            "token11_input_full_vocab_logits":True,
+            "next_greedy_token_id":nxt["token_id"],
+            "logits_sha256":digest,
+            "logits_bytes":logits_path.stat().st_size,
+            "next_embedding_sha256":nxt["source_row_sha256"]
+          },indent=2))
+          PY
+      - name: Upload two-token state and next greedy token
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-autoregressive-continuation-token11
+          path: |
+            continued_state/**
+            neurocore-kimi-token11-output-vector.json
+            neurocore-kimi-token11-continuation-report.json
+            neurocore-kimi-token11-continuation-verification.json
+            neurocore-kimi-token11-route-trace.json
+            neurocore-kimi-token11-full-vocabulary-logits.f32
+            neurocore-kimi-token11-lm-head-report.json
+            neurocore-kimi-next-greedy-embedding.json
+          if-no-files-found: error
