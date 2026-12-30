@@ -36,7 +36,7 @@ REVISION = "c51ef0766d2cef8b78c972f97710245f9866c939"
 PLAN_SCHEMA = "neurocore.kimi.family_wide_weight_sample_plan.v1"
 WORKER_SCHEMA = "neurocore.kimi.decoded_family_weight_sample_shard.v1"
 WORKER_STATUS = "PASS_REAL_WEIGHT_FAMILY_SAMPLES_DECODED"
-REPORT_SCHEMA = "neurocore.kimi.real_sampled_nc baf3_map.v1".replace(" ", "")
+REPORT_SCHEMA = "neurocore.kimi.real_sampled_ncbaf3_map.v1"
 ATOM_DIM = 32
 
 
@@ -366,14 +366,13 @@ def build_real_sampled_map(
         "reconstruction_metrics": reconstruction,
         "map_archive_bytes": output_map.stat().st_size,
         "map_archive_sha256": _sha(output_map.read_bytes()),
-        "nc baf3_archive_format": archive_stats["format"],
+        "archive_format": archive_stats["format"],
         "complete_target_tensor_mapped": False,
         "complete_model_weights_mapped": False,
         "full_model_inference_ready": False,
         "fidelity": "approximate",
         "worker_artifacts": worker_reports,
     }
-    report["nc baf3_archive_format"] = report.pop("nc baf3_archive_format")
     report_path.write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
