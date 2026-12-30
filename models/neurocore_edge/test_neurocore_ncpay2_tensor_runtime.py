@@ -51,50 +51,135 @@ class RuntimeTests(unittest.TestCase):
             with self.assertRaises(NCPAY2TensorRuntimeError): NCPAY2TensorRuntime(broken)
 
     def test_archive_backed_router_and_two_selected_experts_end_to_end(self):
-        from neurocore_kimi_cpu_moe import KimiCpuMoERuntime, KimiLocalLayerKeys, KimiLocalMoEBlock
+        from neurocore_kimi_cpu_moe import (
+            KimiCpuMoERuntime, KimiLocalLayerKeys, KimiLocalMoEBlock,
+        )
+
         with tempfile.TemporaryDirectory() as d:
-            root=Path(d)
-            # Two experts, hidden=2, latent=2, intermediate=2; MXFP4 payload encodes 1.0.
-            tensors={
-              "layer.router": (struct.pack("<4f",1.0,0.0,0.0,1.0),"F32",[2,2],"native"),
-              "layer.bias": (struct.pack("<2f",0.0,0.0),"F32",[2],"native"),
-              "layer.latent_down": (struct.pack("<4f",1.0,0.0,0.0,1.0),"F32",[2,2],"native"),
-              "layer.latent_up": (struct.pack("<4f",1.0,0.0,0.0,1.0),"F32",[2,2],"native"),
-              "layer.norm": (struct.pack("<2f",1.0,1.0),"F32",[2],"native"),
+            root = Path(d)
+            hidden = 32
+
+            def f32(values):
+                return struct.pack("<" + "f" * len(values), *values)
+
+            router = [0.0] * (2 * hidden)
+            router[0] = 1.0
+            router[hidden + 1] = 1.0
+            identity = [
+                1.0 if row == col else 0.0
+                for row in range(hidden) for col in range(hidden)
+            ]
+            tensors = {
+                "layer.router": (f32(router), "F32", [2, hidden], "native", "router"),
+                "layer.bias": (f32([0.0, 0.0]), "F32", [2], "native", "router"),
+                "layer.latent_down": (f32(identity), "F32", [hidden, hidden], "native", "routed_latent"),
+                "layer.latent_up": (f32(identity), "F32", [hidden, hidden], "native", "routed_latent"),
+                "layer.norm": (f32([1.0] * hidden), "F32", [hidden], "native", "routed_latent"),
             }
-            for e in range(2):
-                for role in ("gate","up","down"):
-                    tensors[f"layer.experts.{e}.{role}.weight_packed"]=(bytes([0x11]*16),"U8",[1,16],"mxfp4_packed")
-                    tensors[f"layer.experts.{e}.{role}.weight_scale"]=(bytes([127]),"U8",[1,1],"mxfp4_e8m0_scale")
-            rows=[]; parts=[]
-            for wid,(name,(raw,dtype,shape,storage)) in enumerate(tensors.items()):
-                part=bytearray(MAGIC); chunks=[]
-                for ci,off in enumerate(range(0,len(raw),16)):
-                    b,ch=record(name,ci,off,raw[off:off+16]); ch["archive_offset"]=len(part); part.extend(b); chunks.append(ch)
-                meta={"tensor":name,"worker_id":wid,"dtype":dtype,"shape":shape,"storage_kind":storage,
-                      "source_payload_start":0,"source_payload_bytes":len(raw),"source_payload_sha256":hashlib.sha256(raw).hexdigest(),"chunks":chunks}
-                if ".experts." in name:
-                    meta.update({"role":"routed_expert","layer":0,"expert":int(name.split(".")[2])})
-                rows.append(meta); parts.append(bytes(part))
-            parts.extend([MAGIC+b"\0" for _ in range(20-len(parts))])
-            manifest={"schema":SCHEMA,"status":"PASS_SELF_CONTAINED_FULL_WEIGHT_PAYLOAD_ARCHIVE","model_id":"tiny","source_revision":"test","index_sha256":"a"*64,"worker_count":20,"tensor_count":len(rows),"raw_weight_payload_bytes":sum(len(x[0]) for x in tensors.values()),"worker_parts":[{"worker_id":i,"file":f"w{i}","bytes":len(p),"sha256":hashlib.sha256(p).hexdigest(),"data_offset":sum(len(x) for x in parts[:i])} for i,p in enumerate(parts)],"tensor_records":rows}
-            mb=json.dumps(manifest,sort_keys=True,separators=(",",":")).encode(); archive=root/"moe.ncpay"
-            archive.write_bytes(MAGIC+struct.pack("<Q",len(mb))+mb+b"".join(parts))
-            with NCPAY2TensorRuntime(archive,cache_bytes=4096) as rt:
-                experts={}
-                for e in range(2):
-                    prefix=f"layer.experts.{e}"
-                    experts[e]=__import__("neurocore_kimi_cpu_moe").KimiExpertTensorKeys(
-                        f"{prefix}.gate.weight_packed",f"{prefix}.up.weight_packed",f"{prefix}.down.weight_packed")
-                er=KimiCpuMoERuntime(rt,experts,top_k=2)
-                keys=KimiLocalLayerKeys("layer.router","layer.bias","layer.latent_down","layer.latent_up","layer.norm")
-                block=KimiLocalMoEBlock(rt,er,keys,layer_index=0,num_experts=2,top_k=2,hidden_size=2,routed_hidden_size=2,moe_intermediate_size=1,latent_moe_use_norm=True)
-                result=block.forward([1.0,2.0])
-                self.assertEqual(result["status"],"PASS_KIMI_LOCAL_ROUTER_LATENT_MOE_CPU")
-                self.assertEqual(result["routing"]["expert_ids"],[0,1])
-                self.assertEqual(len(result["output"]),2)
+
+            # One MXFP4 group stores 32 logical values (16 packed bytes) per row.
+            packed = bytes([0x11] * (hidden * 16))
+            scales = bytes([127] * hidden)
+            for expert_id in range(2):
+                for role in ("w1", "w3", "w2"):
+                    base = f"layer.experts.{expert_id}.{role}"
+                    tensors[f"{base}.weight_packed"] = (
+                        packed, "U8", [hidden, 16], "mxfp4_packed", "routed_expert",
+                    )
+                    tensors[f"{base}.weight_scale"] = (
+                        scales, "U8", [hidden, 1], "mxfp4_e8m0_scale", "routed_expert",
+                    )
+
+            rows = []
+            parts = []
+            for worker_id, (name, spec) in enumerate(tensors.items()):
+                raw, dtype, shape, storage, role = spec
+                part = bytearray(MAGIC)
+                blob, chunk = record(name, 0, 0, raw)
+                chunk["archive_offset"] = len(part)
+                part.extend(blob)
+                row = {
+                    "tensor": name,
+                    "name": name,
+                    "worker_id": worker_id,
+                    "dtype": dtype,
+                    "shape": shape,
+                    "storage_kind": storage,
+                    "role": role,
+                    "layer": 0,
+                    "source_payload_start": 0,
+                    "source_payload_bytes": len(raw),
+                    "source_payload_sha256": hashlib.sha256(raw).hexdigest(),
+                    "chunks": [chunk],
+                }
+                if role == "routed_expert":
+                    row["expert"] = int(name.split(".")[2])
+                rows.append(row)
+                parts.append(bytes(part))
+
+            parts.extend([MAGIC + b"\\0" for _ in range(20 - len(parts))])
+            worker_parts = []
+            offset = 0
+            for worker_id, part in enumerate(parts):
+                worker_parts.append({
+                    "worker_id": worker_id,
+                    "file": f"worker-{worker_id}.part",
+                    "bytes": len(part),
+                    "sha256": hashlib.sha256(part).hexdigest(),
+                    "data_offset": offset,
+                })
+                offset += len(part)
+
+            manifest = {
+                "schema": SCHEMA,
+                "status": "PASS_SELF_CONTAINED_FULL_WEIGHT_PAYLOAD_ARCHIVE",
+                "model_id": "tiny-kimi-moe",
+                "source_revision": "test",
+                "index_sha256": "a" * 64,
+                "worker_count": 20,
+                "tensor_count": len(rows),
+                "raw_weight_payload_bytes": sum(len(spec[0]) for spec in tensors.values()),
+                "worker_parts": worker_parts,
+                "tensor_records": rows,
+            }
+            manifest_bytes = json.dumps(
+                manifest, sort_keys=True, separators=(",", ":")
+            ).encode()
+            archive = root / "moe.ncpay"
+            archive.write_bytes(
+                MAGIC + struct.pack("<Q", len(manifest_bytes))
+                + manifest_bytes + b"".join(parts)
+            )
+
+            with NCPAY2TensorRuntime(archive, cache_bytes=65536) as rt:
+                catalog = {"tensors": {row["tensor"]: row for row in rows}}
+                expert_runtime = KimiCpuMoERuntime.from_tensor_catalog(
+                    rt, catalog, layer_index=0, expert_ids=[0, 1], top_k=2,
+                )
+                keys = KimiLocalLayerKeys(
+                    "layer.router", "layer.bias", "layer.latent_down",
+                    "layer.latent_up", "layer.norm",
+                )
+                block = KimiLocalMoEBlock(
+                    rt, expert_runtime, keys,
+                    layer_index=0, num_experts=2, top_k=2,
+                    hidden_size=hidden, routed_hidden_size=hidden,
+                    moe_intermediate_size=hidden, latent_moe_use_norm=True,
+                )
+                hidden_states = [1.0, 0.5] + [0.0] * (hidden - 2)
+                result = block.forward(hidden_states)
+
+                self.assertEqual(
+                    result["status"], "PASS_KIMI_LOCAL_ROUTER_LATENT_MOE_CPU"
+                )
+                self.assertEqual(result["routing"]["expert_ids"], [0, 1])
+                self.assertEqual(len(result["output"]), hidden)
                 self.assertTrue(all(math.isfinite(x) for x in result["output"]))
-                self.assertTrue(result["safety"]["router_logits_computed_from_local_mapped_weights"])
-                self.assertGreater(rt.stats()["payload_bytes_read"],0)
+                self.assertTrue(
+                    result["safety"]["router_logits_computed_from_local_mapped_weights"]
+                )
+                self.assertTrue(result["safety"]["expert_weights_read_on_demand"])
+                self.assertEqual(rt.stats()["network_calls"], 0)
+                self.assertGreater(rt.stats()["payload_bytes_read"], 0)
 
 if __name__=="__main__": unittest.main()
