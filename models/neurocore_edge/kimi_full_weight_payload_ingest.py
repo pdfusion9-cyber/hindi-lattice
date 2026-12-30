@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resumable, bounded-memory ingestion of pinned Kimi Safetensors payload bytes.
+"""Bounded-memory ingestion of pinned Kimi Safetensors payload bytes.
 
 This stage deliberately stores the original tensor bytes as compressed archive
 chunks. It does not claim that a tiny metadata map can regenerate arbitrary
@@ -62,7 +62,7 @@ def write_record(out: BinaryIO, tensor_name: str, chunk_index: int,
 
 def ingest(catalog_path: Path, output_dir: Path, *, token: str|None,
            worker_count: int, worker_index: int, chunk_bytes: int,
-           compression_level: int, resume: bool) -> dict[str,Any]:
+           compression_level: int) -> dict[str,Any]:
     catalog=json.loads(catalog_path.read_text(encoding="utf-8"))
     if catalog.get("schema")!="neurocore.kimi.global_atom_fabric.tensor_map.v1":
         raise PayloadIngestError("unsupported complete tensor map")
@@ -77,20 +77,13 @@ def ingest(catalog_path: Path, output_dir: Path, *, token: str|None,
     assigned=[name for i,name in enumerate(names) if i%20==worker_index]
     part=output_dir/f"kimi-payload-worker-{worker_index:02d}.ncpay.part"
     manifest_path=output_dir/f"kimi-payload-worker-{worker_index:02d}.json"
-    completed={}
-    if resume and manifest_path.is_file():
-        try:
-            old=json.loads(manifest_path.read_text())
-            if old.get("source_revision")==REVISION and old.get("index_sha256")==EXPECTED_INDEX_SHA256:
-                completed={r["tensor"]:r for r in old.get("tensor_records",[])}
-        except (OSError,json.JSONDecodeError,KeyError):
-            completed={}
+    max_tensor_bytes=max(int(row["payload_bytes"]) for row in catalog["tensors"].values())
+    if max_tensor_bytes < 1:
+        raise PayloadIngestError("catalog contains no positive tensor payload sizes")
+    # max_tensor_bytes is only a safety ceiling; iter_tensor_bytes still streams
+    # source bytes in bounded chunk_bytes blocks and never joins a whole tensor.
     loader=KimiOnDemandTensorLoader(catalog,token=token,cache_bytes=0,
-        max_tensor_bytes=chunk_bytes,chunk_bytes=chunk_bytes)
-    # Resume uses per-tensor digest records; to avoid corrupt partial stream,
-    # rebuild this worker part deterministically from the catalog on rerun.
-    if completed:
-        completed={}
+        max_tensor_bytes=max_tensor_bytes,chunk_bytes=chunk_bytes)
     records=[]
     raw_total=compressed_total=0
     with part.open("wb") as out:
@@ -125,7 +118,7 @@ def ingest(catalog_path: Path, output_dir: Path, *, token: str|None,
         "archive_part_bytes":part.stat().st_size,"archive_part_sha256":sha256_file(part),
         "tensor_records":records,"runtime_source_fetch_required_for_ingested_tensors":False,
         "lossless_payload_storage":True,"decoded_tensor_byte_exactness":True,
-        "full_model_inference_ready":False,"scope":"one of 20 payload-ingest partitions; no model runtime attached",
+        "full_model_inference_ready":False,"chunk_bytes":chunk_bytes,"max_tensor_bytes_allowed":max_tensor_bytes,"scope":"one of 20 payload-ingest partitions; no model runtime attached",
     }
     manifest_path.write_text(json.dumps(report,sort_keys=True,indent=2)+"\n",encoding="utf-8")
     return report
@@ -136,13 +129,27 @@ def merge(worker_dir: Path, output: Path) -> dict[str,Any]:
     manifests=sorted(worker_dir.glob("kimi-payload-worker-*.json"))
     if len(paths)!=20 or len(manifests)!=20:
         raise PayloadIngestError("full archive merge requires all 20 worker parts and manifests")
-    rows=[json.loads(p.read_text()) for p in manifests]
-    if sorted(int(r["worker_id"]) for r in rows)!=list(range(20)):
+    reports=[json.loads(p.read_text()) for p in manifests]
+    by_worker={int(r.get("worker_id",-1)):r for r in reports}
+    if len(by_worker)!=20 or set(by_worker)!=set(range(20)):
         raise PayloadIngestError("worker IDs are missing or duplicated")
+    parts_by_worker={int(p.name.split("-")[3].split(".")[0]):p for p in paths}
+    if len(parts_by_worker)!=20 or set(parts_by_worker)!=set(range(20)):
+        raise PayloadIngestError("worker part filenames do not cover IDs 0..19")
+    rows=[by_worker[i] for i in range(20)]
+    paths=[parts_by_worker[i] for i in range(20)]
     if any(r["source_revision"]!=REVISION or r["index_sha256"]!=EXPECTED_INDEX_SHA256 for r in rows):
         raise PayloadIngestError("workers used different checkpoint revision/index")
     if any(r["status"]!="PASS_SELF_CONTAINED_WEIGHT_PAYLOAD_WORKER" for r in rows):
         raise PayloadIngestError("worker archive is not marked complete")
+    for report, part in zip(rows, paths):
+        if int(report["archive_part_bytes"])!=part.stat().st_size:
+            raise PayloadIngestError(f"worker {report['worker_id']}: part size differs from manifest")
+        if sha256_file(part)!=report["archive_part_sha256"]:
+            raise PayloadIngestError(f"worker {report['worker_id']}: part SHA-256 differs from manifest")
+        with part.open("rb") as stream:
+            if stream.read(len(MAGIC))!=MAGIC:
+                raise PayloadIngestError(f"worker {report['worker_id']}: invalid NCPAY part magic")
     tensor_names=[t["tensor"] for r in rows for t in r["tensor_records"]]
     if len(tensor_names)!=len(set(tensor_names)) or len(tensor_names)!=497340:
         raise PayloadIngestError(f"full tensor coverage mismatch: {len(tensor_names)} unique names")
@@ -186,10 +193,10 @@ def main()->int:
     w.add_argument("--catalog",type=Path,required=True);w.add_argument("--output-dir",type=Path,required=True)
     w.add_argument("--worker-count",type=int,default=20);w.add_argument("--worker-index",type=int,required=True)
     w.add_argument("--chunk-bytes",type=int,default=DEFAULT_CHUNK);w.add_argument("--compression-level",type=int,default=6)
-    w.add_argument("--resume",action="store_true");w.add_argument("--token",default=None)
+    w.add_argument("--token",default=None)
     m=sub.add_parser("merge");m.add_argument("--worker-dir",type=Path,required=True);m.add_argument("--output",type=Path,required=True)
     a=parser.parse_args()
     result=ingest(a.catalog,a.output_dir,token=a.token,worker_count=a.worker_count,worker_index=a.worker_index,
-      chunk_bytes=a.chunk_bytes,compression_level=a.compression_level,resume=a.resume) if a.command=="worker" else merge(a.worker_dir,a.output)
+      chunk_bytes=a.chunk_bytes,compression_level=a.compression_level) if a.command=="worker" else merge(a.worker_dir,a.output)
     print(json.dumps(result,sort_keys=True,indent=2));return 0
 if __name__=="__main__": raise SystemExit(main())
