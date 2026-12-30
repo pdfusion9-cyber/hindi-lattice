@@ -369,8 +369,9 @@ def build_real_sampled_map(
         fidelity="approximate",
         exact=False,
     )
-    generator_manifest["mapping_scope"] = "one real sampled tensor slice per operation family"
+    generator_manifest["mapping_scope"] = "stratified real sampled tensor slices per operation family"
     generator_manifest["target_task_id"] = target_task_id
+    generator_manifest["samples_per_family_limit"] = samples_per_family
     generator_manifest["mapped_task_ids"] = sorted(selected_task_ids)
     generator_manifest["mapped_operation_families"] = sorted({
         metadata["operation_family"] for metadata in tensor_task_metadata.values()
@@ -400,7 +401,6 @@ def build_real_sampled_map(
         "samples_per_family_limit": samples_per_family,
         "selected_task_counts_by_family": family_sample_counts,
         "mapped_task_ids": sorted(selected_task_ids),
-    generator_manifest["samples_per_family_limit"] = samples_per_family,
         "mapped_operation_families": sorted({
             metadata["operation_family"] for metadata in tensor_task_metadata.values()
         }),
