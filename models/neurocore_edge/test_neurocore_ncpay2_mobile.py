@@ -14,7 +14,7 @@ from pathlib import Path
 
 import neurocore_ncpay2_mobile as mobile
 
-MAGIC = b"NCPAY2\\0\\0"
+MAGIC = bytes((78, 67, 80, 65, 89, 50, 0, 0))
 SCHEMA = "neurocore.kimi.self_contained_weight_payload.v2"
 MODEL_ID = "moonshotai/Kimi-K3.1-Pro"
 REVISION = "c51ef0766d2cef8b78c972f97710245f9866c939"
