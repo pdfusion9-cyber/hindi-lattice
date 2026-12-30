@@ -1,0 +1,36 @@
+name: NeuroCore exact self-contained parameter atom map
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_exact_parameter_map.py
+      - models/neurocore_edge/test_neurocore_exact_parameter_map.py
+      - .github/workflows/neurocore_exact_parameter_map.yml
+  pull_request:
+    paths:
+      - models/neurocore_edge/neurocore_exact_parameter_map.py
+      - models/neurocore_edge/test_neurocore_exact_parameter_map.py
+      - .github/workflows/neurocore_exact_parameter_map.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exact-map-cpu-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile exact atom map and tests
+        run: python -m py_compile models/neurocore_edge/neurocore_exact_parameter_map.py models/neurocore_edge/test_neurocore_exact_parameter_map.py
+      - name: Run exact map-only roundtrip, cross-tensor sharing and corruption tests
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: python -m unittest -v test_neurocore_exact_parameter_map.py
