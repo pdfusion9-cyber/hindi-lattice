@@ -1,0 +1,67 @@
+name: NeuroCore exact real Kimi source-sample atom map
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - models/neurocore_edge/neurocore_exact_kimi_sample_map.py
+      - models/neurocore_edge/neurocore_exact_parameter_map.py
+      - models/neurocore_edge/kimi_live_checkpoint_probe.py
+      - models/neurocore_edge/kimi_mxfp4_sample_worker.py
+      - .github/workflows/neurocore_exact_kimi_sample_map.yml
+  pull_request:
+    paths:
+      - models/neurocore_edge/neurocore_exact_kimi_sample_map.py
+      - models/neurocore_edge/neurocore_exact_parameter_map.py
+      - models/neurocore_edge/kimi_live_checkpoint_probe.py
+      - models/neurocore_edge/kimi_mxfp4_sample_worker.py
+      - .github/workflows/neurocore_exact_kimi_sample_map.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exact-real-source-sample-map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned Kimi range-loader dependencies
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download verified real Kimi worker sample artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-family-samples-worker-0
+          run-id: 52480991765
+          github-token: \${{ github.token }}
+          path: artifacts/historical-worker
+      - name: Fetch original source ranges, build exact atom map, and verify map-only recovery
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+        run: |
+          set -euo pipefail
+          worker_zip="$(find ../../artifacts/historical-worker -type f -name '*.zip' -print -quit)"
+          test -n "$worker_zip"
+          python neurocore_exact_kimi_sample_map.py \
+            --worker-zip "$worker_zip" \
+            --output-map ../../artifacts/neurocore-kimi-real-samples.ncatm \
+            --report ../../artifacts/neurocore-kimi-real-samples-map-report.json \
+            --atom-bytes 4096 \
+            --concurrency 8
+      - name: Upload real-source atom map and verification report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-exact-real-sample-atom-map
+          path: |
+            artifacts/neurocore-kimi-real-samples.ncatm
+            artifacts/neurocore-kimi-real-samples-map-report.json
+          if-no-files-found: error
+          retention-days: 90
