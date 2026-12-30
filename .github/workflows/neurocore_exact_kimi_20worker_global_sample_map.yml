@@ -38,7 +38,7 @@ jobs:
         with:
           name: neurocore-kimi-family-weight-sampling-plan
           run-id: 52480991765
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           path: artifacts/plan
       - name: Download 20 worker sample archives
         uses: actions/download-artifact@v4
@@ -46,12 +46,12 @@ jobs:
           pattern: neurocore-kimi-family-samples-worker-*
           run-id: 52480991765
           merge-multiple: true
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           path: artifacts/workers
       - name: Build global canonical atom map and prove exact map-only reconstruction
         working-directory: models/neurocore_edge
         env:
-          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_HUB_DISABLE_XET: "1"
         run: |
           set -euo pipefail
