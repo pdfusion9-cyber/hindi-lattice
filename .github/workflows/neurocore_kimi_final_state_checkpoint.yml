@@ -1,0 +1,182 @@
+name: NeuroCore Kimi final committed attention-state checkpoint
+
+on:
+  push:
+    branches:
+      - feat/neurocore-dna-helix-map-v1-20261226
+    paths:
+      - '.github/workflows/neurocore_kimi_final_state_checkpoint.yml'
+  workflow_dispatch:
+    inputs:
+      prior_run_id:
+        description: "Verified layer-91 run with cursor 92"
+        required: false
+        type: string
+        default: "52582770047"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: neurocore-kimi-final-state-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  finalize-and-persist:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PRIOR_RUN_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.prior_run_id || '52582770047' }}
+    steps:
+      - name: Checkout pinned NeuroCore branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned CPU dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.1.3" "requests==2.32.3" "huggingface_hub==0.30.2" "transformers==4.51.3" "tiktoken==0.9.0" "safetensors==0.5.3" "blobfile==3.0.0" "protobuf==5.29.3"
+
+      - name: Download decoder-compatible NCMAP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51983397290 -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-2p8t-complete-tensor-map -D artifacts
+          MAP=$(find "$PWD/artifacts" -name 'kimi-full-global-atom-map.ncmap' -print -quit)
+          test -n "$MAP"
+          python -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); assert p.read_bytes()[:8] == bytes.fromhex("4e434d4150310000"); print("PASS NCMAP",p.stat().st_size)' "$MAP"
+          echo "MAP=$MAP" >> "$GITHUB_ENV"
+
+      - name: Download and verify layer-91 in-flight checkpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$PRIOR_RUN_ID"
+          gh run download "$PRIOR_RUN_ID" -R pdfusion9-cyber/hindi-lattice -n neurocore-kimi-real-layer-chunk-state -D prior
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          base=Path("prior")
+          report=json.loads((base/"neurocore-kimi-real-layer-chunk-report.json").read_text())
+          manifest=json.loads((base/"inflight/manifest.json").read_text())
+          runtime=json.loads((base/"inflight/decoder_runtime.json").read_text())
+          token=json.loads((base/"kimi-k31-real-token-vector.json").read_text())
+          tensor=base/"inflight/inflight_state.safetensors"
+          assert report["status"]=="IN_PROGRESS_REAL_KIMI_93_LAYER_INFLIGHT_CHUNK"
+          assert report["start_layer"]==91 and report["stop_layer"]==91
+          assert report["next_layer_index"]==92 and report["route_event_count"]==91
+          assert manifest["model_id"]=="moonshotai/Kimi-K3.1-Pro"
+          assert manifest["revision"]=="c51ef0766d2cef8b78c972f97710245f9866c939"
+          assert manifest["state_mode"]=="inflight_token_step"
+          assert int(manifest["pending_token_id"])==30 and int(manifest["pending_position"])==0
+          assert runtime["next_layer_index"]==92 and len(runtime["route_trace_events"])==91
+          assert token["token_id"]==30 and len(token["vector"])==7168
+          digest=hashlib.sha256(tensor.read_bytes()).hexdigest()
+          assert digest==manifest["tensor_sha256"]
+          assert len(manifest["updated_kda_layers"])==69
+          assert len(manifest["updated_dsa_layers"])==23
+          print("PASS layer-91 source checkpoint; cursor=92; tensor sha256="+digest)
+          PY
+
+      - name: Execute final real Kimi layer and save committed state
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HOME: ${{ runner.temp }}/hf-cache
+        run: |
+          set -euo pipefail
+          python neurocore_kimi_93_layer_attnres_real_smoke.py \
+            --map "$MAP" \
+            --input-vector-json ../../prior/kimi-k31-real-token-vector.json \
+            --inflight-checkpoint-input ../../prior/inflight \
+            --max-layers-per-chunk 1 \
+            --state-checkpoint-output ../../committed_state \
+            --output-vector-json ../../neurocore-kimi-final-output-vector.json \
+            --output ../../neurocore-kimi-final-state-report.json \
+            --cache ../../neurocore-kimi-93-layer-attnres-cache \
+            --max-common-payload-bytes 150000000000 \
+            --max-expert-payload-bytes 500000000 \
+            --route-trace-output ../../neurocore-kimi-final-route-trace.json
+
+      - name: Reload and verify complete committed state checkpoint
+        working-directory: models/neurocore_edge
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          from neurocore_kimi_incremental_state import KimiIncrementalStateBank
+          root=Path("../../committed_state")
+          report=json.loads(Path("../../neurocore-kimi-final-state-report.json").read_text())
+          vector=json.loads(Path("../../neurocore-kimi-final-output-vector.json").read_text())
+          route=json.loads(Path("../../neurocore-kimi-final-route-trace.json").read_text())
+          manifest=json.loads((root/"manifest.json").read_text())
+          tensor=root/manifest["tensor_file"]
+          digest=hashlib.sha256(tensor.read_bytes()).hexdigest()
+          assert report["status"]=="PASS_REAL_KIMI_93_LAYER_INCREMENTAL_TOKEN_SEQUENCE"
+          assert report["executed_layer_indices_per_token"]==list(range(93))
+          coverage=report["state_coverage"]
+          assert coverage["complete_attention_state"] is True
+          assert coverage["committed_tokens"]==1 and coverage["kda_layer_count"]==69 and coverage["dsa_layer_count"]==24
+          saved=report["state_checkpoint"]
+          assert saved and saved["status"]=="PASS_KIMI_INCREMENTAL_STATE_CHECKPOINT"
+          assert saved["tensor_sha256"]==manifest["tensor_sha256"]==digest
+          assert saved["committed_tokens"]==1 and saved["kda_layers"]==69 and saved["dsa_layers"]==24
+          assert manifest["model_id"]=="moonshotai/Kimi-K3.1-Pro"
+          assert manifest["revision"]=="c51ef0766d2cef8b78c972f97710245f9866c939"
+          assert manifest["token_history"]==[30]
+          restored=KimiIncrementalStateBank.load(root)
+          restored_coverage=restored.coverage()
+          assert restored_coverage["complete_attention_state"] is True
+          assert restored_coverage["committed_tokens"]==1
+          assert restored_coverage["kda_layer_count"]==69 and restored_coverage["dsa_layer_count"]==24
+          assert vector["status"]=="PASS_REAL_KIMI_93_LAYER_INCREMENTAL_DECODER_VECTORS"
+          assert vector["dimensions"]==[1,7168]
+          assert vector["state_checkpoint"]["tensor_sha256"]==digest
+          assert route["status"]=="PASS_REAL_KIMI_HIDDEN_STATE_ROUTING_TRACE"
+          assert route["route_event_count"]==92 and route["expected_route_event_count"]==92
+          assert report["full_vocabulary_logits_executed"] is False
+          assert report["next_token_sampled"] is False
+          verification={
+            "status":"PASS_KIMI_FINAL_COMMITTED_STATE_SAVE_RELOAD",
+            "model_id":manifest["model_id"],
+            "revision":manifest["revision"],
+            "token_history":manifest["token_history"],
+            "committed_tokens":restored_coverage["committed_tokens"],
+            "kda_layers":restored_coverage["kda_layer_count"],
+            "dsa_layers":restored_coverage["dsa_layer_count"],
+            "complete_attention_state":restored_coverage["complete_attention_state"],
+            "safetensors_bytes":tensor.stat().st_size,
+            "safetensors_sha256":digest,
+            "decoder_vector_dimensions":vector["dimensions"],
+            "route_events":route["route_event_count"],
+            "full_vocabulary_logits_executed":False,
+            "next_token_sampled":False,
+            "autoregressive_generation":False,
+            "weights_compressed_or_modified":False,
+            "training_or_weight_transfer_performed":False
+          }
+          Path("../../neurocore-kimi-final-state-verification.json").write_text(json.dumps(verification,indent=2)+"\n")
+          print(json.dumps(verification,indent=2))
+          PY
+
+      - name: Upload final committed state and verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-final-committed-attention-state
+          path: |
+            committed_state/**
+            neurocore-kimi-final-state-report.json
+            neurocore-kimi-final-state-verification.json
+            neurocore-kimi-final-output-vector.json
+            neurocore-kimi-final-route-trace.json
+            prior/kimi-k31-real-token-vector.json
+          if-no-files-found: error
