@@ -87,8 +87,10 @@ def main()->int:
     assignments={str(w["worker_id"]):set(w["task_ids"]) for w in plan["worker_assignments"]}
     taskmap={t["task_id"]:t for t in plan["tasks"]}
     rows=[]; decodedrefs={}; seen=set(); source={}
-    worker_files=sorted(a.worker_dir.glob("worker-*.zip"))
-    if len(worker_files)!=20: raise RuntimeError(f"expected 20 worker archives, found {len(worker_files)}")
+    worker_files=sorted(a.worker_dir.glob("*worker-*.zip"))
+    if len(worker_files)!=20:
+        found=sorted(p.name for p in a.worker_dir.iterdir() if p.is_file())
+        raise RuntimeError(f"expected 20 worker archives matching *worker-*.zip, found {len(worker_files)}; files={found[:50]}")
     for path in worker_files:
         m,decoded=read_worker(path); wid=str(m["worker_id"])
         if m["schema"]!="neurocore.kimi.decoded_family_weight_sample_shard.v1" or m["status"]!="PASS_REAL_WEIGHT_FAMILY_SAMPLES_DECODED": raise RuntimeError(f"worker {wid} not PASS")
