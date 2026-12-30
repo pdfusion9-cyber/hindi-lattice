@@ -107,7 +107,10 @@ def ingest(catalog_path: Path, output_dir: Path, *, token: str|None,
                 raise PayloadIngestError(f"{name}: fetched {received} of {size} bytes")
             records.append({
                 "tensor":name,"worker_id":worker_index,"source_shard":rec["shard"],"dtype":rec["dtype"],
-                "shape":rec["shape"],"source_payload_start":start,"source_payload_bytes":size,
+                "shape":rec["shape"],"storage_kind":rec.get("storage_kind","native"),
+                "role":rec.get("role"),"layer":rec.get("layer"),"expert":rec.get("expert"),
+                "shared_expert":rec.get("shared_expert"),
+                "source_payload_start":start,"source_payload_bytes":size,
                 "source_payload_sha256":digest.hexdigest(),"chunks":chunk_records,
             })
             raw_total+=size
