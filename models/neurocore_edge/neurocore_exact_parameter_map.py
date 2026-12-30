@@ -165,7 +165,7 @@ def build_archive(manifest_path: str | Path, output_path: str | Path, *,
                         raise ExactParameterMapError(f"{tensor_name}: empty tensor payload")
                     if "payload_bytes" in record and int(record["payload_bytes"]) != payload_bytes:
                         raise ExactParameterMapError(f"{tensor_name}: payload byte count mismatch")
-                    refs_compressed_bytes = refs_out.tell() - refs_offset
+                    references_stream_bytes = refs_out.tell() - refs_offset
                     tensor_rows[tensor_name] = {
                         "dtype": dtype,
                         "shape": shape,
@@ -363,8 +363,7 @@ class ExactParameterMap:
                     if not block:
                         raise ExactParameterMapError("truncated tensor reference stream")
                     remaining -= len(block)
-                    decoded = decompressor.decompress(block)
-                    pending.extend(decoded)
+                    pending.extend(block)
                     if len(pending) > IO_CHUNK + 4:
                         raise ExactParameterMapError("reference decoder buffer exceeded safety bound")
                     complete = (len(pending) // 4) * 4
@@ -383,8 +382,6 @@ class ExactParameterMap:
                         cursor += 4
                     if cursor:
                         del pending[:cursor]
-                tail = decompressor.flush()
-                pending.extend(tail)
                 complete = (len(pending) // 4) * 4
                 cursor = 0
                 while cursor < complete:
