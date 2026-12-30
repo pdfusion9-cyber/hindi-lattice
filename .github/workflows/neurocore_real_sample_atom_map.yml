@@ -79,6 +79,8 @@ jobs:
             --archive artifacts/neurocore-kimi-real-sample.ncbaf3 \
             --manifest artifacts/neurocore-kimi-real-sample.manifest.json \
             --report artifacts/neurocore-kimi-real-sample.report.json
+      - name: Compile-check partial MoE runtime
+        run: python -m py_compile models/neurocore_edge/neurocore_kimi_moe_aligned_offline_runtime.py
       - name: Upload map, manifest, and verified report
         uses: actions/upload-artifact@v4
         with:
