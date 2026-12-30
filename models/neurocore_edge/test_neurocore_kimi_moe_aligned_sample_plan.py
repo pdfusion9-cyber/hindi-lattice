@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, tempfile, unittest
+import json, os, tempfile, unittest
 from pathlib import Path
 from neurocore_kimi_moe_aligned_sample_plan import build_plan, align_w1_w3
 
@@ -16,10 +16,10 @@ class AlignmentTests(unittest.TestCase):
         self.assertEqual(b["scale_range_start"],400000+b["row_start"]*112)
 
     def test_plan_has_router_rows_and_aligned_experts(self):
-        source=Path("/mnt/data/kimi-family-plan.json")
+        source=Path(os.environ.get("NEUROCORE_SOURCE_PLAN", "/mnt/data/kimi-family-plan.json"))
         if not source.exists(): self.skipTest("local source plan unavailable")
         with tempfile.TemporaryDirectory() as tmp:
-            plan=build_plan(source,Path(tmp)/"plan.json",layer_index=1)
+            plan=build_plan(source,Path(tmp)/"plan.json",layer=1)
             self.assertEqual(plan["task_count"],36)
             self.assertEqual(plan["candidate_expert_ids"],[0,128,256,384,511,639,767,895])
             byid={t["task_id"]:t for t in plan["tasks"]}
