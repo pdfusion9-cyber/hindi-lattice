@@ -16,9 +16,11 @@ class NCPAY2TensorRuntimeError(RuntimeError): pass
 
 class NCPAY2TensorRuntime:
     """Adapter implementing tensor_shape/matvec plus native tensor helpers."""
-    def __init__(self, archive: Path|str, *, max_output_elements=1000000):
+    def __init__(self, archive: Path|str, *, max_output_elements=1000000, cache_bytes=8*1024*1024):
         if type(max_output_elements) is not int or max_output_elements<1: raise ValueError("max_output_elements must be positive")
+        if type(cache_bytes) is not int or cache_bytes<0: raise ValueError("cache_bytes must be nonnegative")
         self.reader=NCPAY2Reader(Path(archive)); self.records=self.reader.tensors; self.max_output_elements=max_output_elements
+        self.cache_bytes=cache_bytes; self._chunk_cache={}; self._cache_size=0
         self.bytes_read=self.range_reads=self.decoded_values=0
         try:
             self._validate_records()
