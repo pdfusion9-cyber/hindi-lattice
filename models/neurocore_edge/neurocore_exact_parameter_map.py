@@ -178,7 +178,7 @@ def build_archive(manifest_path: str | Path, output_path: str | Path, *,
                         "reference_count": ref_count,
                         "references_offset": refs_offset,
                         "references_raw_bytes": refs_raw_bytes,
-                        "references_stream_bytes": refs_stream_bytes,
+                        "references_stream_bytes": references_stream_bytes,
                     }
                     raw_payload_bytes += payload_bytes
                     reference_count += ref_count
@@ -341,7 +341,7 @@ class ExactParameterMap:
             record = self.header["tensors"][name]
         except KeyError as exc:
             raise KeyError(f"tensor is not in NCATM: {name}") from exc
-        refs_len = int(record["references_compressed_bytes"])
+        refs_len = int(record["references_stream_bytes"])
         refs_offset = int(record["references_offset"])
         refs_raw_expected = int(record["references_raw_bytes"])
         if refs_raw_expected != int(record["reference_count"]) * 4:
@@ -353,7 +353,6 @@ class ExactParameterMap:
         written = 0
         parsed_refs = 0
         pending = bytearray()
-        decompressor = zlib.decompressobj()
         try:
             with self.path.open("rb") as archive, temporary.open("wb") as output:
                 archive.seek(self.refs_base + refs_offset)
