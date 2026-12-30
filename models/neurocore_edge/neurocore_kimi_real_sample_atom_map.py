@@ -149,31 +149,38 @@ def build_real_sampled_map(
     training_tiles_per_family: int = 256,
     terms: int = 2,
     residual_keep: int = 8,
+    samples_per_family: int = 16,
 ) -> dict[str, Any]:
-    """Fit one shared dictionary and map one real sample per Kimi operation family."""
+    """Fit one shared dictionary and map stratified real samples per Kimi operation family."""
     plan, task_map = _load_plan(plan_path)
     assignments = _worker_assignments(plan)
     if int(plan["worker_count"]) != 20:
         raise RealSampleAtomMapError("the pinned real-Kimi sample run must contain 20 workers")
     if target_task_id not in task_map:
         raise RealSampleAtomMapError(f"target sample task is absent: {target_task_id}")
+    if type(samples_per_family) is not int or not 1 <= samples_per_family <= 256:
+        raise RealSampleAtomMapError("samples_per_family must be in 1..256")
 
-    target_family = str(task_map[target_task_id].get("operation_family", "unknown"))
     selected_task_ids = {target_task_id}
-    for family in sorted({str(task.get("operation_family", "unknown")) for task in plan["tasks"]}):
-        candidates = [
-            task for task in plan["tasks"]
-            if str(task.get("operation_family", "unknown")) == family
-        ]
+    families = sorted({
+        str(task.get("operation_family", "unknown")) for task in plan["tasks"]
+    })
+    family_sample_counts = {}
+    for family in families:
+        candidates = sorted(
+            (
+                task for task in plan["tasks"]
+                if str(task.get("operation_family", "unknown")) == family
+            ),
+            key=lambda item: str(item["task_id"]),
+        )
         if not candidates:
             continue
-        if family == target_family:
-            continue
-        chosen = max(
-            candidates,
-            key=lambda item: (int(item.get("decoded_values", 0)), str(item["task_id"])),
-        )
-        selected_task_ids.add(str(chosen["task_id"]))
+        take = min(samples_per_family, len(candidates))
+        indices = np.linspace(0, len(candidates) - 1, num=take, dtype=np.int64)
+        chosen = {str(candidates[int(index)]["task_id"]) for index in indices}
+        family_sample_counts[family] = len(chosen)
+        selected_task_ids.update(chosen)
 
     seen: set[str] = set()
     training: dict[str, list[tuple[str, np.ndarray]]] = defaultdict(list)
@@ -390,7 +397,10 @@ def build_real_sampled_map(
         "runtime_requires_original_checkpoint": False,
         "target_task_id": target_task_id,
         "mapped_tensor_count": len(tensor_sources),
+        "samples_per_family_limit": samples_per_family,
+        "selected_task_counts_by_family": family_sample_counts,
         "mapped_task_ids": sorted(selected_task_ids),
+    generator_manifest["samples_per_family_limit"] = samples_per_family,
         "mapped_operation_families": sorted({
             metadata["operation_family"] for metadata in tensor_task_metadata.values()
         }),
@@ -515,6 +525,7 @@ def main() -> int:
     build.add_argument("--training-tiles-per-family", type=int, default=256)
     build.add_argument("--terms", type=int, default=4)
     build.add_argument("--residual-keep", type=int, default=16)
+    build.add_argument("--samples-per-family", type=int, default=16)
     verify = sub.add_parser("verify", help="run map-only CPU matvec after source artifacts are removed")
     verify.add_argument("--archive", type=Path, required=True)
     verify.add_argument("--manifest", type=Path, required=True)
@@ -529,6 +540,7 @@ def main() -> int:
             training_tiles_per_family=args.training_tiles_per_family,
             terms=args.terms,
             residual_keep=args.residual_keep,
+            samples_per_family=args.samples_per_family,
         )
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
