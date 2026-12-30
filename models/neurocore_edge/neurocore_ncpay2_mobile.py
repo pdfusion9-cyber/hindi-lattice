@@ -198,6 +198,114 @@ class NCPAY2Reader:
         if digest.hexdigest() != expected_tensor_hash:
             raise NCPAY2Error(f"{tensor_name}: reconstructed tensor hash mismatch")
 
+    def read_tensor_range(self, tensor_name: str, offset: int, length: int) -> bytes:
+        """Read a verified byte slice by decoding only intersecting archive chunks.
+
+        Each touched chunk is independently authenticated by its header and raw
+        SHA-256. A partial read does not claim to have recomputed the full tensor
+        SHA-256; full verification remains available through iter_tensor().
+        """
+        tensor = self.tensors.get(tensor_name)
+        if tensor is None:
+            raise KeyError(f"tensor not found: {tensor_name}")
+        source_size = self._uint(tensor, "source_payload_bytes")
+        source_start = self._uint(tensor, "source_payload_start")
+        if (type(offset) is not int or type(length) is not int
+                or offset < 0 or length <= 0 or offset + length > source_size):
+            raise NCPAY2Error(f"{tensor_name}: requested byte range outside tensor")
+        chunks = tensor.get("chunks")
+        if not isinstance(chunks, list) or not chunks:
+            raise NCPAY2Error(f"{tensor_name}: no chunk index")
+        worker_id = self._uint(tensor, "worker_id")
+        part = self.parts[worker_id]
+        part_start = self.data_start + self._uint(part, "data_offset")
+        part_end = part_start + self._uint(part, "bytes")
+
+        # Validate the full logical chunk index, but read/decompress only the
+        # records intersecting the requested range.
+        spans = []
+        cursor = 0
+        for index, chunk in enumerate(chunks):
+            if not isinstance(chunk, dict) or self._uint(chunk, "chunk_index") != index:
+                raise NCPAY2Error(f"{tensor_name}: chunk indexes not sequential")
+            raw_bytes = self._uint(chunk, "raw_bytes")
+            if raw_bytes < 1 or raw_bytes > MAX_RAW_CHUNK_BYTES:
+                raise NCPAY2Error(f"{tensor_name}: invalid raw chunk size")
+            if self._uint(chunk, "source_offset") != source_start + cursor:
+                raise NCPAY2Error(f"{tensor_name}: source offsets are not contiguous")
+            chunk_end = cursor + raw_bytes
+            if chunk_end > offset and cursor < offset + length:
+                spans.append((index, chunk, cursor, chunk_end))
+            cursor = chunk_end
+        if cursor != source_size:
+            raise NCPAY2Error(f"{tensor_name}: chunk index does not cover tensor size")
+
+        output = bytearray()
+        for index, chunk, chunk_start, chunk_end in spans:
+            local = self._uint(chunk, "archive_offset")
+            record_size = self._uint(chunk, "record_bytes")
+            absolute = part_start + local
+            if (local < len(MAGIC) or record_size <= 12
+                    or absolute + record_size > part_end):
+                raise NCPAY2Error(f"{tensor_name}: chunk locator outside worker part")
+            self.stream.seek(absolute)
+            hlen_raw = self.stream.read(4)
+            if len(hlen_raw) != 4:
+                raise NCPAY2Error(f"{tensor_name}: truncated record header length")
+            hlen = struct.unpack("<I", hlen_raw)[0]
+            if hlen <= 0 or hlen > MAX_HEADER_BYTES:
+                raise NCPAY2Error(f"{tensor_name}: unsafe record header length")
+            raw_header = self.stream.read(hlen)
+            clen_raw = self.stream.read(8)
+            if len(raw_header) != hlen or len(clen_raw) != 8:
+                raise NCPAY2Error(f"{tensor_name}: truncated record header")
+            try:
+                header = json.loads(raw_header)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise NCPAY2Error(f"{tensor_name}: invalid chunk JSON header") from exc
+            clen = struct.unpack("<Q", clen_raw)[0]
+            raw_bytes = self._uint(chunk, "raw_bytes")
+            if (clen != self._uint(chunk, "compressed_bytes")
+                    or clen > MAX_COMPRESSED_CHUNK_BYTES
+                    or record_size != 4 + hlen + 8 + clen):
+                raise NCPAY2Error(f"{tensor_name}: invalid chunk sizes")
+            compressed = self.stream.read(clen)
+            if len(compressed) != clen:
+                raise NCPAY2Error(f"{tensor_name}: truncated compressed chunk")
+            expected_header = {
+                "tensor": tensor_name,
+                "chunk": index,
+                "source_offset": self._uint(chunk, "source_offset"),
+                "raw_bytes": raw_bytes,
+                "compressed_bytes": clen,
+                "raw_sha256": chunk.get("raw_sha256"),
+                "codec": "zlib",
+            }
+            if header != expected_header:
+                raise NCPAY2Error(f"{tensor_name}: record header/index mismatch")
+            header_hash = chunk.get("chunk_header_sha256")
+            if not isinstance(header_hash, str) or _sha256(raw_header) != header_hash:
+                raise NCPAY2Error(f"{tensor_name}: chunk header hash mismatch")
+            decompressor = zlib.decompressobj()
+            try:
+                raw = decompressor.decompress(compressed, raw_bytes + 1)
+                if len(raw) <= raw_bytes:
+                    raw += decompressor.flush(raw_bytes + 1 - len(raw))
+            except zlib.error as exc:
+                raise NCPAY2Error(f"{tensor_name}: zlib decode failed") from exc
+            if (len(raw) != raw_bytes or not decompressor.eof
+                    or decompressor.unused_data or decompressor.unconsumed_tail):
+                raise NCPAY2Error(f"{tensor_name}: decoded chunk length/stream mismatch")
+            if _sha256(raw) != chunk.get("raw_sha256"):
+                raise NCPAY2Error(f"{tensor_name}: reconstructed chunk hash mismatch")
+            left = max(offset, chunk_start) - chunk_start
+            right = min(offset + length, chunk_end) - chunk_start
+            output.extend(raw[left:right])
+
+        if len(output) != length:
+            raise NCPAY2Error(f"{tensor_name}: requested range was not fully reconstructed")
+        return bytes(output)
+
     def extract_tensor(self, tensor_name: str, output: Path) -> dict[str, Any]:
         output = Path(output)
         output.parent.mkdir(parents=True, exist_ok=True)
