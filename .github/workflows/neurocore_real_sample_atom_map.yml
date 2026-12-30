@@ -33,7 +33,7 @@ jobs:
         with:
           name: neurocore-kimi-family-weight-sampling-plan
           run-id: 52480991765
-          github-token: \${{ github.token }}
+          github-token: ${{ github.token }}
           path: artifacts/plan
       - name: Download all 20 existing real-Kimi sample worker artifacts
         shell: bash
@@ -45,7 +45,7 @@ jobs:
             gh run download 52480991765 --repo "$GITHUB_REPOSITORY" --name "$name" --dir "artifacts/workers/$worker"
           done
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
       - name: Fit shared canonical atom dictionary and encode real Kimi tensor slice
         run: |
           set -euo pipefail
