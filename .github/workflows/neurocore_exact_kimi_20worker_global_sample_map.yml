@@ -62,7 +62,7 @@ jobs:
             --worker-dir ../../artifacts/workers \
             --output-map ../../artifacts/neurocore-kimi-global-20worker-samples.ncatm \
             --report ../../artifacts/neurocore-kimi-global-20worker-samples-report.json \
-            --atom-bytes 4096 --concurrency 12
+            --atom-bytes 4096 --concurrency 2
       - name: Upload global exact map and report
         uses: actions/upload-artifact@v4
         with:
