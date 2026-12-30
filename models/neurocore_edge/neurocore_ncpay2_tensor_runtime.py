@@ -40,9 +40,30 @@ class NCPAY2TensorRuntime:
     def _range(self,name,start,size):
         r=self._r(name); total=int(r["source_payload_bytes"])
         if type(start)!=int or type(size)!=int or start<0 or size<=0 or start+size>total: raise NCPAY2TensorRuntimeError(f"{name}: range outside tensor")
+        r=self._r(name); chunk_size=0; chunk_index=-1
+        for i,ch in enumerate(r.get("chunks",[])):
+            n=int(ch["raw_bytes"])
+            if chunk_size<=start<chunk_size+n:
+                chunk_index=i; break
+            chunk_size+=n
+        if chunk_index<0: raise NCPAY2TensorRuntimeError(f"{name}: byte range not indexed")
+        key=(name,chunk_index); cached=self._chunk_cache.get(key)
+        if cached is None:
+            ch=r["chunks"][chunk_index]
+            try: cached=self.reader.read_tensor_range(name,chunk_size,int(ch["raw_bytes"]))
+            except NCPAY2Error as e: raise NCPAY2TensorRuntimeError(str(e)) from e
+            self.bytes_read+=len(cached)
+            if self.cache_bytes and len(cached)<=self.cache_bytes:
+                while self._cache_size+len(cached)>self.cache_bytes and self._chunk_cache:
+                    first=next(iter(self._chunk_cache)); self._cache_size-=len(self._chunk_cache.pop(first))
+                self._chunk_cache[key]=cached; self._cache_size+=len(cached)
+        self.range_reads+=1
+        local=start-chunk_size
+        if local+size<=len(cached): return cached[local:local+size]
+        # A request crossing chunks falls back to the reader's validated range path.
         try: b=self.reader.read_tensor_range(name,start,size)
         except NCPAY2Error as e: raise NCPAY2TensorRuntimeError(str(e)) from e
-        self.bytes_read+=len(b); self.range_reads+=1; return b
+        self.bytes_read+=len(b); return b
     def tensor_shape(self,name):
         r=self._r(name); s=r["shape"]
         if r.get("storage_kind")!="mxfp4_packed" or len(s)<2 or s[-1]%16: raise NCPAY2TensorRuntimeError(f"{name}: invalid MXFP4 packed tensor")
