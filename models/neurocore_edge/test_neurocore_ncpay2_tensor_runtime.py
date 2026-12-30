@@ -16,6 +16,8 @@ def fixture(root):
             b,ch=record(name,i,start,raw[start:start+16]); ch["archive_offset"]=len(part); part.extend(b); chunks.append(ch)
         rows.append({"tensor":name,"worker_id":wid,"source_shard":"fixture.safetensors","dtype":"U8" if name!="native.vec" else "F32","shape":[len(raw)] if name!="x.weight_packed" else [2,16],"storage_kind":"native" if name=="native.vec" else "mxfp4_packed" if name.endswith("packed") else "mxfp4_e8m0_scale","source_payload_start":0,"source_payload_bytes":len(raw),"source_payload_sha256":hashlib.sha256(raw).hexdigest(),"chunks":chunks})
         parts.append(bytes(part))
+    # The archive format requires all 20 worker slots, including idle workers.
+    parts.extend([MAGIC for _ in range(20-len(parts))])
     # Scale shape is [2,1] and packed U8 shape [2,16], both byte lengths reconcile.
     rows[1]["shape"]=[2,1]
     manifest={"schema":SCHEMA,"status":"PASS_SELF_CONTAINED_FULL_WEIGHT_PAYLOAD_ARCHIVE","model_id":"fixture","source_revision":"test","index_sha256":"a"*64,"worker_count":20,"tensor_count":3,"raw_weight_payload_bytes":sum(map(len,payloads.values())),"worker_parts":[{"worker_id":i,"file":f"worker-{i}.part","bytes":len(p),"sha256":hashlib.sha256(p).hexdigest(),"data_offset":sum(len(x) for x in parts[:i])} for i,p in enumerate(parts)],"tensor_records":rows}
