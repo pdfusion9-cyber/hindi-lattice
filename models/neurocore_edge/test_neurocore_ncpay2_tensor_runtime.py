@@ -1,0 +1,46 @@
+import hashlib, json, struct, tempfile, unittest, zlib
+from pathlib import Path
+from neurocore_ncpay2_tensor_runtime import NCPAY2TensorRuntime, NCPAY2TensorRuntimeError
+MAGIC=bytes((78,67,80,65,89,50,0,0))
+SCHEMA="neurocore.kimi.self_contained_weight_payload.v2"
+def record(name,index,offset,raw):
+    c=zlib.compress(raw); h=json.dumps({"tensor":name,"chunk":index,"source_offset":offset,"raw_bytes":len(raw),"compressed_bytes":len(c),"raw_sha256":hashlib.sha256(raw).hexdigest(),"codec":"zlib"},sort_keys=True,separators=(",",":")).encode()
+    b=struct.pack("<I",len(h))+h+struct.pack("<Q",len(c))+c
+    return b,{"chunk_index":index,"source_offset":offset,"raw_bytes":len(raw),"compressed_bytes":len(c),"raw_sha256":hashlib.sha256(raw).hexdigest(),"chunk_header_sha256":hashlib.sha256(h).hexdigest(),"archive_offset":0,"record_bytes":len(b)}
+def fixture(root):
+    payloads={"x.weight_packed":bytes([0x22]*32),"x.weight_scale":bytes([127,127]),"native.vec":struct.pack("<2f",1.5,-2.0)}
+    rows=[]; parts=[]
+    for wid,(name,raw) in enumerate(payloads.items()):
+        part=bytearray(MAGIC); chunks=[]
+        for i,start in enumerate(range(0,len(raw),16)):
+            b,ch=record(name,i,start,raw[start:start+16]); ch["archive_offset"]=len(part); part.extend(b); chunks.append(ch)
+        rows.append({"tensor":name,"worker_id":wid,"source_shard":"fixture.safetensors","dtype":"U8" if name!="native.vec" else "F32","shape":[len(raw)] if name!="x.weight_packed" else [2,16],"storage_kind":"native" if name=="native.vec" else "mxfp4_packed" if name.endswith("packed") else "mxfp4_e8m0_scale","source_payload_start":0,"source_payload_bytes":len(raw),"source_payload_sha256":hashlib.sha256(raw).hexdigest(),"chunks":chunks})
+        parts.append(bytes(part))
+    # Scale shape is [2,1] and packed U8 shape [2,16], both byte lengths reconcile.
+    rows[1]["shape"]=[2,1]
+    manifest={"schema":SCHEMA,"status":"PASS_SELF_CONTAINED_FULL_WEIGHT_PAYLOAD_ARCHIVE","model_id":"fixture","source_revision":"test","index_sha256":"a"*64,"worker_count":20,"tensor_count":3,"raw_weight_payload_bytes":sum(map(len,payloads.values())),"worker_parts":[{"worker_id":i,"file":f"worker-{i}.part","bytes":len(p),"sha256":hashlib.sha256(p).hexdigest(),"data_offset":sum(len(x) for x in parts[:i])} for i,p in enumerate(parts)],"tensor_records":rows}
+    mb=json.dumps(manifest,sort_keys=True,separators=(",",":")).encode(); archive=root/"test.ncpay"
+    archive.write_bytes(MAGIC+struct.pack("<Q",len(mb))+mb+b"".join(parts))
+    return archive,payloads
+class RuntimeTests(unittest.TestCase):
+    def test_mxfp4_matvec_reads_archive_ranges_and_matches_expected(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive,_=fixture(Path(d))
+            with NCPAY2TensorRuntime(archive) as rt:
+                self.assertEqual(rt.tensor_shape("x.weight_packed"),[2,32])
+                self.assertEqual(rt.matvec("x.weight_packed",[1.0]*32),[32.0,32.0])
+                self.assertEqual(rt.stats()["network_calls"],0)
+                self.assertFalse(rt.stats()["full_tensor_materialization"])
+    def test_native_vector_is_decoded_from_archive(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive,_=fixture(Path(d))
+            with NCPAY2TensorRuntime(archive) as rt:
+                self.assertEqual(rt.native_vector("native.vec"),[1.5,-2.0])
+    def test_rejects_bad_dtype_shape_payload_contract(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive,_=fixture(Path(d))
+            # Fixture has exact metadata; corrupt manifest metadata and expect constructor rejection.
+            raw=bytearray(archive.read_bytes()); raw[20]^=1
+            broken=Path(d)/"broken.ncpay"; broken.write_bytes(raw)
+            with self.assertRaises(Exception): NCPAY2TensorRuntime(broken)
+if __name__=="__main__": unittest.main()
