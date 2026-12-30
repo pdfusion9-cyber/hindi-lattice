@@ -3,6 +3,7 @@
 from __future__ import annotations
 import hashlib
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,7 +51,12 @@ class ExactParameterMapTests(unittest.TestCase):
             root=Path(td);a,b,manifest=self._fixture(root)
             build_archive(manifest,root/"model.ncatm",atom_bytes=256)
             archive=root/"model.ncatm"
-            data=bytearray(archive.read_bytes());data[-10]^=0x80;archive.write_bytes(data)
+            data=bytearray(archive.read_bytes())
+            header_len=struct.unpack_from("<Q",data,8)[0]
+            header=json.loads(data[16:16+header_len])
+            atom_data_offset=16+header_len+int(header["sections"]["references_bytes"])
+            data[atom_data_offset]^=0x80
+            archive.write_bytes(data)
             reader=ExactParameterMap(archive)
             with self.assertRaises(ExactParameterMapError):
                 reader.extract_tensor("layer.0.attn.q",root/"bad.bin")
