@@ -132,15 +132,15 @@ def _range_retry_delay(response: requests.Response, attempt: int, url: str, star
     raw = response.headers.get("Retry-After")
     if raw:
         try:
-            return min(30.0, max(0.0, float(raw)))
+            return min(120.0, max(0.0, float(raw)))
         except (TypeError, ValueError):
             try:
-                return min(30.0, max(0.0, parsedate_to_datetime(raw).timestamp() - time.time()))
+                return min(120.0, max(0.0, parsedate_to_datetime(raw).timestamp() - time.time()))
             except (TypeError, ValueError, OverflowError):
                 pass
     seed = hashlib.sha256(f"{url}:{start}:{end}:{attempt}".encode("utf-8")).hexdigest()
     jitter = (int(seed[:4], 16) / 65535.0) * 0.75
-    return min(30.0, float(2 ** attempt) + jitter)
+    return min(120.0, float(2 ** attempt) + jitter)
 
 
 def request_range(url: str, start: int, end: int, token: str | None) -> tuple[bytes, int]:
@@ -153,7 +153,7 @@ def request_range(url: str, start: int, end: int, token: str | None) -> tuple[by
     if token:
         headers["Authorization"] = "Bearer " + token
     retryable = {408, 425, 429, 500, 502, 503, 504}
-    max_attempts = 6
+    max_attempts = 10
     for attempt in range(max_attempts):
         response = requests.get(url, headers=headers, timeout=(15, 120), stream=True)
         if response.status_code in retryable:
