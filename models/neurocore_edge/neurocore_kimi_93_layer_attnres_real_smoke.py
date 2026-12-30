@@ -1162,7 +1162,7 @@ def main() -> int:
             if args.output_vector_json is not None:
                 args.output_vector_json.parent.mkdir(parents=True, exist_ok=True)
                 args.output_vector_json.write_text(
-                    json.dumps(resumed_payload, ensure_ascii=False, indent=2, allow_nan=False) + "\\n",
+                    json.dumps(resumed_payload, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
                     encoding="utf-8",
                 )
             resumed_report = {
