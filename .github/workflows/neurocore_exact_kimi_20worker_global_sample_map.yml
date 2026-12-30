@@ -1,0 +1,74 @@
+name: NeuroCore exact global Kimi 20-worker sample atom map
+on:
+  push:
+    branches: [feat/neurocore-dna-helix-map-v1-20261226]
+    paths:
+      - models/neurocore_edge/neurocore_exact_kimi_20worker_global_sample_map.py
+      - models/neurocore_edge/neurocore_exact_parameter_map.py
+      - models/neurocore_edge/kimi_live_checkpoint_probe.py
+      - models/neurocore_edge/kimi_mxfp4_sample_worker.py
+      - .github/workflows/neurocore_exact_kimi_20worker_global_sample_map.yml
+  pull_request:
+    paths:
+      - models/neurocore_edge/neurocore_exact_kimi_20worker_global_sample_map.py
+      - models/neurocore_edge/neurocore_exact_parameter_map.py
+      - models/neurocore_edge/kimi_live_checkpoint_probe.py
+      - models/neurocore_edge/kimi_mxfp4_sample_worker.py
+      - .github/workflows/neurocore_exact_kimi_20worker_global_sample_map.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  global-exact-map:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/neurocore-dna-helix-map-v1-20261226
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install source range loader
+        run: python -m pip install --disable-pip-version-check "requests==2.32.3" "huggingface_hub==0.27.1"
+      - name: Download signed family sample plan
+        uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-family-weight-sampling-plan
+          run-id: 52480991765
+          github-token: \${{ github.token }}
+          path: artifacts/plan
+      - name: Download 20 worker sample archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-family-samples-worker-*
+          run-id: 52480991765
+          merge-multiple: true
+          github-token: \${{ github.token }}
+          path: artifacts/workers
+      - name: Build global canonical atom map and prove exact map-only reconstruction
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: \${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+        run: |
+          set -euo pipefail
+          plan="$(find ../../artifacts/plan -type f -name '*.json' -print -quit)"
+          test -n "$plan"
+          python neurocore_exact_kimi_20worker_global_sample_map.py \
+            --plan "$plan" \
+            --worker-dir ../../artifacts/workers \
+            --output-map ../../artifacts/neurocore-kimi-global-20worker-samples.ncatm \
+            --report ../../artifacts/neurocore-kimi-global-20worker-samples-report.json \
+            --atom-bytes 4096 --concurrency 12
+      - name: Upload global exact map and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-global-20worker-exact-sample-map
+          path: |
+            artifacts/neurocore-kimi-global-20worker-samples.ncatm
+            artifacts/neurocore-kimi-global-20worker-samples-report.json
+          if-no-files-found: error
+          retention-days: 90
