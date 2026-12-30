@@ -316,6 +316,7 @@ class KimiLocalMoEBlock:
         situ_beta: float = 4.0,
         situ_linear_beta: float | None = 25.0,
         shared_expert_intermediate_size: int = 6144,
+        allow_partial_experts: bool = False,
     ) -> None:
         if type(layer_index) is not int or layer_index < 0:
             raise MoERuntimeError("layer_index must be a nonnegative integer")
@@ -343,9 +344,20 @@ class KimiLocalMoEBlock:
         shared_keys = (keys.shared_gate, keys.shared_up, keys.shared_down)
         if any(shared_keys) and not all(shared_keys):
             raise MoERuntimeError("shared expert gate/up/down keys must be supplied together")
-        if len(expert_runtime.expert_tensors) != num_experts:
+        if not isinstance(allow_partial_experts, bool):
+            raise MoERuntimeError("allow_partial_experts must be a boolean")
+        configured_expert_ids = set(expert_runtime.expert_tensors)
+        if allow_partial_experts:
+            if len(configured_expert_ids) < top_k or any(
+                expert_id >= num_experts for expert_id in configured_expert_ids
+            ):
+                raise MoERuntimeError(
+                    "partial expert map must contain at least top_k valid expert IDs"
+                )
+        elif len(configured_expert_ids) != num_experts or configured_expert_ids != set(range(num_experts)):
             raise MoERuntimeError(
-                f"expected {num_experts} mapped routed experts, found {len(expert_runtime.expert_tensors)}"
+                f"expected all expert IDs 0..{num_experts - 1}; "
+                f"found {len(configured_expert_ids)} mapped experts"
             )
         self.tensor_runtime = tensor_runtime
         self.expert_runtime = expert_runtime
@@ -363,6 +375,7 @@ class KimiLocalMoEBlock:
         self.situ_beta = float(situ_beta)
         self.situ_linear_beta = None if situ_linear_beta is None else float(situ_linear_beta)
         self.shared_expert_intermediate_size = shared_expert_intermediate_size
+        self.allow_partial_experts = allow_partial_experts
 
         router_shape = tensor_runtime.native_tensor_shape(keys.router_weight)
         bias_shape = tensor_runtime.native_tensor_shape(keys.correction_bias)
@@ -542,6 +555,14 @@ class KimiLocalMoEBlock:
     def forward(self, hidden_states: Sequence[float]) -> dict[str, Any]:
         """Execute one token through local router, selected experts and latent up-projection."""
         routing = self.route(hidden_states)
+        missing_experts = [
+            expert_id for expert_id in routing["expert_ids"]
+            if expert_id not in self.expert_runtime.expert_tensors
+        ]
+        if missing_experts:
+            raise MoERuntimeError(
+                f"router selected experts absent from the partial on-demand map: {missing_experts}"
+            )
         latent = self.tensor_runtime.native_matvec(self.keys.latent_down, hidden_states)
         if len(latent) != self.routed_hidden_size:
             raise MoERuntimeError("latent down projection returned an unexpected width")
