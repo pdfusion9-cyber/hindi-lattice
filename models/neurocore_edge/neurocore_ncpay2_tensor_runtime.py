@@ -20,6 +20,12 @@ class NCPAY2TensorRuntime:
         if type(max_output_elements) is not int or max_output_elements<1: raise ValueError("max_output_elements must be positive")
         self.reader=NCPAY2Reader(Path(archive)); self.records=self.reader.tensors; self.max_output_elements=max_output_elements
         self.bytes_read=self.range_reads=self.decoded_values=0
+        try:
+            self._validate_records()
+        except Exception:
+            self.reader.close()
+            raise
+    def _validate_records(self):
         for name,r in self.records.items():
             try: dtype,shape,n=r["dtype"],r["shape"],int(r["source_payload_bytes"])
             except Exception as e: raise NCPAY2TensorRuntimeError(f"{name}: missing tensor metadata") from e
