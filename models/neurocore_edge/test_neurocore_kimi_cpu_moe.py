@@ -166,7 +166,7 @@ class MoETests(unittest.TestCase):
           "e0.down.weight_packed":(2,2,[[1,0],[0,1]]),
         })
         experts=KimiCpuMoERuntime(rt,{0:keys("e0")},top_k=1)
-        with self.assertRaisesRegex(MoERuntimeError,"expected 2 mapped routed experts"):
+        with self.assertRaisesRegex(MoERuntimeError,"expected all expert IDs 0..1"):
             KimiLocalMoEBlock(
                 rt,experts,KimiLocalLayerKeys("router","bias","latent_down","latent_up"),
                 layer_index=1,num_experts=2,top_k=1,hidden_size=2,
