@@ -70,7 +70,20 @@ def _download_one(record: dict[str, Any], token: str | None) -> dict[str, bytes]
             raise RealSampleMapError(f"{record.get('task_id')}: native dtype/range alignment error")
         if len(raw) // width != int(record["sample_values"]):
             raise RealSampleMapError(f"{record.get('task_id')}: native element count mismatch")
-        return {"native": raw}
+        if dtype == "F32":
+            decoded = raw
+        elif dtype == "BF16":
+            import struct
+            decoded_buf = bytearray()
+            for offset in range(0, len(raw), 2):
+                bits = int.from_bytes(raw[offset:offset + 2], "little") << 16
+                decoded_buf.extend(struct.pack("<f", struct.unpack("<f", struct.pack("<I", bits))[0]))
+            decoded = bytes(decoded_buf)
+        else:
+            raise RealSampleMapError(f"{record.get('task_id')}: unsupported native sample dtype {dtype!r}")
+        if len(decoded) != int(record["decoded_bytes"]) or sha256(decoded) != record["decoded_sha256"]:
+            raise RealSampleMapError(f"{record.get('task_id')}: native decode/reference mismatch")
+        return {"native": raw, "decoded": decoded}
 
     if kind == "mxfp4":
         packed = _range_request(
@@ -113,6 +126,8 @@ def build_real_sample_map(worker_zip: Path, output_map: Path, report_path: Path,
         worker_manifest = json.loads(manifest_bytes)
         if worker_manifest.get("model_id") != MODEL_ID or worker_manifest.get("revision") != REVISION:
             raise RealSampleMapError("worker artifact is not the pinned Kimi revision")
+        if worker_manifest.get("schema") != "neurocore.kimi.decoded_family_weight_sample_shard.v1":
+            raise RealSampleMapError("worker artifact schema is not the expected family sample format")
         if worker_manifest.get("status") != "PASS_REAL_WEIGHT_FAMILY_SAMPLES_DECODED":
             raise RealSampleMapError("worker artifact status is not a verified real-weight sample")
         records = worker_manifest.get("records")
@@ -146,6 +161,14 @@ def build_real_sample_map(worker_zip: Path, output_map: Path, report_path: Path,
                     "layer": row.get("layer_index"),
                     "expert": row.get("expert_index"),
                 }
+                decoded_offset = int(row["decoded_offset"])
+                decoded_bytes = int(row["decoded_bytes"])
+                decoded = decoded_reference[decoded_offset:decoded_offset + decoded_bytes]
+                if len(decoded) != decoded_bytes or sha256(decoded) != row["decoded_sha256"]:
+                    raise RealSampleMapError(f"{task_id}: bundled decoded reference SHA-256 mismatch")
+                if decoded != fetched["decoded"]:
+                    raise RealSampleMapError(f"{task_id}: refetched native source does not decode identically")
+                expected_decoded[task_id] = decoded
             else:
                 packed_name = str(row["tensor_key"]) + "::packed_sample"
                 scale_name = str(row["tensor_key"]) + "::scale_sample"
@@ -218,8 +241,7 @@ def build_real_sample_map(worker_zip: Path, output_map: Path, report_path: Path,
                 reader.extract_tensor(scale_name, scale_file)
                 packed = packed_file.read_bytes()
                 scales = scale_file.read_bytes()
-                rows_count = int(row["rows"])
-                decoded = decode_sample_rows(packed, scales, len(packed) // rows_count, len(scales) // rows_count)
+                decoded = decode_sample_rows(packed, scales, len(packed), len(scales))
                 expected = expected_decoded[str(row["task_id"])]
                 if decoded != expected:
                     raise RealSampleMapError(f"{row['task_id']}: map-only MXFP4 dequantization mismatch")
