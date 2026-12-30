@@ -383,6 +383,9 @@ def main() -> int:
     inflight_resume = False
     inflight_state_bank = None
     inflight_manifest = None
+    continuation_context_token_ids: list[int] | None = None
+    continuation_checkpoint_sha256: str | None = None
+    is_autoregressive_continuation = False
     if args.inflight_checkpoint_input is not None:
         if (args.input_embedding_sequence_json is not None or args.incremental_real_token_sequence
                 or args.input_vector_json is None):
@@ -406,6 +409,11 @@ def main() -> int:
         if not inflight_manifest_path.is_file():
             raise RuntimeError("in-flight checkpoint manifest is missing")
         inflight_manifest = json.loads(inflight_manifest_path.read_text(encoding="utf-8"))
+        continuation_context_token_ids = inflight_manifest.get("token_history")
+        if not isinstance(continuation_context_token_ids, list):
+            raise RuntimeError("in-flight checkpoint committed token history is invalid")
+        continuation_checkpoint_sha256 = inflight_manifest.get("tensor_sha256")
+        is_autoregressive_continuation = bool(continuation_context_token_ids)
         inflight_state_bank = load_inflight_checkpoint(args.inflight_checkpoint_input)
         pending_token = getattr(inflight_state_bank, "_pending", None)
         residual_state = getattr(inflight_state_bank, "_decoder_residual_state", None)
@@ -427,13 +435,20 @@ def main() -> int:
         if not manifest_path.is_file() or not tensor_path.is_file():
             raise RuntimeError("checkpoint resume requires manifest.json and attention_state.safetensors")
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        committed_count = manifest.get("committed_tokens")
+        continuation_context_token_ids = manifest.get("token_history")
         if (manifest.get("model_id") != MODEL_ID or manifest.get("revision") != REVISION
                 or manifest.get("dtype") != "float32"
                 or manifest.get("tensor_file") != "attention_state.safetensors"
-                or manifest.get("committed_tokens") != "2"
+                or not isinstance(committed_count, str) or not committed_count.isdigit()
+                or int(committed_count) < 1
+                or not isinstance(continuation_context_token_ids, list)
+                or len(continuation_context_token_ids) != int(committed_count)
                 or len(manifest.get("kda_layers", [])) != 69
                 or len(manifest.get("dsa_layers", [])) != 24):
-            raise RuntimeError("checkpoint manifest does not match pinned 2-token 69-KDA/24-DSA state")
+            raise RuntimeError("checkpoint manifest does not match pinned non-empty 69-KDA/24-DSA state")
+        continuation_checkpoint_sha256 = manifest.get("tensor_sha256")
+        is_autoregressive_continuation = bool(continuation_context_token_ids)
         actual_hash = hashlib.sha256(tensor_path.read_bytes()).hexdigest()
         if actual_hash != manifest.get("tensor_sha256"):
             raise RuntimeError("checkpoint Safetensors SHA-256 mismatch")
@@ -893,11 +908,11 @@ def main() -> int:
         elif resume_manifest is not None:
             state_bank = KimiIncrementalStateBank.load(args.state_checkpoint_input)
             restored_coverage = state_bank.coverage()
-            if (restored_coverage.get("committed_tokens") != 2
+            if (restored_coverage.get("committed_tokens") != len(continuation_context_token_ids or [])
                     or restored_coverage.get("kda_layer_count") != 69
                     or restored_coverage.get("dsa_layer_count") != 24
                     or restored_coverage.get("complete_attention_state") is not True):
-                raise RuntimeError("restored KDA/DSA checkpoint did not recover complete two-token state")
+                raise RuntimeError("restored KDA/DSA checkpoint did not recover its complete committed context")
         incremental_decoder = KimiIncrementalDecoder(
             real_layer_context_provider, final_weights,
             hidden_size=HIDDEN_SIZE, layer_count=93, block_size=12,
@@ -1064,7 +1079,7 @@ def main() -> int:
 
         state_coverage = state_bank.coverage()
         if (not state_coverage.get("complete_attention_state")
-                or state_coverage.get("committed_tokens") != len(incremental_token_ids or [])
+                or state_coverage.get("committed_tokens") != (len(continuation_context_token_ids or []) + len(incremental_token_ids or []))
                 or state_coverage.get("kda_layer_count") != 69
                 or state_coverage.get("dsa_layer_count") != 24):
             raise RuntimeError("incremental decoder did not commit complete 69-KDA/24-DSA state")
@@ -1073,7 +1088,7 @@ def main() -> int:
         if args.state_checkpoint_output is not None:
             state_checkpoint_report = state_bank.save(args.state_checkpoint_output)
             if (state_checkpoint_report.get("status") != "PASS_KIMI_INCREMENTAL_STATE_CHECKPOINT"
-                    or state_checkpoint_report.get("committed_tokens") != len(incremental_token_ids or [])
+                    or state_checkpoint_report.get("committed_tokens") != (len(continuation_context_token_ids or []) + len(incremental_token_ids or []))
                     or state_checkpoint_report.get("kda_layers") != 69
                     or state_checkpoint_report.get("dsa_layers") != 24):
                 raise RuntimeError("saved incremental state checkpoint did not verify complete layer coverage")
@@ -1191,16 +1206,12 @@ def main() -> int:
             "state_coverage": state_coverage,
             "state_checkpoint": state_checkpoint_report,
             "full_prompt_context_processed": False,
-            "teacher_forced_input_sequence": resume_manifest is None,
-            "restored_from_state_checkpoint": resume_manifest is not None,
-            "state_checkpoint_input_sha256": (
-                resume_manifest.get("tensor_sha256") if resume_manifest is not None else None
-            ),
-            "context_token_ids_before_step": (
-                resume_manifest.get("token_history") if resume_manifest is not None else None
-            ),
-            "greedy_continuation_step": resume_manifest is not None,
-            "autoregressive_generation": resume_manifest is not None,
+            "teacher_forced_input_sequence": not is_autoregressive_continuation,
+            "restored_from_state_checkpoint": is_autoregressive_continuation,
+            "state_checkpoint_input_sha256": continuation_checkpoint_sha256,
+            "context_token_ids_before_step": continuation_context_token_ids,
+            "greedy_continuation_step": is_autoregressive_continuation,
+            "autoregressive_generation": is_autoregressive_continuation,
         }
         if args.output_vector_json is not None:
             args.output_vector_json.parent.mkdir(parents=True, exist_ok=True)
