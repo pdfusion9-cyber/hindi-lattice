@@ -38,7 +38,10 @@ def run_partial_moe(archive: Path, manifest: Path, report_path: Path,
 
     generator=InternalWeightGenerator(archive,manifest,cache_bytes=64*1024*1024)
     runtime=OfflineAtomTensorRuntime(generator)
-    layer=int(report.get("target_task_id","M:L001-E511-w3").split("-")[1][1:])
+    mapped_layers={int(record["layer"]) for record in metadata.values() if record.get("layer") is not None}
+    if len(mapped_layers)!=1:
+        raise RuntimeError(f"expected one mapped MoE layer; found {sorted(mapped_layers)}")
+    layer=next(iter(mapped_layers))
     router_key_suffix=f"language_model.model.layers.{layer}.block_sparse_moe.gate.weight"
     bias_key_suffix=f"language_model.model.layers.{layer}.block_sparse_moe.gate.e_score_correction_bias"
 
@@ -81,7 +84,7 @@ def run_partial_moe(archive: Path, manifest: Path, report_path: Path,
         names={}
         records={}
         for name,record in metadata.items():
-            if int(record.get("expert",-1))==expert_id and int(record.get("layer",-1))==layer:
+            if record.get("expert") is not None and record.get("layer") is not None and int(record["expert"])==expert_id and int(record["layer"])==layer:
                 projection=record.get("projection")
                 if projection in {"w1","w2","w3"}:
                     names[str(projection)]=name
