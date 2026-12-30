@@ -179,6 +179,7 @@ def build_archive(manifest_path: str | Path, output_path: str | Path, *,
                         "references_offset": refs_offset,
                         "references_raw_bytes": refs_raw_bytes,
                         "references_stream_bytes": references_stream_bytes,
+                        "metadata": record.get("metadata", {}),
                     }
                     raw_payload_bytes += payload_bytes
                     reference_count += ref_count
