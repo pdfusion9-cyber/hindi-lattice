@@ -66,7 +66,7 @@ def fit_transition(
     flat = np.asarray(values, dtype=np.float64).reshape(-1)
     if flat.size < block_size * 8:
         raise SequentialParameterGeneratorError("sequence must contain at least eight blocks")
-    if type(block_size) is not int or block_size < 2 or flat.size % block_size:
+    if type(block_size) is not int or block_size < 1 or flat.size % block_size:
         raise SequentialParameterGeneratorError("block_size must divide the tensor value count")
     if not np.isfinite(flat).all():
         raise SequentialParameterGeneratorError("sequence contains non-finite values")
@@ -229,7 +229,7 @@ def generate_from_model(model: dict[str, Any]) -> np.ndarray:
         raise SequentialParameterGeneratorError("sequential model SHA-256 mismatch")
     block_size = int(model["block_size"])
     block_count = int(model["block_count"])
-    if block_size < 2 or block_count < 2:
+    if block_size < 1 or block_count < 2:
         raise SequentialParameterGeneratorError("invalid generated sequence dimensions")
     x_mean = np.asarray(model["x_mean"], dtype=np.float64)
     x_scale = np.asarray(model["x_scale"], dtype=np.float64)
