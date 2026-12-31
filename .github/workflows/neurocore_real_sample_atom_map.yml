@@ -45,7 +45,26 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile models/neurocore_edge/neurocore_sequential_parameter_generator.py
-          PYTHONPATH=models/neurocore_edge python -m unittest -v models/neurocore_edge/test_neurocore_sequential_parameter_generator.py
+          PYTHONPATH=models/neurocore_edge python -m unittest -v models.neurocore_edge/test_neurocore_sequential_parameter_generator.py
+          PYTHONPATH=models/neurocore_edge python - <<'PY'
+          import json, numpy as np
+          from neurocore_sequential_parameter_generator import fit_transition, generate_from_model
+          rng = np.random.default_rng(71)
+          values = np.zeros(4096, dtype=np.float64)
+          for i in range(1, values.size):
+              values[i] = 0.88 * values[i - 1] + rng.normal(0, 0.08)
+          model, report = fit_transition(values, block_size=1, train_fraction=0.72, tensor_name="ci_ar1_scalar_sequence")
+          generated = generate_from_model(model)
+          assert report["teacher_forced_predictive_gain_vs_mean_baseline"] > 0.20, report
+          assert generated.shape == values.shape
+          assert np.isfinite(generated).all()
+          print("SCALAR_AR_GENERATION_PASS", json.dumps({
+              "gain": report["teacher_forced_predictive_gain_vs_mean_baseline"],
+              "teacher_forced_nrmse": report["teacher_forced_validation_nrmse"],
+              "open_loop_nrmse": report["open_loop_rollout_nrmse"],
+              "output_values": int(generated.size),
+          }, sort_keys=True))
+          PY
       - name: Download verified immutable family source plan
         uses: actions/download-artifact@v4
         with:
