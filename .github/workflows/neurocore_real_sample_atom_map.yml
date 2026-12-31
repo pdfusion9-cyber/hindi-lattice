@@ -9,6 +9,8 @@ on:
       - models/neurocore_edge/neurocore_kimi_moe_aligned_sample_plan.py
       - models/neurocore_edge/neurocore_kimi_moe_aligned_offline_runtime.py
       - models/neurocore_edge/neurocore_kimi_full_single_expert_plan.py
+      - models/neurocore_edge/neurocore_sequential_parameter_generator.py
+      - models/neurocore_edge/test_neurocore_sequential_parameter_generator.py
       - models/neurocore_edge/neurocore_kimi_family_sample_worker.py
       - models/neurocore_edge/neurocore_kimi_family_sample_aggregate.py
       - models/neurocore_edge/canonical_basis_factorization.py
@@ -37,6 +39,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Compile and test sequential parameter generator
+        run: |
+          set -euo pipefail
+          python -m py_compile models/neurocore_edge/neurocore_sequential_parameter_generator.py
+          PYTHONPATH=models/neurocore_edge python -m unittest -v models/neurocore_edge/test_neurocore_sequential_parameter_generator.py
       - name: Download verified immutable family source plan
         uses: actions/download-artifact@v4
         with:
