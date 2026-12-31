@@ -1,4 +1,5 @@
-name: NeuroCore real Kimi sampled NCBAF3 map and offline CPU proof
+name: NeuroCore real Kimi aligned MoE NCBAF3 map and offline CPU proof
+
 on:
   push:
     branches:
@@ -6,6 +7,8 @@ on:
     paths:
       - models/neurocore_edge/neurocore_kimi_real_sample_atom_map.py
       - models/neurocore_edge/neurocore_kimi_moe_aligned_sample_plan.py
+      - models/neurocore_edge/neurocore_kimi_moe_aligned_offline_runtime.py
+      - models/neurocore_edge/neurocore_kimi_family_sample_worker.py
       - models/neurocore_edge/neurocore_kimi_family_sample_aggregate.py
       - models/neurocore_edge/canonical_basis_factorization.py
       - models/neurocore_edge/canonical_atom_lazy_runtime.py
@@ -13,13 +16,103 @@ on:
       - models/neurocore_edge/neurocore_offline_atom_tensor_runtime.py
       - .github/workflows/neurocore_real_sample_atom_map.yml
   workflow_dispatch:
+
 permissions:
   contents: read
   actions: read
+
+concurrency:
+  group: neurocore-kimi-aligned-moe-map-pipeline
+  cancel-in-progress: false
+
 jobs:
-  build-real-sampled-map:
+  prepare-aligned-plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Download verified immutable family source plan
+        uses: actions/download-artifact@v4
+        with:
+          repository: pdfusion9-cyber/hindi-lattice
+          run-id: 52480991765
+          github-token: ${{ github.token }}
+          name: neurocore-kimi-family-weight-sampling-plan
+          path: artifacts/source-plan
+      - name: Compile-check planner and run aligned geometry tests
+        env:
+          NEUROCORE_SOURCE_PLAN: artifacts/source-plan/neurocore-kimi-family-weight-sampling-plan.json
+        run: |
+          set -euo pipefail
+          SOURCE_PLAN="$(find artifacts/source-plan -name '*.json' -print -quit)"
+          test -s "$SOURCE_PLAN"
+          python -m py_compile models/neurocore_edge/neurocore_kimi_moe_aligned_sample_plan.py
+          PYTHONPATH=models/neurocore_edge python -m unittest -v models/neurocore_edge/test_neurocore_kimi_moe_aligned_sample_plan.py
+          mkdir -p artifacts/aligned-plan
+          PYTHONPATH=models/neurocore_edge python models/neurocore_edge/neurocore_kimi_moe_aligned_sample_plan.py \
+            --source-plan "$SOURCE_PLAN" \
+            --output artifacts/aligned-plan/neurocore-kimi-moe-aligned-plan.json \
+            --layer 1
+          python -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["task_count"] == 36; assert p["scope"]["w1_w3_rows_aligned_per_expert"] is True; print("ALIGNED_PLAN_PASS",p["task_count"],p["candidate_expert_ids"])' \
+            artifacts/aligned-plan/neurocore-kimi-moe-aligned-plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-aligned-moe-sample-plan
+          path: artifacts/aligned-plan/
+          if-no-files-found: error
+          retention-days: 30
+
+  sample-aligned-real-tensors:
+    needs: prepare-aligned-plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        worker_id: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pinned ranged-sampling dependencies
+        run: python -m pip install --disable-pip-version-check "numpy==2.2.2" "requests==2.32.3" "huggingface_hub==0.27.1"
+      - uses: actions/download-artifact@v4
+        with:
+          name: neurocore-kimi-aligned-moe-sample-plan
+          path: artifacts/aligned-plan
+      - name: Fetch only assigned aligned Kimi tensor ranges
+        working-directory: models/neurocore_edge
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_ETAG_TIMEOUT: "60"
+        run: |
+          set -euo pipefail
+          python -m py_compile neurocore_kimi_family_sample_worker.py kimi_live_checkpoint_probe.py
+          python neurocore_kimi_family_sample_worker.py \
+            --plan ../../artifacts/aligned-plan/neurocore-kimi-moe-aligned-plan.json \
+            --worker-id ${{ matrix.worker_id }} \
+            --output ../../artifacts/worker-samples/neurocore-kimi-family-samples-worker-${{ matrix.worker_id }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: neurocore-kimi-aligned-moe-worker-${{ matrix.worker_id }}
+          path: artifacts/worker-samples/neurocore-kimi-family-samples-worker-${{ matrix.worker_id }}.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  build-map-and-run-offline-moe:
+    needs: sample-aligned-real-tensors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,65 +122,61 @@ jobs:
           python-version: "3.11"
       - name: Install pinned CPU map dependency
         run: python -m pip install --disable-pip-version-check "numpy==2.1.3"
-      - name: Download immutable 20-worker sample plan
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: neurocore-kimi-family-weight-sampling-plan
-          run-id: 52480991765
-          github-token: ${{ github.token }}
-          path: artifacts/plan
-      - name: Compile-check aligned MoE sample planner and run geometry tests
+          name: neurocore-kimi-aligned-moe-sample-plan
+          path: artifacts/aligned-plan
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: neurocore-kimi-aligned-moe-worker-*
+          path: artifacts/workers
+          merge-multiple: false
+      - name: Compile-check builder and map-only routed MoE runtime
         run: |
           set -euo pipefail
-          python -m py_compile models/neurocore_edge/neurocore_kimi_moe_aligned_sample_plan.py
-          PYTHONPATH=models/neurocore_edge python -m unittest -v models/neurocore_edge/test_neurocore_kimi_moe_aligned_sample_plan.py
-          source_plan="$(find artifacts/plan -name '*.json' -print -quit)"
-          test -n "$source_plan"
-          PYTHONPATH=models/neurocore_edge python models/neurocore_edge/neurocore_kimi_moe_aligned_sample_plan.py \
-            --source-plan "$source_plan" \
-            --output artifacts/neurocore-kimi-moe-aligned-plan.json --layer 1
-      - name: Download all 20 existing real-Kimi sample worker artifacts
-        shell: bash
+          python -m py_compile \
+            models/neurocore_edge/neurocore_kimi_real_sample_atom_map.py \
+            models/neurocore_edge/neurocore_kimi_moe_aligned_offline_runtime.py
+      - name: Fit shared atom dictionary from the aligned real samples
         run: |
           set -euo pipefail
-          mkdir -p artifacts/workers
-          for worker in $(seq 0 19); do
-            name="neurocore-kimi-family-samples-worker-$worker"
-            gh run download 52480991765 --repo "$GITHUB_REPOSITORY" --name "$name" --dir "artifacts/workers/$worker"
-          done
-        env:
-          GH_TOKEN: ${{ github.token }}
-      - name: Compile-check map builder before processing samples
-        run: python -m py_compile models/neurocore_edge/neurocore_kimi_real_sample_atom_map.py
-      - name: Fit shared canonical atom dictionary and encode real Kimi tensor slice
-        run: |
-          set -euo pipefail
-          plan="$(find artifacts/plan -name '*.json' -print -quit)"
-          test -n "$plan"
           PYTHONPATH=models/neurocore_edge python models/neurocore_edge/neurocore_kimi_real_sample_atom_map.py build \
-            --plan "$plan" \
+            --plan artifacts/aligned-plan/neurocore-kimi-moe-aligned-plan.json \
             --worker-dir artifacts/workers \
-            --output-map artifacts/neurocore-kimi-real-sample.ncbaf3 \
-            --manifest artifacts/neurocore-kimi-real-sample.manifest.json \
-            --report artifacts/neurocore-kimi-real-sample.report.json \
-            --atom-count 128 --training-tiles-per-family 256 --terms 4 --residual-keep 8 --samples-per-family 16
-      - name: Remove original sample worker files before runtime test
-        run: rm -rf artifacts/workers artifacts/plan
-      - name: Verify offline map-only CPU matvec with only map and manifest
+            --output-map artifacts/neurocore-kimi-aligned-moe.ncbaf3 \
+            --manifest artifacts/neurocore-kimi-aligned-moe.manifest.json \
+            --report artifacts/neurocore-kimi-aligned-moe.report.json \
+            --target-task-id M:L001-E511-w3 \
+            --atom-count 128 --training-tiles-per-family 256 --terms 4 --residual-keep 8 \
+            --samples-per-family 256
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["mapped_tensor_count"] == 36; assert r["complete_model_weights_mapped"] is False; print("ALIGNED_MAP_BUILD_PASS",r["mapped_tensor_count"],r["map_archive_bytes"])' \
+            artifacts/neurocore-kimi-aligned-moe.report.json
+      - name: Delete all source samples before offline execution
+        run: rm -rf artifacts/workers artifacts/aligned-plan
+      - name: Verify NCBAF3 map-only CPU tensor reconstruction
         run: |
+          set -euo pipefail
           PYTHONPATH=models/neurocore_edge python models/neurocore_edge/neurocore_kimi_real_sample_atom_map.py verify \
-            --archive artifacts/neurocore-kimi-real-sample.ncbaf3 \
-            --manifest artifacts/neurocore-kimi-real-sample.manifest.json \
-            --report artifacts/neurocore-kimi-real-sample.report.json
-      - name: Compile-check partial MoE runtime
-        run: python -m py_compile models/neurocore_edge/neurocore_kimi_moe_aligned_offline_runtime.py
-      - name: Upload map, manifest, and verified report
-        uses: actions/upload-artifact@v4
+            --archive artifacts/neurocore-kimi-aligned-moe.ncbaf3 \
+            --manifest artifacts/neurocore-kimi-aligned-moe.manifest.json \
+            --report artifacts/neurocore-kimi-aligned-moe.report.json
+      - name: Execute top-2 routing and aligned partial expert forward pass from map only
+        run: |
+          set -euo pipefail
+          PYTHONPATH=models/neurocore_edge python models/neurocore_edge/neurocore_kimi_moe_aligned_offline_runtime.py \
+            --archive artifacts/neurocore-kimi-aligned-moe.ncbaf3 \
+            --manifest artifacts/neurocore-kimi-aligned-moe.manifest.json \
+            --report artifacts/neurocore-kimi-aligned-moe.report.json \
+            --top-k 2 > artifacts/neurocore-kimi-aligned-moe.partial-proof.json
+          python -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["status"] == "PASS_ALIGNED_REAL_KIMI_ROUTED_EXPERT_SLICE_FROM_NCBAF3"; assert p["network_calls_during_runtime"] == 0; assert p["complete_expert_mlp_executed"] is False; print("MAP_ONLY_PARTIAL_MOE_PASS",p["selected_expert_ids"],p["combined_partial_output_sha256"])' \
+            artifacts/neurocore-kimi-aligned-moe.partial-proof.json
+      - uses: actions/upload-artifact@v4
         with:
-          name: neurocore-kimi-real-sample-ncbaf3-map
+          name: neurocore-kimi-aligned-moe-ncbaf3-proof
           path: |
-            artifacts/neurocore-kimi-real-sample.ncbaf3
-            artifacts/neurocore-kimi-real-sample.manifest.json
-            artifacts/neurocore-kimi-real-sample.report.json
+            artifacts/neurocore-kimi-aligned-moe.ncbaf3
+            artifacts/neurocore-kimi-aligned-moe.manifest.json
+            artifacts/neurocore-kimi-aligned-moe.report.json
+            artifacts/neurocore-kimi-aligned-moe.partial-proof.json
           if-no-files-found: error
           retention-days: 90
