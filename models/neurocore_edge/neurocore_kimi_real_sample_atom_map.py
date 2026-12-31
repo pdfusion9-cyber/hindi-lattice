@@ -150,6 +150,7 @@ def build_real_sampled_map(
     terms: int = 2,
     residual_keep: int = 8,
     samples_per_family: int = 16,
+    include_all_plan_tasks: bool = False,
 ) -> dict[str, Any]:
     """Fit one shared dictionary and map stratified real samples per Kimi operation family."""
     plan, task_map = _load_plan(plan_path)
@@ -162,6 +163,8 @@ def build_real_sampled_map(
         raise RealSampleAtomMapError("samples_per_family must be in 1..256")
 
     selected_task_ids = {target_task_id}
+    if include_all_plan_tasks:
+        selected_task_ids.update(str(task["task_id"]) for task in plan["tasks"])
     families = sorted({
         str(task.get("operation_family", "unknown")) for task in plan["tasks"]
     })
@@ -415,6 +418,7 @@ def build_real_sampled_map(
         "target_task_id": target_task_id,
         "mapped_tensor_count": len(tensor_sources),
         "samples_per_family_limit": samples_per_family,
+        "include_all_plan_tasks": include_all_plan_tasks,
         "selected_task_counts_by_family": family_sample_counts,
         "mapped_task_ids": sorted(selected_task_ids),
         "mapped_operation_families": sorted({
@@ -542,6 +546,8 @@ def main() -> int:
     build.add_argument("--terms", type=int, default=4)
     build.add_argument("--residual-keep", type=int, default=16)
     build.add_argument("--samples-per-family", type=int, default=16)
+    build.add_argument("--include-all-plan-tasks", action="store_true",
+                       help="map every task in the plan, including aligned MoE groups")
     verify = sub.add_parser("verify", help="run map-only CPU matvec after source artifacts are removed")
     verify.add_argument("--archive", type=Path, required=True)
     verify.add_argument("--manifest", type=Path, required=True)
@@ -557,6 +563,7 @@ def main() -> int:
             terms=args.terms,
             residual_keep=args.residual_keep,
             samples_per_family=args.samples_per_family,
+            include_all_plan_tasks=args.include_all_plan_tasks,
         )
         print(json.dumps(report, indent=2, sort_keys=True))
     else:
