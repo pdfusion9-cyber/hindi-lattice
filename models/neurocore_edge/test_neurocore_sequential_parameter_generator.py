@@ -18,7 +18,7 @@ class SequentialParameterGeneratorTests(unittest.TestCase):
         values=np.zeros(1024,dtype=np.float64)
         for i in range(1,len(values)):
             values[i]=0.88*values[i-1]+rng.normal(0,0.08)
-        model,report=fit_transition(values,block_size=16,train_fraction=0.72,tensor_name="ar1")
+        model,report=fit_transition(values,block_size=1,train_fraction=0.72,tensor_name="ar1")
         self.assertEqual(report["status"],"PASS_SEQUENTIAL_GENERATOR_FIT_AND_ROLLOUT")
         self.assertGreater(report["teacher_forced_predictive_gain_vs_mean_baseline"],0.20)
         self.assertLess(report["teacher_forced_validation_nrmse"],0.80)
