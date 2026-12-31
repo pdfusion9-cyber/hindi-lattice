@@ -8,6 +8,7 @@ on:
       - models/neurocore_edge/neurocore_kimi_real_sample_atom_map.py
       - models/neurocore_edge/neurocore_kimi_moe_aligned_sample_plan.py
       - models/neurocore_edge/neurocore_kimi_moe_aligned_offline_runtime.py
+      - models/neurocore_edge/neurocore_kimi_full_single_expert_plan.py
       - models/neurocore_edge/neurocore_kimi_family_sample_worker.py
       - models/neurocore_edge/neurocore_kimi_family_sample_aggregate.py
       - models/neurocore_edge/canonical_basis_factorization.py
