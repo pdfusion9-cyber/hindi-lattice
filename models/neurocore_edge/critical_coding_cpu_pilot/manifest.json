@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "dataset_id": "dhir2b_original_critical_coding_cpu_pilot_v1",
+  "status": "OWNER_AUTHORIZED_INTERNAL_CPU_MECHANICS_PILOT",
+  "source": "Six original coding prompts and solutions authored specifically for this repository pilot; no external dataset or benchmark rows copied.",
+  "scope": "Python data structures, SQL safety, algorithm debugging, async reliability, filesystem security, and concurrency rate limiting.",
+  "train_rows": 4,
+  "validation_rows": 2,
+  "languages": {
+    "hi": 3,
+    "en": 3
+  },
+  "partition_language_counts": {
+    "train": {
+      "hi": 2,
+      "en": 2
+    },
+    "validation": {
+      "hi": 1,
+      "en": 1
+    }
+  },
+  "permissions": {
+    "cpu_mechanics_pilot_only": true,
+    "scale_training_approved": false,
+    "internal_training_allowed": false,
+    "production_merge_approved": false,
+    "commercial_training_approved": false,
+    "public_redistribution_allowed": false
+  },
+  "restrictions": [
+    "Maximum four optimizer steps for this first real-weight feasibility pilot.",
+    "Temporary LoRA adapter only; base Dhīr-2B weights remain frozen.",
+    "No external dataset is included in this pilot.",
+    "Validation examples are held out from optimizer updates.",
+    "Do not merge the adapter or claim coding expertise from this mechanics pilot.",
+    "The pinned base model is loaded into an ephemeral GitHub Actions runner; the runner cache and base weights are deleted after the run."
+  ]
+}
