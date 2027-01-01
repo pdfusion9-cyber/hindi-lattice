@@ -199,7 +199,8 @@ def prepare_prefix_cache(backbone: nn.Module, batch: dict[str, torch.Tensor],
 
 
 def cached_completion_loss(backbone: nn.Module, cached: dict[str, torch.Tensor],
-                           *, prefix_layers: int) -> torch.Tensor:
+                           *, prefix_layers: int,
+                           max_supervised_tokens: int | None = None) -> torch.Tensor:
     """Run the trainable tail and project only positions with supervised next-token labels."""
     body = backbone.model
     hidden_states = cached["prefix_hidden"]
@@ -216,8 +217,24 @@ def cached_completion_loss(backbone: nn.Module, cached: dict[str, torch.Tensor],
     supervised = shifted_labels.ne(-100)
     if not bool(supervised.any()):
         raise ValueError("cached example has no supervised completion tokens")
-    prediction_states = hidden_states[:, :-1, :][supervised]
-    targets = shifted_labels[supervised]
+    # Exact full-token loss remains the default for validation. CPU training may
+    # project a deterministic, evenly spaced subset of completion positions to
+    # reduce the 131k-vocabulary lm_head cost. The sample spans the full answer.
+    supervised_positions = torch.nonzero(supervised[0], as_tuple=False).flatten()
+    if max_supervised_tokens is not None:
+        if max_supervised_tokens < 1:
+            raise ValueError("max_supervised_tokens must be positive")
+        if supervised_positions.numel() > max_supervised_tokens:
+            sample_indices = torch.linspace(
+                0, supervised_positions.numel() - 1,
+                steps=max_supervised_tokens,
+                device=supervised_positions.device,
+            ).round().long()
+            supervised_positions = supervised_positions.index_select(0, sample_indices)
+    prediction_states = hidden_states[:, :-1, :].index_select(
+        1, supervised_positions
+    ).reshape(-1, hidden_states.shape[-1])
+    targets = shifted_labels.index_select(1, supervised_positions).reshape(-1)
     logits = backbone.lm_head(prediction_states)
     return F.cross_entropy(logits.float(), targets)
 
@@ -308,6 +325,7 @@ def select_training_rows(train_rows: list[dict[str, Any]], max_steps: int, seed:
 
 def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
               max_steps: int = 4, learning_rate: float = 1e-3, seed: int = 42,
+              max_loss_tokens: int | None = None,
               federated_runner_id: int | None = None, federated_num_runners: int = 20,
               federated_shared_a: bool = False) -> dict[str, Any]:
     if not 1 <= threads <= 8:
@@ -316,6 +334,8 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
         raise ValueError("max_steps must be between 1 and 20")
     if not 1e-5 <= learning_rate <= 1e-2:
         raise ValueError("learning_rate outside safe pilot range")
+    if max_loss_tokens is not None and not 16 <= max_loss_tokens <= 512:
+        raise ValueError("max_loss_tokens must be None or between 16 and 512")
     manifest_path = data_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("permissions", {}).get("cpu_mechanics_pilot_only") is not True:
@@ -411,7 +431,8 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
         optimizer.zero_grad(set_to_none=True)
         started = time.perf_counter()
         loss = cached_completion_loss(
-            backbone, cached, prefix_layers=prefix_layers
+            backbone, cached, prefix_layers=prefix_layers,
+            max_supervised_tokens=max_loss_tokens,
         )
         if not torch.isfinite(loss):
             raise RuntimeError("non-finite training loss")
@@ -458,6 +479,11 @@ def run_pilot(*, data_dir: Path, output_dir: Path, threads: int = 4,
             end_to_end_training_seconds / max_steps, 3
         ),
         "training_supervised_completion_tokens": train_supervised_tokens,
+        "training_loss_token_budget_per_example": max_loss_tokens,
+        "training_loss_objective": (
+            "deterministic_evenly_spaced_completion_token_sample"
+            if max_loss_tokens is not None else "all_completion_tokens"
+        ),
         "end_to_end_supervised_tokens_per_second": round(
             train_supervised_tokens / max(end_to_end_training_seconds, 1e-9), 3
         ),
@@ -522,6 +548,8 @@ def main() -> None:
     parser.add_argument("--max-steps", type=int, default=4)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--max-loss-tokens", type=int, default=None,
+                        help="Optional deterministic completion-token projection budget; validation remains full-token.")
     parser.add_argument("--federated-runner-id", type=int, default=None)
     parser.add_argument("--federated-num-runners", type=int, default=20)
     parser.add_argument("--federated-shared-a", action="store_true")
@@ -530,6 +558,7 @@ def main() -> None:
         data_dir=args.data_dir, output_dir=args.output_dir,
         threads=args.threads, max_steps=args.max_steps,
         learning_rate=args.learning_rate, seed=args.seed,
+        max_loss_tokens=args.max_loss_tokens,
         federated_runner_id=args.federated_runner_id,
         federated_num_runners=args.federated_num_runners,
         federated_shared_a=args.federated_shared_a,
