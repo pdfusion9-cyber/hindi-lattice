@@ -1,0 +1,33 @@
+name: Dhir-2B 15-source coding dataset catalog validation
+
+on:
+  push:
+    branches:
+      - feat/dhir2b-critical-code-15runner-240m-20270101
+    paths:
+      - "models/neurocore_edge/critical_coding_training/**"
+      - ".github/workflows/dhir2b_15source_dataset_catalog.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalog-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate dataset policy and compile ingestion code
+        run: |
+          set -euo pipefail
+          cd models/neurocore_edge/critical_coding_training
+          python -m py_compile validate_dataset_catalog.py prepare_15source_coding_sft.py prepare_critical_coding_data.py test_dataset_catalog.py
+          python -m unittest -v test_dataset_catalog.py
+          python validate_dataset_catalog.py
