@@ -1,4 +1,4 @@
-"""Generate base-vs-adapter outputs on held-out coding tasks; no optimizer steps."""
+"""Compare pinned Dhīr-2B base and adapter generations on held-out coding tasks."""
 from __future__ import annotations
 
 import argparse
@@ -33,7 +33,7 @@ def encode_prompt(tokenizer: Any, prompt: str, language: str) -> dict[str, torch
         system_prompt=(
             "You are a careful senior software engineer. Solve the request directly. "
             "Prefer correct, secure, testable Python. State important assumptions. "
-            "Return runnable code and focused tests where appropriate."
+            "Return complete runnable code and focused tests. Do not stop mid-code."
         ),
         return_tensors="pt",
     )
@@ -64,8 +64,12 @@ def generate_one(backbone: torch.nn.Module, tokenizer: Any, row: dict[str, Any],
     elapsed = time.perf_counter() - started
     prompt_tokens = int(batch["input_ids"].shape[-1])
     new_ids = output[0, prompt_tokens:]
+    generated_tokens = int(new_ids.numel())
     text = tokenizer.decode(new_ids, skip_special_tokens=True)
+    eos_ids = set(eos_token_id if isinstance(eos_token_id, (list, tuple)) else ([eos_token_id] if eos_token_id is not None else []))
+    eos_reached = bool(generated_tokens and int(new_ids[-1]) in eos_ids)
     code_blocks = re.findall(r"\x60{3}(?:python|py)\s*(.*?)\x60{3}", text, flags=re.I | re.S)
+    open_code_fence = len(re.findall(r"\x60{3}(?:python|py)\b", text, flags=re.I)) > len(code_blocks)
     compile_results = []
     for index, source in enumerate(code_blocks):
         try:
@@ -83,9 +87,13 @@ def generate_one(backbone: torch.nn.Module, tokenizer: Any, row: dict[str, Any],
         "language": row["language"],
         "task": row["task"],
         "prompt_tokens": prompt_tokens,
-        "generated_tokens": int(new_ids.numel()),
+        "generated_tokens": generated_tokens,
         "generation_seconds": round(elapsed, 3),
-        "tokens_per_second": round(int(new_ids.numel()) / max(elapsed, 1e-9), 4),
+        "tokens_per_second": round(generated_tokens / max(elapsed, 1e-9), 4),
+        "eos_reached": eos_reached,
+        "hit_token_cap": generated_tokens >= max_new_tokens,
+        "output_may_be_truncated": generated_tokens >= max_new_tokens or open_code_fence,
+        "open_code_fence": open_code_fence,
         "code_blocks": len(code_blocks),
         "code_syntax": compile_results,
         "output": text,
@@ -98,7 +106,7 @@ def main() -> None:
     parser.add_argument("--validation", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--threads", type=int, default=2)
-    parser.add_argument("--max-new-tokens", type=int, default=96)
+    parser.add_argument("--max-new-tokens", type=int, default=256)
     args = parser.parse_args()
 
     if not 1 <= args.threads <= 8:
@@ -138,7 +146,7 @@ def main() -> None:
             raise RuntimeError(f"adapter tensor shape mismatch: {name}")
     adapter_sha = sha256_file(args.adapter)
 
-    # Zero-initialized LoRA-B means this is the frozen base output before adapter weights are copied.
+    # Zero-initialized LoRA-B reproduces the frozen base before trained tensors are copied.
     backbone.eval()
     base_outputs = [generate_one(backbone, tokenizer, row, max_new_tokens=args.max_new_tokens) for row in rows]
 
@@ -185,6 +193,14 @@ def main() -> None:
         "canonical_checkpoint_modified": False,
         "validation_examples_used_for_optimizer_updates": False,
         "outputs_changed": sum(item["output_changed"] for item in examples),
+        "complete_outputs_without_token_cap": sum(
+            not item[side]["output_may_be_truncated"]
+            for item in examples for side in ("base", "adapted")
+        ),
+        "complete_code_blocks": sum(
+            len([block for block in item[side]["code_syntax"] if block["syntax"] == "PASS"])
+            for item in examples for side in ("base", "adapted")
+        ),
         "human_semantic_review_required": True,
         "automatic_claim_of_code_correctness": False,
         "scale_training_approved": False,
@@ -192,10 +208,11 @@ def main() -> None:
         "elapsed_seconds": round(time.perf_counter() - started, 3),
         "examples": examples,
         "interpretation": (
-            "This is a two-task generation comparison only. Python syntax compilation "
-            "does not establish semantic correctness, security, test quality, or general "
-            "coding ability. Human review and a broader held-out executable benchmark "
-            "are required before any scale-training or merge decision."
+            "This is a two-task generation comparison only. Syntax compilation does not "
+            "establish semantic correctness, security, test quality, or general coding "
+            "ability. Any output hitting the generation cap or leaving a code fence open "
+            "is marked potentially truncated. Human review and a broader held-out "
+            "executable benchmark are required before scale training or merging."
         ),
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -205,6 +222,8 @@ def main() -> None:
         "adapter_sha256": adapter_sha,
         "evaluation_rows": len(rows),
         "outputs_changed": report["outputs_changed"],
+        "complete_outputs_without_token_cap": report["complete_outputs_without_token_cap"],
+        "complete_code_blocks": report["complete_code_blocks"],
         "elapsed_seconds": report["elapsed_seconds"],
         "report": str(args.output),
     }, ensure_ascii=False, indent=2))
