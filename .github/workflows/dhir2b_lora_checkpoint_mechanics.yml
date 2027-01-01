@@ -28,10 +28,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
-          python -m pip install numpy safetensors
+          python -m pip install numpy safetensors transformers accelerate
       - name: Run synthetic LoRA update and checkpoint round-trip
-        working-directory: models/neurocore_edge/critical_coding_training
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
         run: |
           set -euo pipefail
-          python -m py_compile test_lora_checkpoint_mechanics.py
-          python -m unittest -v test_lora_checkpoint_mechanics.py
+          python -m py_compile critical_coding_training/test_lora_checkpoint_mechanics.py cpu_lora_pilot.py dhir2b_neurocore.py
+          python -m unittest -v critical_coding_training.test_lora_checkpoint_mechanics
