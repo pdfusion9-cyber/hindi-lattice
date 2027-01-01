@@ -1,0 +1,123 @@
+name: Dhīr-2B held-out coding generation evaluation
+
+on:
+  push:
+    branches:
+      - feat/dhir2b-critical-code-15runner-240m-20270101
+    paths:
+      - "models/neurocore_edge/evaluate_coding_adapter.py"
+      - ".github/workflows/dhir2b_adapter_heldout_eval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: dhir2b-heldout-generation-eval
+  cancel-in-progress: false
+
+jobs:
+  heldout-generation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TOKENIZERS_PARALLELISM: "false"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_ENABLE_HF_TRANSFER: "0"
+      HF_HUB_DISABLE_PROGRESS_BARS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download the exact four-step adapter artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dhir2b-real-coding-lora-pilot
+          path: ${{ runner.temp }}/pilot-artifact
+          repository: ${{ github.repository }}
+          run-id: 53163962464
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify adapter provenance and evaluator code
+        working-directory: models/neurocore_edge
+        run: |
+          set -euo pipefail
+          test -s "${{ runner.temp }}/pilot-artifact/reasoning_lora_adapter.safetensors"
+          test -s "${{ runner.temp }}/pilot-artifact/cpu_lora_pilot_report.json"
+          echo "c25797c408f9ebb9ffbf4fca4c1bce7e926e03756f56bee0a189fc176252bfe3  ${{ runner.temp }}/pilot-artifact/reasoning_lora_adapter.safetensors" | sha256sum --check
+          python -m py_compile evaluate_coding_adapter.py cpu_lora_pilot.py dhir2b_neurocore.py
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("${{ runner.temp }}/pilot-artifact/cpu_lora_pilot_report.json")
+          report = json.loads(p.read_text())
+          assert report["base_model_id"] == "zenteiq-ai/Dhir-2B"
+          assert report["base_model_revision"] == "7cbe444cd1e45e25197cfa0f683b2cb575858169"
+          assert report["training_steps"] == 4
+          assert report["adapter_sha256"] == "c25797c408f9ebb9ffbf4fca4c1bce7e926e03756f56bee0a189fc176252bfe3"
+          assert report["scale_training_approved"] is False
+          print("PILOT_ARTIFACT_PROVENANCE_VERIFIED")
+          PY
+      - name: Install pinned CPU inference dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+      - name: Run base-versus-adapter held-out generation comparison
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+          HF_HOME: ${{ runner.temp }}/hf-home
+          HF_HUB_CACHE: ${{ runner.temp }}/hf-home/hub
+          TRANSFORMERS_CACHE: ${{ runner.temp }}/hf-home/transformers
+        run: |
+          set -euo pipefail
+          python evaluate_coding_adapter.py \
+            --adapter "${{ runner.temp }}/pilot-artifact/reasoning_lora_adapter.safetensors" \
+            --validation critical_coding_cpu_pilot/validation.jsonl \
+            --output "${{ runner.temp }}/dhir2b-heldout-eval/evaluation_report.json" \
+            --threads 2 \
+            --max-new-tokens 64
+      - name: Validate evaluation report without overstating correctness
+        if: success()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads(Path(os.environ["RUNNER_TEMP"] + "/dhir2b-heldout-eval/evaluation_report.json").read_text())
+          assert report["status"] == "COMPLETED_HELD_OUT_BASE_VS_ADAPTER_GENERATION_EVAL"
+          assert report["evaluation_rows"] == 2
+          assert report["languages"] == {"hi": 1, "en": 1}
+          assert report["optimizer_steps_in_evaluation"] == 0
+          assert report["base_weights_trainable"] is False
+          assert report["canonical_checkpoint_modified"] is False
+          assert report["human_semantic_review_required"] is True
+          assert report["scale_training_approved"] is False
+          print(json.dumps({
+            "status": report["status"],
+            "outputs_changed": report["outputs_changed"],
+            "evaluation_rows": report["evaluation_rows"],
+            "elapsed_seconds": report["elapsed_seconds"],
+            "adapter_sha256": report["adapter_sha256"]
+          }, indent=2))
+          PY
+      - name: Retain generated outputs for human review
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhir2b-heldout-generation-eval
+          path: ${{ runner.temp }}/dhir2b-heldout-eval/evaluation_report.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Remove ephemeral model weights and caches
+        if: always()
+        run: |
+          rm -rf "${{ runner.temp }}/hf-home"
+          rm -rf "${{ runner.temp }}/pilot-artifact"
+          rm -rf "${{ runner.temp }}/dhir2b-heldout-eval"
