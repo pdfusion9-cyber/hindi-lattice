@@ -210,16 +210,16 @@
       "license_evidence": "https://huggingface.co/datasets/PiotrSty/code-search-net-mit",
       "license_basis": "dataset_card_and_row_provenance_ledger",
       "role": "training",
-      "training_status": "conditional_internal_candidate",
+      "training_status": "owner_authorized_internal_candidate",
       "split": "train",
       "adapter": "docstring_code",
-      "max_rows": 20000,
+      "max_rows": 15000,
       "record_license_field": "license",
       "record_license_allowlist": [
         "MIT"
       ],
       "attribution": "CodeSearchNet source papers and repository provenance ledger",
-      "notes": "311,005 rows across Java, Go, Ruby, Python; use only rows carrying MIT and a valid source URL/record SHA; this is a third-party MIT-only repack, not the original official CodeSearchNet release."
+      "notes": "2026-12-05 repack explicitly describes itself as a union of only MIT-licensed rows; still verify every row license==MIT and keep source URL/record hash; group split by repo."
     },
     {
       "id": "bigcode/bigcodebench",
