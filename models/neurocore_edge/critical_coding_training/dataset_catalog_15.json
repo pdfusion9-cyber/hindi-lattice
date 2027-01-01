@@ -264,20 +264,6 @@
       "notes": "Use test only for pass@1/function correctness; do not train on benchmark prompts or solutions."
     },
     {
-      "id": "SWE-bench/SWE-bench",
-      "category": "repository_level_bug_fixing_benchmark",
-      "declared_license": "MIT tooling/dataset repository; per-repository source rights must be checked",
-      "license_evidence": "https://huggingface.co/datasets/SWE-bench/SWE-bench",
-      "license_basis": "upstream_repo_and_per_repository_rights_required",
-      "role": "evaluation",
-      "training_status": "held_out_evaluation_only",
-      "split": "test",
-      "adapter": "benchmark_only",
-      "max_rows": 0,
-      "attribution": "SWE-bench authors and individual source repositories",
-      "notes": "Use official test split only; do not import gold patch/test patch into training."
-    },
-    {
       "id": "neulab/conala",
       "category": "natural_language_to_code_benchmark",
       "declared_license": "MIT dataset card; Stack Overflow source attribution concerns",
