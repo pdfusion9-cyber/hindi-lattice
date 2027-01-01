@@ -104,10 +104,12 @@ def normalize(source:dict[str,Any],row:dict[str,Any],index:int)->dict[str,Any]|N
         group_id=str(row.get("repos",source_id))
     elif adapter=="agent_trajectory":
         if not license_ok(row,source): return None
-        if row.get("resolved") not in (None,1,True): return None
+        # Dataset card documents trajectory + final model_patch, not a "resolved" column.
+        # Only keep rows with a usable user issue and a non-empty final patch.
         user_text=_trajectory_to_text(row.get("trajectory"),{"user"})
         prompt=user_text[-16000:]
         response=str(row.get("model_patch",""))
+        if not prompt.strip() or not response.strip(): return None
         language=str(row.get("language","multi")).lower()
         if language not in CODE_LANGS: language="multi"
         group_id=str(row.get("repo",source_id))
@@ -150,13 +152,38 @@ def normalize(source:dict[str,Any],row:dict[str,Any],index:int)->dict[str,Any]|N
     }
     return normalized
 
+ADAPTER_REQUIRED_FIELDS={
+    "input_output":{"input","output","domain","average_test_score"},
+    "query_response":{"query","response"},
+    "alpaca":{"instruction","input","output"},
+    "commit_diff":{"commit","old_file","new_file","old_contents","new_contents","subject","lang","license","repos"},
+    "agent_trajectory":{"instance_id","repo","license","trajectory_id","trajectory","model_patch"},
+    "swe_patch":{"instance_id","repo","license","problem_statement","patch","language","pr_description","interface"},
+    "docstring_code":{"docstring","code","language","license","repo"},
+}
+ADAPTERS=set(ADAPTER_REQUIRED_FIELDS)
+
 def active_sources(catalog:dict[str,Any])->list[dict[str,Any]]:
     return [
         s for s in catalog["datasets"]
         if s.get("role")=="training"
         and s.get("training_status")=="owner_authorized_internal_candidate"
-        and s.get("adapter") in {"input_output","query_response","alpaca","commit_diff","agent_trajectory","swe_patch","docstring_code"}
+        and s.get("adapter") in ADAPTERS
+        and int(s.get("max_rows",0))>0
     ]
+
+def validate_source_schema(source:dict[str,Any],stream:Any)->None:
+    expected=ADAPTER_REQUIRED_FIELDS[source["adapter"]]
+    features=getattr(stream,"features",None)
+    if features is None:
+        raise DatasetPreparationError(f"{source['id']}: streaming dataset did not expose a feature schema")
+    available=set(features.keys())
+    missing=sorted(expected-available)
+    if missing:
+        raise DatasetPreparationError(f"{source['id']} schema mismatch; missing required fields: {missing}")
+    license_field=source.get("record_license_field")
+    if license_field and license_field not in available:
+        raise DatasetPreparationError(f"{source['id']} missing row-level license field {license_field}")
 
 def _resolve_revision(api:HfApi,dataset_id:str,locked:dict[str,Any]|None)->str:
     if locked is not None:
@@ -191,6 +218,7 @@ def prepare(output:Path,*,rows_per_source:int=5000,seed:int=20270101,locked_mani
             )
         except Exception as exc:
             raise DatasetPreparationError(f"failed to open pinned source {source['id']}@{revision}: {exc}") from exc
+        validate_source_schema(source,stream)
         stream=stream.shuffle(seed=seed,buffer_size=5000)
         kept=filtered=dupes=seen=0
         for index,row in enumerate(stream):
@@ -249,7 +277,7 @@ def prepare(output:Path,*,rows_per_source:int=5000,seed:int=20270101,locked_mani
         "raw_source_rows_redistributed":False,"raw_source_repositories_cloned":False,
         "base_weights_trainable":False,"base_weights_merge_or_overwrite":False,
         "commercial_training_allowed":False,"public_redistribution_allowed":False,"production_merge_allowed":False,
-        "safety_filter":"regex PII/secret screening and source-specific record-license allowlists; not a full semantic audit",
+        "safety_filter":"regex PII/secret screening, mandatory adapter feature-schema preflight, row-level SPDX allowlists for repository-code sources, and non-empty trajectory/patched-output gate; not a full semantic audit",
         "status":"PREPARED_INTERNAL_CODING_SFT_CORPUS_LICENSE_FILTERED"
     }
     if locked is not None:
