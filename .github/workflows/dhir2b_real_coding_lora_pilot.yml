@@ -76,6 +76,7 @@ jobs:
             --max-steps 4 \
             --learning-rate 0.0002 \
             --seed 42 \
+            --max-loss-tokens 64 \
             --data-dir critical_coding_cpu_pilot \
             --output-dir ${{ runner.temp }}/dhir2b-real-coding-pilot
       - name: Validate real-weight pilot report
