@@ -40,12 +40,21 @@ def validate_catalog(document: dict) -> dict:
         if row.get("training_status") in {"held_out_evaluation_only","blocked_pending_per_repository_license_manifest"} and row.get("role")=="training":
             raise ValueError(f"{row['id']}: blocked/eval-only dataset cannot have training role")
         if row.get("role")=="training":
+            if row.get("training_status")!="owner_authorized_internal_candidate":
+                raise PermissionError(f"{row['id']}: training role requires explicit owner-authorized candidate status")
             if row.get("split") in {"test","validation","complete"}:
                 raise PermissionError(f"{row['id']}: held-out split cannot be used for training")
             if row.get("max_rows",0)<=0:
                 raise ValueError(f"{row['id']}: training source needs a positive deterministic cap")
             if row.get("declared_license") is None:
                 raise ValueError(f"{row['id']}: declared dataset license is missing")
+        elif row.get("role")=="evaluation":
+            if row.get("training_status")!="held_out_evaluation_only" or row.get("max_rows")!=0:
+                raise PermissionError(f"{row['id']}: evaluation sources must remain held out")
+        elif row.get("role")=="quarantine":
+            status=str(row.get("training_status",""))
+            if not status.startswith("blocked_") or row.get("max_rows")!=0:
+                raise PermissionError(f"{row['id']}: quarantined sources must remain blocked with zero training rows")
         if row.get("record_license_field") and not row.get("record_license_allowlist"):
             raise ValueError(f"{row['id']}: row-level license field needs a non-empty allowlist")
     return {
