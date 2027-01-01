@@ -18,12 +18,12 @@ class DatasetCatalogTests(unittest.TestCase):
 
     def test_eval_and_quarantine_never_train(self):
         for row in self.catalog["datasets"]:
-            if row["role"] in {"evaluation","quarantine"}:
+            if row["role"]=="evaluation":
                 self.assertEqual(row["max_rows"],0)
-                self.assertIn(row["training_status"],{
-                    "held_out_evaluation_only",
-                    "blocked_pending_per_repository_license_manifest"
-                })
+                self.assertEqual(row["training_status"],"held_out_evaluation_only")
+            elif row["role"]=="quarantine":
+                self.assertEqual(row["max_rows"],0)
+                self.assertTrue(row["training_status"].startswith("blocked_"))
 
     def test_no_commercial_or_production_approval(self):
         result=validate_catalog(self.catalog)
