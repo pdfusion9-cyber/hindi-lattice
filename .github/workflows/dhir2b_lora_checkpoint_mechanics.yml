@@ -1,0 +1,37 @@
+name: Dhīr-2B LoRA checkpoint mechanics (synthetic CPU)
+
+on:
+  push:
+    branches:
+      - feat/dhir2b-critical-code-15runner-240m-20270101
+    paths:
+      - "models/neurocore_edge/critical_coding_training/test_lora_checkpoint_mechanics.py"
+      - ".github/workflows/dhir2b_lora_checkpoint_mechanics.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-lora-mechanics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU-only test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install safetensors
+      - name: Run synthetic LoRA update and checkpoint round-trip
+        working-directory: models/neurocore_edge/critical_coding_training
+        run: |
+          set -euo pipefail
+          python -m py_compile test_lora_checkpoint_mechanics.py
+          python -m unittest -v test_lora_checkpoint_mechanics.py
