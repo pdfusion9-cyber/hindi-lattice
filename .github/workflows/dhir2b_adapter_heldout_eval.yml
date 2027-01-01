@@ -69,13 +69,12 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
           python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
-      - name: Run base-versus-adapter held-out generation comparison
+      - name: Run base-versus-adapter held-out generation with completion audit
         working-directory: models/neurocore_edge
         env:
           PYTHONPATH: .
           HF_HOME: ${{ runner.temp }}/hf-home
           HF_HUB_CACHE: ${{ runner.temp }}/hf-home/hub
-          TRANSFORMERS_CACHE: ${{ runner.temp }}/hf-home/transformers
         run: |
           set -euo pipefail
           python evaluate_coding_adapter.py \
@@ -83,8 +82,8 @@ jobs:
             --validation critical_coding_cpu_pilot/validation.jsonl \
             --output "${{ runner.temp }}/dhir2b-heldout-eval/evaluation_report.json" \
             --threads 2 \
-            --max-new-tokens 64
-      - name: Validate evaluation report without overstating correctness
+            --max-new-tokens 256
+      - name: Validate comparison report and truncation accounting
         if: success()
         run: |
           python - <<'PY'
@@ -99,10 +98,14 @@ jobs:
           assert report["canonical_checkpoint_modified"] is False
           assert report["human_semantic_review_required"] is True
           assert report["scale_training_approved"] is False
+          assert report["complete_outputs_without_token_cap"] >= 0
+          assert report["complete_code_blocks"] >= 0
           print(json.dumps({
             "status": report["status"],
             "outputs_changed": report["outputs_changed"],
             "evaluation_rows": report["evaluation_rows"],
+            "complete_outputs_without_token_cap": report["complete_outputs_without_token_cap"],
+            "complete_code_blocks": report["complete_code_blocks"],
             "elapsed_seconds": report["elapsed_seconds"],
             "adapter_sha256": report["adapter_sha256"]
           }, indent=2))
@@ -111,7 +114,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: dhir2b-heldout-generation-eval
+          name: dhir2b-heldout-generation-eval-v2
           path: ${{ runner.temp }}/dhir2b-heldout-eval/evaluation_report.json
           retention-days: 7
           if-no-files-found: error
