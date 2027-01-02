@@ -1,0 +1,104 @@
+name: Dhīr-2B reconcile and aggregate 15 completed workers
+
+on:
+  push:
+    branches:
+      - feat/dhir2b-critical-code-15runner-240m-20270101
+    paths:
+      - ".github/workflows/dhir2b_cross_run_15worker_aggregate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: dhir2b-cross-run-15worker-aggregation
+  cancel-in-progress: false
+
+jobs:
+  reconcile-and-aggregate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU aggregation dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install numpy safetensors
+      - name: Download ten originally successful workers and five retried workers
+        run: |
+          set -euo pipefail
+          ROOT="${RUNNER_TEMP}/dhir2b-15worker-reconciled"
+          mkdir -p "$ROOT"
+          # Original matrix succeeded for these ten worker IDs.
+          for wid in 0 1 2 3 5 7 8 10 12 13; do
+            echo "Downloading original worker $wid"
+            gh run download 53253685499 --repo "$GH_REPO" \
+              --name "dhir2b-synchronized-worker-$wid" \
+              --dir "$ROOT/worker-$wid"
+          done
+          # The five earlier shard-shutdown failures were retrained successfully
+          # on the fixed revision and have separately validated artifacts.
+          for wid in 4 6 9 11 14; do
+            echo "Downloading retried worker $wid"
+            gh run download 53256303687 --repo "$GH_REPO" \
+              --name "dhir2b-failed-worker-retry-$wid" \
+              --dir "$ROOT/worker-$wid"
+          done
+          echo "Downloaded 15 worker artifact directories."
+          find "$ROOT" -name runner_report.json -type f | sort
+          test "$(find "$ROOT" -name runner_report.json -type f | wc -l)" -eq 15
+      - name: Verify all 15 reports and aggregate compatible LoRA adapters
+        working-directory: models/neurocore_edge/critical_coding_training
+        run: |
+          set -euo pipefail
+          python aggregate_15runner_lora.py \
+            --input-dir "${RUNNER_TEMP}/dhir2b-15worker-reconciled" \
+            --output-dir "${RUNNER_TEMP}/dhir2b-15worker-aggregate"
+      - name: Independently verify aggregation report
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])/"dhir2b-15worker-aggregate/aggregation_report.json"
+          r=json.loads(p.read_text(encoding="utf-8"))
+          ids=r.get("worker_ids",[])
+          assert r.get("status")=="15_WORKER_WEIGHTED_LORA_AGGREGATION_COMPLETE"
+          assert r.get("workers")==15 and ids==list(range(15))
+          assert r.get("unique_train_shards")==15
+          assert r.get("unique_validation_shards")==15
+          assert r.get("base_weights_trainable") is False
+          assert r.get("base_weights_merged") is False
+          assert r.get("commercial_training_allowed") is False
+          assert r.get("production_merge_approved") is False
+          assert len(r.get("adapter_sha256",""))==64
+          assert len(r.get("workers_detail",[]))==15
+          print(json.dumps({
+            "status":r["status"],"workers":r["workers"],
+            "unique_train_shards":r["unique_train_shards"],
+            "unique_validation_shards":r["unique_validation_shards"],
+            "total_optimizer_steps":r["total_optimizer_steps"],
+            "adapter_sha256":r["adapter_sha256"],
+            "aggregation":r["aggregation"],
+            "interpretation":r["interpretation"]
+          },ensure_ascii=False,indent=2))
+          PY
+      - name: Upload reconciled aggregate adapter and audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhir2b-reconciled-15worker-aggregate
+          path: ${{ runner.temp }}/dhir2b-15worker-aggregate/
+          retention-days: 30
+          if-no-files-found: error
