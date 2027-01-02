@@ -28,7 +28,7 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
-          python -m pip install safetensors numpy
+          python -m pip install safetensors numpy transformers huggingface_hub sentencepiece
       - name: Compile all controller and aggregation modules
         run: |
           python -m py_compile \
