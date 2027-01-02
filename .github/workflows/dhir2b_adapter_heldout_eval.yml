@@ -42,7 +42,7 @@ jobs:
           name: dhir2b-real-coding-lora-pilot
           path: ${{ runner.temp }}/pilot-artifact
           repository: ${{ github.repository }}
-          run-id: 53163962464
+          run-id: 53181000153
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Verify adapter provenance and evaluator code
         working-directory: models/neurocore_edge
@@ -50,7 +50,7 @@ jobs:
           set -euo pipefail
           test -s "${{ runner.temp }}/pilot-artifact/reasoning_lora_adapter.safetensors"
           test -s "${{ runner.temp }}/pilot-artifact/cpu_lora_pilot_report.json"
-          echo "c25797c408f9ebb9ffbf4fca4c1bce7e926e03756f56bee0a189fc176252bfe3  ${{ runner.temp }}/pilot-artifact/reasoning_lora_adapter.safetensors" | sha256sum --check
+          echo "d45714c8464f623c0929ede52e2dee9b9b7b80fda8bebafbe56dcd0fab030d46  ${{ runner.temp }}/pilot-artifact/reasoning_lora_adapter.safetensors" | sha256sum --check
           python -m py_compile evaluate_coding_adapter.py cpu_lora_pilot.py dhir2b_neurocore.py
           python - <<'PY'
           import json
@@ -60,7 +60,7 @@ jobs:
           assert report["base_model_id"] == "zenteiq-ai/Dhir-2B"
           assert report["base_model_revision"] == "7cbe444cd1e45e25197cfa0f683b2cb575858169"
           assert report["training_steps"] == 4
-          assert report["adapter_sha256"] == "c25797c408f9ebb9ffbf4fca4c1bce7e926e03756f56bee0a189fc176252bfe3"
+          assert report["adapter_sha256"] == "d45714c8464f623c0929ede52e2dee9b9b7b80fda8bebafbe56dcd0fab030d46"
           assert report["scale_training_approved"] is False
           print("PILOT_ARTIFACT_PROVENANCE_VERIFIED")
           PY
@@ -114,7 +114,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: dhir2b-heldout-generation-eval-v2
+          name: dhir2b-heldout-generation-eval-v3
           path: ${{ runner.temp }}/dhir2b-heldout-eval/evaluation_report.json
           retention-days: 7
           if-no-files-found: error
