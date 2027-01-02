@@ -36,6 +36,17 @@ jobs:
             models/neurocore_edge/critical_coding_training/build_15worker_training_mix.py \
             models/neurocore_edge/critical_coding_training/aggregate_15runner_lora.py \
             models/neurocore_edge/lora_checkpoint.py
+      - name: Import controller modules at runtime
+        env:
+          PYTHONPATH: models/neurocore_edge:models/neurocore_edge/critical_coding_training
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import cpu_lora_15runner_worker
+          import build_15worker_training_mix
+          from lora_checkpoint import load_lora_training_checkpoint, save_lora_training_checkpoint
+          print("Controller runtime imports: PASS")
+          PY
       - name: Run aggregation and checkpoint regression tests
         working-directory: models/neurocore_edge/critical_coding_training
         run: |
