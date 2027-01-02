@@ -13,11 +13,14 @@ class AggregationTests(unittest.TestCase):
             folder=root/f"worker-{wid}"; folder.mkdir()
             train_path=folder/"train.jsonl"
             val_path=folder/"validation.jsonl"
-            train_path.write_text('{"prompt":"task","completion":"answer"}\n',encoding="utf-8")
-            val_path.write_text('{"prompt":"heldout","completion":"answer"}\n',encoding="utf-8")
+            # Every synthetic worker must have unique shard contents. Identical
+            # fixture rows were correctly rejected by the production duplicate
+            # shard guard, masking the LoRA-A assertions in earlier tests.
+            train_path.write_text(json.dumps({"prompt":f"task-{wid}","completion":f"answer-{wid}"})+"\n",encoding="utf-8")
+            val_path.write_text(json.dumps({"prompt":f"heldout-{wid}","completion":f"validation-{wid}"})+"\n",encoding="utf-8")
             train_hash=digest(train_path)
             if duplicate_hash is not None and wid==1:
-                # Simulate duplicate shard content; hash will equal worker zero.
+                # Simulate duplicate shard content; preserve a matching hash.
                 train_path.write_bytes((root/"worker-0"/"train.jsonl").read_bytes())
                 train_hash=digest(train_path)
             val_hash=digest(val_path)
