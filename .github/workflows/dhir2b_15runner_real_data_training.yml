@@ -1,0 +1,123 @@
+name: Dhīr-2B real-data CPU LoRA worker round 0
+
+on:
+  push:
+    branches:
+      - feat/dhir2b-critical-code-15runner-240m-20270101
+    paths:
+      - "models/neurocore_edge/critical_coding_training/cpu_lora_15runner_worker.py"
+      - "models/neurocore_edge/critical_coding_training/prepare_15runner_shard.py"
+      - ".github/workflows/dhir2b_15runner_real_data_training.yml"
+  workflow_dispatch:
+    inputs:
+      worker_id:
+        description: "Worker id (0-14); initial run is worker 0"
+        required: true
+        default: "0"
+      duration_seconds:
+        description: "Bounded training duration in seconds (60-600)"
+        required: true
+        default: "600"
+permissions:
+  contents: read
+concurrency:
+  group: dhir2b-15runner-real-data-worker-\${{ github.event.inputs.worker_id || '0' }}
+  cancel-in-progress: false
+jobs:
+  real-data-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TOKENIZERS_PARALLELISM: "false"
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_ENABLE_HF_TRANSFER: "0"
+      HF_HUB_DISABLE_PROGRESS_BARS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned CPU model and data dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install -r models/neurocore_edge/requirements-dhir2b.txt
+          python -m pip install "datasets>=3.3.2,<5"
+      - name: Compile worker and validate data preparation rules
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          set -euo pipefail
+          python -m py_compile cpu_lora_pilot.py dhir2b_neurocore.py lora_checkpoint.py critical_coding_training/prepare_15runner_shard.py critical_coding_training/cpu_lora_15runner_worker.py
+          cd critical_coding_training
+          python -m unittest -v test_prepare_15runner_shard
+      - name: Prepare a real, license-filtered OpenCodeInstruct shard
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+        run: |
+          set -euo pipefail
+          python critical_coding_training/prepare_15runner_shard.py \
+            --worker-id "\${{ github.event.inputs.worker_id || '0' }}" \
+            --output-dir "\${{ runner.temp }}/dhir2b-worker-data"
+      - name: Load pinned Dhīr-2B and train adapter on the real shard
+        working-directory: models/neurocore_edge
+        env:
+          PYTHONPATH: .
+          HF_HOME: \${{ runner.temp }}/hf-home
+          HF_HUB_CACHE: \${{ runner.temp }}/hf-home/hub
+          TRANSFORMERS_CACHE: \${{ runner.temp }}/hf-home/transformers
+        run: |
+          set -euo pipefail
+          python critical_coding_training/cpu_lora_15runner_worker.py \
+            --worker-id "\${{ github.event.inputs.worker_id || '0' }}" \
+            --data-dir "\${{ runner.temp }}/dhir2b-worker-data" \
+            --output-dir "\${{ runner.temp }}/dhir2b-worker-output" \
+            --checkpoint-dir "\${{ runner.temp }}/dhir2b-worker-checkpoint" \
+            --duration-seconds "\${{ github.event.inputs.duration_seconds || '600' }}" \
+            --checkpoint-every-seconds 300 \
+            --threads 2 \
+            --learning-rate 0.0002 \
+            --seed 20270102 \
+            --max-loss-tokens 64
+      - name: Validate worker report and artifact hashes
+        if: success()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          report=json.loads((root/"dhir2b-worker-output/runner_report.json").read_text())
+          assert report["status"]=="COMPLETED_15RUNNER_REAL_DATA_CPU_LORA_WORKER"
+          assert report["worker_count"]==15
+          assert report["base_model_revision"]=="7cbe444cd1e45e25197cfa0f683b2cb575858169"
+          assert report["base_weights_trainable"] is False
+          assert report["base_weights_merged"] is False
+          assert report["optimizer_steps"]>0
+          assert report["training_elapsed_seconds"]>=60
+          assert report["commercial_training_allowed"] is False
+          assert report["production_merge_approved"] is False
+          print(json.dumps(report,indent=2))
+          PY
+      - name: Retain worker adapter, verified checkpoint, shard manifest and metrics
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhir2b-real-data-worker-\${{ github.event.inputs.worker_id || '0' }}
+          path: |
+            \${{ runner.temp }}/dhir2b-worker-data/
+            \${{ runner.temp }}/dhir2b-worker-output/
+            \${{ runner.temp }}/dhir2b-worker-checkpoint/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Remove ephemeral base model cache
+        if: always()
+        run: |
+          rm -rf "\${{ runner.temp }}/hf-home"
