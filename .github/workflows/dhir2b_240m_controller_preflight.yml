@@ -52,10 +52,13 @@ jobs:
         run: |
           set -euo pipefail
           python -m unittest -v test_aggregate_15runner_lora.py
-      - name: Run checkpoint integrity tests
+      - name: Run checkpoint integrity and Dhīr LoRA mechanics tests
+        working-directory: models/neurocore_edge/critical_coding_training
+        env:
+          PYTHONPATH: ../../:.
         run: |
           set -euo pipefail
-          python -m unittest discover -s models/neurocore_edge -p 'test_lora_checkpoint.py' -v
+          python -m unittest -v test_lora_checkpoint_resume.py test_lora_checkpoint_mechanics.py
       - name: Verify controller duration and resume guards
         run: |
           python - <<'PY'
