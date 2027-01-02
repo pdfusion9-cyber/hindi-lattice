@@ -54,6 +54,27 @@ def aggregate(root: Path, output_dir: Path) -> dict[str,Any]:
     worker_summaries=[]
     for worker_id in range(15):
         report,adapter_path,manifest=discovered[worker_id]
+        manifest_path_candidates=[]
+        for candidate in root.rglob("manifest.json"):
+            try:
+                item=json.loads(candidate.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if item.get("worker_id")==worker_id and item.get("worker_count")==15 and "source_dataset" in item:
+                manifest_path_candidates.append(candidate)
+        if len(manifest_path_candidates)!=1:
+            raise ValueError(f"worker {worker_id} requires exactly one data-shard manifest")
+        shard_dir=manifest_path_candidates[0].parent
+        train_path=shard_dir/"train.jsonl"
+        validation_path=shard_dir/"validation.jsonl"
+        if not train_path.is_file() or not validation_path.is_file():
+            raise FileNotFoundError(f"worker {worker_id} shard files missing")
+        if sha256_file(train_path)!=manifest.get("train_sha256"):
+            raise ValueError(f"worker {worker_id} training shard file SHA-256 mismatch")
+        if sha256_file(validation_path)!=manifest.get("validation_sha256"):
+            raise ValueError(f"worker {worker_id} validation shard file SHA-256 mismatch")
+        if sha256_file(adapter_path)!=report.get("adapter_sha256"):
+            raise ValueError(f"worker {worker_id} adapter SHA-256 mismatch")
         checks={
             "base_model_id":MODEL_ID,"base_model_revision":MODEL_REVISION,
             "worker_id":worker_id,"worker_count":15,"adapter_init_seed":20270102,
