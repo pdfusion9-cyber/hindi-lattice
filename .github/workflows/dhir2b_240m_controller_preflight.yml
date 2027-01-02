@@ -55,7 +55,7 @@ jobs:
       - name: Run checkpoint integrity and Dhīr LoRA mechanics tests
         working-directory: models/neurocore_edge/critical_coding_training
         env:
-          PYTHONPATH: ../../:.
+          PYTHONPATH: ..:.
         run: |
           set -euo pipefail
           python -m unittest -v test_lora_checkpoint_resume.py test_lora_checkpoint_mechanics.py
