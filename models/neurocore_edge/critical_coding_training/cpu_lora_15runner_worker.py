@@ -146,13 +146,13 @@ def run(args):
         if global_step%10==0: gc.collect()
         if time.perf_counter()-last_checkpoint>=args.checkpoint_every_seconds:
             meta={**metadata_identity,"global_step":global_step,"epoch":epoch,
-                  "next_row_index":next_row_index,"training_elapsed_seconds":round(time.perf_counter()-started,3)}
+                  "next_row_index":next_row_index,"training_elapsed_seconds":round(time.perf_counter()-started,3),\n                  "cumulative_elapsed_seconds":round(cumulative_elapsed+time.perf_counter()-started,3)}
             save_lora_training_checkpoint(checkpoint_root,adapter_state=adapter_state(backbone),
                                           optimizer_state=optimizer.state_dict(),metadata=meta)
             last_checkpoint=time.perf_counter()
     elapsed=time.perf_counter()-started
     final_meta={**metadata_identity,"global_step":global_step,"epoch":epoch,
-                "next_row_index":next_row_index,"training_elapsed_seconds":round(elapsed,3)}
+                "next_row_index":next_row_index,"training_elapsed_seconds":round(elapsed,3),\n                "cumulative_elapsed_seconds":round(cumulative_elapsed+elapsed,3)}
     checkpoint_path=save_lora_training_checkpoint(checkpoint_root,adapter_state=adapter_state(backbone),
                                                   optimizer_state=optimizer.state_dict(),metadata=final_meta)
     final_loss=evaluate_rows(backbone,tokenizer,val_rows[:min(2,len(val_rows))],prefix_layers)
@@ -170,7 +170,7 @@ def run(args):
         "adapter_init_seed":args.seed,"lora_rank":2,"target_layers":targets,
         "train_rows_available":len(train_rows),"validation_rows_available":len(val_rows),
         "optimizer_steps":global_step,"epochs_completed":epoch,
-        "training_elapsed_seconds":round(elapsed,3),
+        "training_elapsed_seconds":round(elapsed,3),\n        "cumulative_elapsed_seconds":round(cumulative_elapsed+elapsed,3),\n        "max_sequence_tokens":args.max_sequence_tokens,
         "mean_optimizer_step_seconds":round(sum(step_seconds)/max(1,len(step_seconds)),3),
         "training_loss_mean":round(sum(losses)/max(1,len(losses)),6),
         "initial_validation_loss_subset":round(baseline,6),
@@ -200,11 +200,11 @@ def main():
     p.add_argument("--threads",type=int,default=2)
     p.add_argument("--learning-rate",type=float,default=0.0002)
     p.add_argument("--seed",type=int,default=20270102)
-    p.add_argument("--max-loss-tokens",type=int,default=64)\n    p.add_argument("--init-adapter",default=None)
+    p.add_argument("--max-loss-tokens",type=int,default=64)\n    p.add_argument("--init-adapter",default=None)\n    p.add_argument("--max-sequence-tokens",type=int,default=1024)
     args=p.parse_args()
     if not 60<=args.duration_seconds<=14400: raise ValueError("duration must be 60..14400 seconds")
     if not 60<=args.checkpoint_every_seconds<=args.duration_seconds: raise ValueError("checkpoint interval invalid")
-    if not 1<=args.threads<=4: raise ValueError("threads must be 1..4")
+    if not 1<=args.threads<=4: raise ValueError("threads must be 1..4")\n    if not 256<=args.max_sequence_tokens<=4096: raise ValueError("max_sequence_tokens must be 256..4096")
     result=run(args)
     print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=="__main__": main()
