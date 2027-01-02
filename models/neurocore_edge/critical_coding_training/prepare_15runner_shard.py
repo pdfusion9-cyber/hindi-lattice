@@ -1,6 +1,6 @@
 """License-filtered, deterministic data preparation for Dhīr-2B's 15 workers."""
 from __future__ import annotations
-import argparse, ast, hashlib, json, re
+import argparse, ast, hashlib, json, re, os, sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -158,6 +158,16 @@ def main():
     parser.add_argument("--worker-id",type=int,required=True)
     parser.add_argument("--output-dir",type=Path,required=True)
     args=parser.parse_args()
-    print(json.dumps(prepare_worker_shard(args.worker_id,args.output_dir),ensure_ascii=False,indent=2))
+    # Keep all failures on the normal exception/exit path. Only after the
+    # complete shard files and manifest have been closed and validated do we
+    # bypass CPython finalization: the hosted Python 3.12 + PyArrow combination
+    # can abort at interpreter shutdown with PyGILState_Release after a
+    # successful streaming read. This CLI is a one-shot worker process; all
+    # durable outputs are already closed before this controlled exit.
+    result=prepare_worker_shard(args.worker_id,args.output_dir)
+    print(json.dumps(result,ensure_ascii=False,indent=2))
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 if __name__=="__main__": main()
