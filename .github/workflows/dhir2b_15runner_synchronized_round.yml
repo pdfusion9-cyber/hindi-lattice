@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -55,7 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -82,7 +82,7 @@ jobs:
           PYTHONPATH: .
         run: |
           set -euo pipefail
-          python critical_coding_training/prepare_15runner_shard.py --worker-id "\${{ matrix.worker_id }}" --output-dir "\${{ runner.temp }}/dhir2b-worker-data"
+          python critical_coding_training/prepare_15runner_shard.py --worker-id "${{ matrix.worker_id }}" --output-dir "${{ runner.temp }}/dhir2b-worker-data"
           python - <<'PY'
           import json, os
           from pathlib import Path
@@ -99,17 +99,17 @@ jobs:
         working-directory: models/neurocore_edge
         env:
           PYTHONPATH: .
-          HF_HOME: \${{ runner.temp }}/hf-home
-          HF_HUB_CACHE: \${{ runner.temp }}/hf-home/hub
-          TRANSFORMERS_CACHE: \${{ runner.temp }}/hf-home/transformers
+          HF_HOME: ${{ runner.temp }}/hf-home
+          HF_HUB_CACHE: ${{ runner.temp }}/hf-home/hub
+          TRANSFORMERS_CACHE: ${{ runner.temp }}/hf-home/transformers
         run: |
           set -euo pipefail
           python critical_coding_training/cpu_lora_15runner_worker.py \
-            --worker-id "\${{ matrix.worker_id }}" \
-            --data-dir "\${{ runner.temp }}/dhir2b-worker-data" \
-            --output-dir "\${{ runner.temp }}/dhir2b-worker-output" \
-            --checkpoint-dir "\${{ runner.temp }}/dhir2b-worker-checkpoint" \
-            --duration-seconds "\${{ github.event.inputs.duration_seconds || '600' }}" \
+            --worker-id "${{ matrix.worker_id }}" \
+            --data-dir "${{ runner.temp }}/dhir2b-worker-data" \
+            --output-dir "${{ runner.temp }}/dhir2b-worker-output" \
+            --checkpoint-dir "${{ runner.temp }}/dhir2b-worker-checkpoint" \
+            --duration-seconds "${{ github.event.inputs.duration_seconds || '600' }}" \
             --checkpoint-every-seconds 300 --threads 2 \
             --learning-rate 0.0002 --seed 20270102 --max-loss-tokens 64
       - name: Validate worker report
@@ -119,7 +119,7 @@ jobs:
           from pathlib import Path
           p=Path(os.environ["RUNNER_TEMP"])/"dhir2b-worker-output/runner_report.json"
           r=json.loads(p.read_text())
-          assert r["worker_id"]==int("\${{ matrix.worker_id }}")
+          assert r["worker_id"]==int("${{ matrix.worker_id }}")
           assert r["worker_count"]==15 and r["optimizer_steps"]>0
           assert r["base_weights_trainable"] is False and r["base_weights_merged"] is False
           assert r["commercial_training_allowed"] is False and r["production_merge_approved"] is False
@@ -129,13 +129,13 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: dhir2b-synchronized-worker-\${{ matrix.worker_id }}
+          name: dhir2b-synchronized-worker-${{ matrix.worker_id }}
           path: |
-            \${{ runner.temp }}/dhir2b-worker-data/
-            \${{ runner.temp }}/dhir2b-worker-output/
-            \${{ runner.temp }}/dhir2b-worker-checkpoint/
+            ${{ runner.temp }}/dhir2b-worker-data/
+            ${{ runner.temp }}/dhir2b-worker-output/
+            ${{ runner.temp }}/dhir2b-worker-checkpoint/
           retention-days: 7
           if-no-files-found: error
       - name: Delete temporary base model cache
         if: always()
-        run: rm -rf "\${{ runner.temp }}/hf-home"
+        run: rm -rf "${{ runner.temp }}/hf-home"
