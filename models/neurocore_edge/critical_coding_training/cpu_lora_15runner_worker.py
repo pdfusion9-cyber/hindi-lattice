@@ -2,7 +2,13 @@
 from __future__ import annotations
 import argparse, hashlib, json, math, random, time, gc
 from pathlib import Path
+import sys
 from typing import Any
+
+# This script lives one directory below lora_checkpoint.py.
+_NEUROCORE_DIR = Path(__file__).resolve().parents[1]
+if str(_NEUROCORE_DIR) not in sys.path:
+    sys.path.insert(0, str(_NEUROCORE_DIR))
 import torch
 from safetensors.torch import save_file
 from cpu_lora_pilot import (
@@ -203,8 +209,7 @@ def run(args):
         "production_merge_approved":False,
         "interpretation":"One 10-minute real-data worker round only; validation uses two examples and is not a quality claim.",
     }
-    (output/"runner_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"
-",encoding="utf-8")
+    (output/"runner_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     return report
 
 def main():
