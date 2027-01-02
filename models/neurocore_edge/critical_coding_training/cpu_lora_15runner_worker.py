@@ -135,6 +135,13 @@ def run(args):
             random.Random(args.seed+epoch).shuffle(order)
         row=train_rows[order[next_row_index]]
         batch=encode_sft_row(tokenizer,row)
+        seq_len=int(batch["input_ids"].shape[-1])
+        if seq_len>args.max_sequence_tokens:
+            start=seq_len-args.max_sequence_tokens
+            for key in ("input_ids","attention_mask","labels"):
+                batch[key]=batch[key][:,start:]
+        if not bool(batch["labels"][:,1:].ne(-100).any()):
+            raise ValueError("sequence truncation removed all supervised answer tokens: "+row["id"])
         cached=prepare_prefix_cache(backbone,batch,prefix_layers=prefix_layers)
         optimizer.zero_grad(set_to_none=True)
         step_start=time.perf_counter()
