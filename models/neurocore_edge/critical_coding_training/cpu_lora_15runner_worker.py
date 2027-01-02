@@ -194,3 +194,5 @@ def main():
     result=run(args)
     print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=="__main__": main()
+
+# Workflow-trigger revision: worker logic unchanged; checkout expression fix is in the workflow.
