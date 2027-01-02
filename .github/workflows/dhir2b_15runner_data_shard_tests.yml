@@ -1,0 +1,33 @@
+name: Dhīr-2B 15-runner data shard tests
+on:
+  push:
+    branches:
+      - feat/dhir2b-critical-code-15runner-240m-20270101
+    paths:
+      - "models/neurocore_edge/critical_coding_training/prepare_15runner_shard.py"
+      - "models/neurocore_edge/critical_coding_training/test_prepare_15runner_shard.py"
+      - ".github/workflows/dhir2b_15runner_data_shard_tests.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dhir2b-15runner-data-shard-tests
+  cancel-in-progress: false
+jobs:
+  shard-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile and run data-filter tests
+        working-directory: models/neurocore_edge/critical_coding_training
+        run: |
+          set -euo pipefail
+          python -m py_compile prepare_15runner_shard.py test_prepare_15runner_shard.py
+          python -m unittest -v test_prepare_15runner_shard
