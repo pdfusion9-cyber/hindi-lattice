@@ -1,0 +1,139 @@
+name: Dhīr-2B bounded 240-minute resumable CPU LoRA training
+
+on:
+  workflow_dispatch:
+    inputs:
+      resume_run_id:
+        description: "Optional prior successful/failed run ID containing dhir2b-240m-checkpoint artifact"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: dhir2b-240m-resumable-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESUME_RUN_ID: ${{ inputs.resume_run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install CPU training dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install transformers datasets huggingface_hub safetensors numpy sentencepiece
+      - name: Download and verify the 15 worker shards and aggregate adapter
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/dhir2b-240m-input"
+          mkdir -p "$ROOT/workers" "$ROOT/aggregate"
+          for wid in 0 1 2 3 5 7 8 10 12 13; do
+            gh run download 53253685499 --repo "$GH_REPO" \
+              --name "dhir2b-synchronized-worker-$wid" --dir "$ROOT/workers/worker-$wid"
+          done
+          for wid in 4 6 9 11 14; do
+            gh run download 53256303687 --repo "$GH_REPO" \
+              --name "dhir2b-failed-worker-retry-$wid" --dir "$ROOT/workers/worker-$wid"
+          done
+          gh run download 53272293873 --repo "$GH_REPO" \
+            --name dhir2b-reconciled-15worker-aggregate --dir "$ROOT/aggregate"
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])/"dhir2b-240m-input"
+          report=json.loads((root/"aggregate/aggregation_report.json").read_text())
+          adapter=root/"aggregate/aggregated_lora_adapter.safetensors"
+          digest=hashlib.sha256(adapter.read_bytes()).hexdigest()
+          assert report["status"]=="15_WORKER_WEIGHTED_LORA_AGGREGATION_COMPLETE"
+          assert report["workers"]==15 and report["worker_ids"]==list(range(15))
+          assert digest==report["adapter_sha256"]
+          print("Aggregate adapter verified:",digest)
+          PY
+      - name: Build combined, deduplicated dataset and provenance manifest
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/dhir2b-240m-input"
+          python models/neurocore_edge/critical_coding_training/build_15worker_training_mix.py \
+            --input-dir "$ROOT/workers" --output-dir "$ROOT/combined-data"
+      - name: Restore a previous checkpoint if requested
+        if: env.RESUME_RUN_ID != ''
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dhir2b-240m-checkpoint"
+          gh run download "$RESUME_RUN_ID" --repo "$GH_REPO" \
+            --name dhir2b-240m-checkpoint --dir "$RUNNER_TEMP/dhir2b-240m-checkpoint"
+          test -s "$RUNNER_TEMP/dhir2b-240m-checkpoint/latest.json"
+          echo "Prior checkpoint downloaded; trainer will verify its hashes and provenance."
+      - name: Run at most 240 cumulative minutes, checkpoint every 10 minutes
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/dhir2b-240m-input"
+          OUT="$RUNNER_TEMP/dhir2b-240m-output"
+          CKPT="$RUNNER_TEMP/dhir2b-240m-checkpoint"
+          mkdir -p "$OUT" "$CKPT"
+          python models/neurocore_edge/critical_coding_training/cpu_lora_15runner_worker.py \
+            --worker-id 0 \
+            --data-dir "$ROOT/combined-data" \
+            --output-dir "$OUT" \
+            --checkpoint-dir "$CKPT" \
+            --init-adapter "$ROOT/aggregate/aggregated_lora_adapter.safetensors" \
+            --duration-seconds 14400 \
+            --checkpoint-every-seconds 600 \
+            --max-sequence-tokens 1024 \
+            --max-loss-tokens 64 \
+            --threads 2
+      - name: Validate final checkpoint, adapter and training report
+        if: success()
+        run: |
+          python - <<'PY'
+          import hashlib,json,os
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          out=root/"dhir2b-240m-output"; ck=root/"dhir2b-240m-checkpoint"
+          report=json.loads((out/"runner_report.json").read_text())
+          latest=json.loads((ck/"latest.json").read_text())
+          assert report["base_model_weights_trainable"] is False if "base_model_weights_trainable" in report else report["base_weights_trainable"] is False
+          assert report["base_weights_merged"] is False
+          assert report["cumulative_elapsed_seconds"]>=14400
+          assert report["remaining_target_seconds"]==0
+          assert report["optimizer_steps"]>0
+          assert latest["global_step"]==report["optimizer_steps"]
+          adapter=out/"adapter.safetensors"
+          assert hashlib.sha256(adapter.read_bytes()).hexdigest()==report["adapter_sha256"]
+          print(json.dumps({"status":"240_MINUTE_TARGET_REACHED","steps":report["optimizer_steps"],
+            "elapsed_seconds":report["cumulative_elapsed_seconds"],"adapter_sha256":report["adapter_sha256"]},indent=2))
+          PY
+      - name: Upload final adapter and report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhir2b-240m-final-adapter
+          path: |
+            ${{ runner.temp }}/dhir2b-240m-output/
+            ${{ runner.temp }}/dhir2b-240m-checkpoint/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Preserve resumable checkpoint on success or failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dhir2b-240m-checkpoint
+          path: ${{ runner.temp }}/dhir2b-240m-checkpoint/
+          retention-days: 30
+          if-no-files-found: warn
