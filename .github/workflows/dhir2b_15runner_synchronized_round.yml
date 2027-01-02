@@ -7,6 +7,8 @@ on:
     paths:
       - "models/neurocore_edge/critical_coding_training/aggregate_15runner_lora.py"
       - "models/neurocore_edge/critical_coding_training/test_aggregate_15runner_lora.py"
+      - "models/neurocore_edge/critical_coding_training/prepare_15runner_shard.py"
+      - "models/neurocore_edge/critical_coding_training/cpu_lora_15runner_worker.py"
       - ".github/workflows/dhir2b_15runner_synchronized_round.yml"
   workflow_dispatch:
     inputs:
