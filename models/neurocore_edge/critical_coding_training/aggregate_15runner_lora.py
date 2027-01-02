@@ -70,7 +70,7 @@ def aggregate(root: Path, output_dir: Path) -> dict[str,Any]:
         state=load_file(str(adapter_path),device="cpu")
         a_keys={k for k in state if k.endswith(".lora_A")}
         b_keys={k for k in state if k.endswith(".lora_B")}
-        if not a_keys or a_keys!={k[:-7]+"lora_A" for k in b_keys}:
+        if not a_keys or a_keys!={k[:-1]+"A" for k in b_keys}:
             raise ValueError(f"worker {worker_id} adapter A/B key mismatch")
         if common_keys is None:
             common_keys=set(state); common_shapes={k:tuple(v.shape) for k,v in state.items()}
