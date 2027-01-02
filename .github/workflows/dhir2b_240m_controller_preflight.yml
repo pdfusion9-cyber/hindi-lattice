@@ -1,0 +1,62 @@
+name: Dhīr-2B 240-minute controller preflight
+
+on:
+  push:
+    branches:
+      - feat/dhir2b-critical-code-15runner-240m-20270101
+    paths:
+      - "models/neurocore_edge/critical_coding_training/**"
+      - ".github/workflows/dhir2b_240m_resumable_training.yml"
+      - ".github/workflows/dhir2b_240m_controller_preflight.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install minimal CPU test dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          python -m pip install safetensors numpy
+      - name: Compile all controller and aggregation modules
+        run: |
+          python -m py_compile \
+            models/neurocore_edge/critical_coding_training/cpu_lora_15runner_worker.py \
+            models/neurocore_edge/critical_coding_training/build_15worker_training_mix.py \
+            models/neurocore_edge/critical_coding_training/aggregate_15runner_lora.py \
+            models/neurocore_edge/lora_checkpoint.py
+      - name: Run aggregation and checkpoint regression tests
+        working-directory: models/neurocore_edge/critical_coding_training
+        run: |
+          set -euo pipefail
+          python -m unittest -v test_aggregate_15runner_lora.py
+      - name: Run checkpoint integrity tests
+        run: |
+          set -euo pipefail
+          python -m unittest discover -s models/neurocore_edge -p 'test_lora_checkpoint.py' -v
+      - name: Verify controller duration and resume guards
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          p=Path(".github/workflows/dhir2b_240m_resumable_training.yml").read_text()
+          worker=Path("models/neurocore_edge/critical_coding_training/cpu_lora_15runner_worker.py").read_text()
+          assert "--duration-seconds 14400" in p
+          assert "--checkpoint-every-seconds 600" in p
+          assert "--init-adapter" in p
+          assert "cumulative_elapsed=float(saved.get(\"cumulative_elapsed_seconds\",0.0))" in worker
+          assert "remaining_seconds=args.duration_seconds-cumulative_elapsed" in worker
+          assert "load_lora_training_checkpoint" in worker
+          assert "initial_adapter_hash" in worker
+          print("240-minute duration, 10-minute checkpoint, adapter initialization and resume guards: PASS")
+          PY
