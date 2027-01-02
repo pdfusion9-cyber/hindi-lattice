@@ -106,7 +106,7 @@ def run(args):
         "learning_rate":args.learning_rate,
         "initial_adapter_sha256":initial_adapter_hash,
     }
-    global_step=0; epoch=0; next_row_index=0
+    global_step=0; epoch=0; next_row_index=0; cumulative_elapsed=0.0
     latest=checkpoint_root/"latest.json"
     if latest.is_file():
         restored=load_lora_training_checkpoint(checkpoint_root,expected_metadata=metadata_identity)
@@ -118,6 +118,7 @@ def run(args):
         saved=restored["metadata"]
         global_step=int(saved["global_step"]); epoch=int(saved.get("epoch",0))
         next_row_index=int(saved.get("next_row_index",0))
+        cumulative_elapsed=float(saved.get("cumulative_elapsed_seconds",0.0))
     backbone.eval()
     baseline=evaluate_rows(backbone,tokenizer,val_rows[:min(2,len(val_rows))],prefix_layers)
     order=list(range(len(train_rows)))
@@ -195,7 +196,8 @@ def run(args):
         "production_merge_approved":False,
         "interpretation":"One 10-minute real-data worker round only; validation uses two examples and is not a quality claim.",
     }
-    (output/"runner_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    (output/"runner_report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"
+",encoding="utf-8")
     return report
 
 def main():
@@ -210,11 +212,13 @@ def main():
     p.add_argument("--learning-rate",type=float,default=0.0002)
     p.add_argument("--seed",type=int,default=20270102)
     p.add_argument("--max-loss-tokens",type=int,default=64)
-    p.add_argument("--init-adapter",default=None)\n    p.add_argument("--max-sequence-tokens",type=int,default=1024)
+    p.add_argument("--init-adapter",default=None)
+    p.add_argument("--max-sequence-tokens",type=int,default=1024)
     args=p.parse_args()
     if not 60<=args.duration_seconds<=14400: raise ValueError("duration must be 60..14400 seconds")
     if not 60<=args.checkpoint_every_seconds<=args.duration_seconds: raise ValueError("checkpoint interval invalid")
-    if not 1<=args.threads<=4: raise ValueError("threads must be 1..4")\n    if not 256<=args.max_sequence_tokens<=4096: raise ValueError("max_sequence_tokens must be 256..4096")
+    if not 1<=args.threads<=4: raise ValueError("threads must be 1..4")
+    if not 256<=args.max_sequence_tokens<=4096: raise ValueError("max_sequence_tokens must be 256..4096")
     result=run(args)
     print(json.dumps(result,ensure_ascii=False,indent=2))
 if __name__=="__main__": main()
