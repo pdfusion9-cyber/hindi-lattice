@@ -73,6 +73,20 @@ def run(args):
     for module in backbone.modules():
         if isinstance(module,LoRALinear):
             module.lora_A.requires_grad_(False)
+    initial_adapter_hash=None
+    if args.init_adapter:
+        init_path=Path(args.init_adapter)
+        initial_adapter_hash=sha256_file(init_path)
+        from safetensors.torch import load_file
+        initial=load_file(str(init_path),device="cpu")
+        current=dict(backbone.named_parameters())
+        expected={k for k in current if k.endswith(".lora_A") or k.endswith(".lora_B")}
+        if set(initial)!=expected:
+            raise ValueError("initial aggregate adapter tensor keys do not match Dhir LoRA layout")
+        for name,value in initial.items():
+            if current[name].shape!=value.shape or not torch.isfinite(value).all():
+                raise ValueError("invalid initial aggregate adapter tensor: "+name)
+            current[name].data.copy_(value.to(dtype=current[name].dtype))
     trainable=[p for p in backbone.parameters() if p.requires_grad]
     if not trainable or any(p.dtype!=torch.float32 for p in trainable):
         raise RuntimeError("LoRA trainable parameter audit failed")
@@ -89,7 +103,7 @@ def run(args):
         "adapter_init_seed":args.seed,
         "lora_rank":2,
         "loss_token_budget":args.max_loss_tokens,
-        "learning_rate":args.learning_rate,
+        "learning_rate":args.learning_rate,\n        "initial_adapter_sha256":initial_adapter_hash,
     }
     global_step=0; epoch=0; next_row_index=0
     latest=checkpoint_root/"latest.json"
@@ -186,9 +200,9 @@ def main():
     p.add_argument("--threads",type=int,default=2)
     p.add_argument("--learning-rate",type=float,default=0.0002)
     p.add_argument("--seed",type=int,default=20270102)
-    p.add_argument("--max-loss-tokens",type=int,default=64)
+    p.add_argument("--max-loss-tokens",type=int,default=64)\n    p.add_argument("--init-adapter",default=None)
     args=p.parse_args()
-    if not 60<=args.duration_seconds<=3600: raise ValueError("duration must be 60..3600 seconds")
+    if not 60<=args.duration_seconds<=14400: raise ValueError("duration must be 60..14400 seconds")
     if not 60<=args.checkpoint_every_seconds<=args.duration_seconds: raise ValueError("checkpoint interval invalid")
     if not 1<=args.threads<=4: raise ValueError("threads must be 1..4")
     result=run(args)
