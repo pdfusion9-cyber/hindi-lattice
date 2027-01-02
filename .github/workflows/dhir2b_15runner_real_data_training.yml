@@ -21,7 +21,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: dhir2b-15runner-real-data-worker-\${{ github.event.inputs.worker_id || '0' }}
+  group: dhir2b-15runner-real-data-worker-${{ github.event.inputs.worker_id || '0' }}
   cancel-in-progress: false
 jobs:
   real-data-worker:
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -65,23 +65,23 @@ jobs:
         run: |
           set -euo pipefail
           python critical_coding_training/prepare_15runner_shard.py \
-            --worker-id "\${{ github.event.inputs.worker_id || '0' }}" \
-            --output-dir "\${{ runner.temp }}/dhir2b-worker-data"
+            --worker-id "${{ github.event.inputs.worker_id || '0' }}" \
+            --output-dir "${{ runner.temp }}/dhir2b-worker-data"
       - name: Load pinned Dhīr-2B and train adapter on the real shard
         working-directory: models/neurocore_edge
         env:
           PYTHONPATH: .
-          HF_HOME: \${{ runner.temp }}/hf-home
-          HF_HUB_CACHE: \${{ runner.temp }}/hf-home/hub
-          TRANSFORMERS_CACHE: \${{ runner.temp }}/hf-home/transformers
+          HF_HOME: ${{ runner.temp }}/hf-home
+          HF_HUB_CACHE: ${{ runner.temp }}/hf-home/hub
+          TRANSFORMERS_CACHE: ${{ runner.temp }}/hf-home/transformers
         run: |
           set -euo pipefail
           python critical_coding_training/cpu_lora_15runner_worker.py \
-            --worker-id "\${{ github.event.inputs.worker_id || '0' }}" \
-            --data-dir "\${{ runner.temp }}/dhir2b-worker-data" \
-            --output-dir "\${{ runner.temp }}/dhir2b-worker-output" \
-            --checkpoint-dir "\${{ runner.temp }}/dhir2b-worker-checkpoint" \
-            --duration-seconds "\${{ github.event.inputs.duration_seconds || '600' }}" \
+            --worker-id "${{ github.event.inputs.worker_id || '0' }}" \
+            --data-dir "${{ runner.temp }}/dhir2b-worker-data" \
+            --output-dir "${{ runner.temp }}/dhir2b-worker-output" \
+            --checkpoint-dir "${{ runner.temp }}/dhir2b-worker-checkpoint" \
+            --duration-seconds "${{ github.event.inputs.duration_seconds || '600' }}" \
             --checkpoint-every-seconds 300 \
             --threads 2 \
             --learning-rate 0.0002 \
@@ -110,14 +110,14 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: dhir2b-real-data-worker-\${{ github.event.inputs.worker_id || '0' }}
+          name: dhir2b-real-data-worker-${{ github.event.inputs.worker_id || '0' }}
           path: |
-            \${{ runner.temp }}/dhir2b-worker-data/
-            \${{ runner.temp }}/dhir2b-worker-output/
-            \${{ runner.temp }}/dhir2b-worker-checkpoint/
+            ${{ runner.temp }}/dhir2b-worker-data/
+            ${{ runner.temp }}/dhir2b-worker-output/
+            ${{ runner.temp }}/dhir2b-worker-checkpoint/
           retention-days: 7
           if-no-files-found: error
       - name: Remove ephemeral base model cache
         if: always()
         run: |
-          rm -rf "\${{ runner.temp }}/hf-home"
+          rm -rf "${{ runner.temp }}/hf-home"
